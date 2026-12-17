@@ -44,7 +44,7 @@ test('when the library rests, the encyclopedia shows its articles',()=>fetching(
   try{const list=await g.search('snow crystal',AbortSignal.timeout(9000),1);assert.deepEqual(list.map(p=>p.title),['Snowflake: Snowflake (lumehelves)']);assert.ok(seen.filter(([u])=>/wiki/.test(u)).every(([,o])=>/example\.org\/flow/.test(o.headers['User-Agent'])),'the contact is named when the owner gave one');assert.ok(seen.filter(([u])=>!/wiki/.test(u)).every(([,o])=>!/example\.org/.test(o.headers['User-Agent']||'')),'and only to Wikimedia')}finally{g.close()}
 }));
 test('photographs found before are remembered by their titles',()=>{
-  const p=(id,title)=>({id,title,url:'https://x.example/'+id}),book=new Map([['search5:a',[p('1','Sand dunes at dusk'),p('2','A harbour')]],['article3:b',{title:'dune'}]]);
+  const p=(id,title)=>({id,title,url:'https://x.example/'+id}),book=new Map([['search6:a',[p('1','Sand dunes at dusk'),p('2','A harbour')]],['article3:b',{title:'dune'}]]);
   assert.deepEqual(shelf(book,'sand dune').map(x=>x.id),['1']);assert.deepEqual(shelf(book,'camel'),[]);
 });
 test('titles wanted together travel in one question',()=>fetching(u=>{
@@ -81,4 +81,13 @@ test('the size of a picture is read from its first bytes',()=>{
   const png=Buffer.alloc(32);Buffer.from([0x89,0x50,0x4e,0x47]).copy(png);png.writeUInt32BE(1280,16);png.writeUInt32BE(720,20);
   const jpg=Buffer.from([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,17,8,0x01,0x90,0x02,0x58,3,0,0,0,0,0,0,0,0,0,0]);
   assert.deepEqual(measure(png),{w:1280,h:720});assert.deepEqual(measure(jpg),{w:600,h:400});assert.equal(measure(Buffer.from('nothing')),null);
+});
+test('a file from outside is fetched once, also after a restart, and old ones make room',async()=>{
+  const folder=fs.mkdtempSync(join(tmpdir(),'cache-test-')),{cache}=await import('../../main/js/cache.js');let asked=0;
+  const bring=async u=>{asked++;if(u==='bad')throw Error('gone');return {type:'image/png',data:Buffer.from('1\n2'+u)}};
+  const one=cache({folder}),[a,b]=await Promise.all([one.get('u1',bring),one.get('u1',bring)]);
+  assert.equal(asked,1);assert.deepEqual(a.data,b.data);
+  const later=await cache({folder}).get('u1',bring);assert.equal(asked,1,'a restart keeps it');assert.equal(later.type,'image/png');assert.equal(String(later.data),'1\n2u1');
+  await assert.rejects(one.get('bad',bring));await assert.rejects(one.get('bad',bring));assert.equal(asked,3,'a failure is not remembered');
+  cache({folder,most:1});assert.equal(fs.readdirSync(folder).length,0);fs.rmSync(folder,{recursive:true});
 });

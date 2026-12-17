@@ -36,6 +36,14 @@ function filmOf(image,mask){
   while(queue.length){const i=queue.pop(),q=i%w;for(const j of [q?i-1:-1,q<w-1?i+1:-1,i-w,i+w])if(j>=0&&j<n&&!reached[j]&&like[j]){reached[j]=1;film++;queue.push(j)}}
   // White things on white are things. Film never makes up most of what is sold.
   if(film<body*.03||film>body*.62)return null;
+  // Film wraps a thing from its edge. Where it reaches deep inside the outline,
+  // it is the white thing itself (milk, a white bottle), and nothing is see-through.
+  const depth=new Uint16Array(n).fill(65535),ring=[];
+  for(let i=0;i<n;i++)if(m[i*4]<100){depth[i]=0;ring.push(i)}
+  for(let k=0;k<ring.length;k++){const i=ring[k],q=i%w;for(const j of [q?i-1:-1,q<w-1?i+1:-1,i-w,i+w])if(j>=0&&j<n&&depth[j]===65535){depth[j]=depth[i]+1;ring.push(j)}}
+  let deep=0,soaked=0;
+  for(let i=0;i<n;i++)if(depth[i]>5&&depth[i]<65535){deep++;if(reached[i])soaked++}
+  if(soaked>deep*.04)return null;
   const out=x.createImageData(w,h);
   for(let i=0;i<n;i++)out.data.set([255,reached[i]?0:255,255,255],i*4);
   x.putImageData(out,0,0);
@@ -61,6 +69,12 @@ function cutWith(image,mask){
     d[i+3]=255*a;
   }
   if(x1<=x0)return soften(image);
+  // What the outline encloses belongs to the thing: holes inside it are filled.
+  const open=new Uint8Array(w*h),todo=[],solid=i=>d[i*4+3]>60;
+  for(let q=0;q<w;q++)for(const i of [q,(h-1)*w+q])if(!solid(i)&&!open[i]){open[i]=1;todo.push(i)}
+  for(let r=0;r<h;r++)for(const i of [r*w,r*w+w-1])if(!solid(i)&&!open[i]){open[i]=1;todo.push(i)}
+  while(todo.length){const i=todo.pop(),q=i%w;for(const j of [q?i-1:-1,q<w-1?i+1:-1,i-w,i+w])if(j>=0&&j<w*h&&!open[j]&&!solid(j)){open[j]=1;todo.push(j)}}
+  if(!film)for(let i=0;i<w*h;i++)if(!open[i]&&!solid(i))d[i*4+3]=255;
   x.putImageData(frame,0,0);x.globalCompositeOperation='source-in';x.drawImage(image,0,0);
   return {canvas:c,x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
 }

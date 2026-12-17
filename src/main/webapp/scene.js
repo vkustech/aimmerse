@@ -2,11 +2,11 @@
 // Splits a picture into layers, off the main thread: the thing in focus, with
 // its own volume, and everything behind it with the gap closed. Heights live in
 // the alpha of the front layer: 0 is not the thing, .15..1 is how far it swells.
-onmessage=({data:{id,image,mask,part,small}})=>{
-  try{const made=split(image,mask,part,small);postMessage({id,made},made?[made.front.data.buffer,made.back.data.buffer]:[])}
+onmessage=({data:{id,image,mask,part,small,grounded}})=>{
+  try{const made=split(image,mask,part,small,grounded);postMessage({id,made},made?[made.front.data.buffer,made.back.data.buffer]:[])}
   catch(error){postMessage({id,failed:String(error.message)})}
 };
-function split(image,mask,part,small){
+function split(image,mask,part,small,grounded){
   const k=small?Math.min(3.4,Math.max(1,1240/image.width)):Math.min(1,1500/image.width),W=Math.round(image.width*k),H=Math.round(image.height*k);
   const canvas=(w,h)=>{const c=new OffscreenCanvas(w,h),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';return x};
   const x=canvas(W,H);x.drawImage(image,0,0,W,H);const front=x.getImageData(0,0,W,H),p=front.data;
@@ -64,14 +64,22 @@ function split(image,mask,part,small){
   x.globalCompositeOperation='copy';x.drawImage(outline,0,0,W,H);const full=x.getImageData(0,0,W,H).data;
   const at=(list,u,v,s=1,j=0)=>{const q0=u|0,r0=v|0,q1=Math.min(w-1,q0+1),r1=Math.min(h-1,r0+1),a=u-q0,b=v-r0;
     return (list[(r0*w+q0)*s+j]*(1-a)+list[(r0*w+q1)*s+j]*a)*(1-b)+(list[(r1*w+q0)*s+j]*(1-a)+list[(r1*w+q1)*s+j]*a)*b};
-  const own=new Float32Array(n),shade=new Float32Array(n);for(let i=0;i<n;i++)own[i]=deep[i]||[1,-1,w,-w].some(d=>deep[i+d])?1:0;
+  const own=new Float32Array(n),shade=new Float32Array(n);for(let i=0;i<n;i++)own[i]=deep[i]?1:0;
+  // The small grid only says which piece it is; the outline itself is drawn by
+  // the full mask. So the grid reaches well past it, with a soft end.
+  for(let pass=0;pass<3;pass++){for(let i=0;i<n;i++){const q=i%w;soft[i]=Math.max(own[i],q?own[i-1]:0,q<w-1?own[i+1]:0,i>=w?own[i-w]:0,i<n-w?own[i+w]:0)}own.set(soft)}
+  for(let pass=0;pass<2;pass++){for(let i=0;i<n;i++){const q=i%w;soft[i]=(own[i]+own[q?i-1:i]+own[q<w-1?i+1:i]+own[i>=w?i-w:i]+own[i<n-w?i+w:i])/5}own.set(soft)}
+  // What stands in a place grows out of it: its foot, and any side the frame
+  // has cut, melts into what is behind.
+  const bx=x0/w,by=y0/h,bw=(x1-x0+1)/w,bh=(y1-y0+1)/h,ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
+  const rooted=(u,v)=>{let f=1;if(small&&part){const [a,b,c,d]=part,x=c*.14,y=d*.14;f*=ease((u-a+c*.06)/x)*ease((a+c*1.06-u)/x)*ease((v-b+d*.06)/y)*ease((b+d*1.06-v)/y)}if(grounded)f*=1-.96*ease((v-(by+bh*.84))/(bh*.16));if(bx<.012)f*=ease(u/.07);if(bx+bw>.988)f*=ease((1-u)/.07);if(by<.012)f*=ease(v/.07);if(by+bh>.988)f*=ease((1-v)/.10);return f};
   for(let i=0;i<n;i++)shade[i]=wide[i];
   for(let pass=0;pass<5;pass++){for(let i=0;i<n;i++){const q=i%w;soft[i]=(shade[i]+shade[q?i-1:i]+shade[q<w-1?i+1:i]+shade[i>=w?i-w:i]+shade[i<n-w?i+w:i])/5}shade.set(soft)}
   for(let r=0;r<H;r++)for(let q=0;q<W;q++){
     const i=(r*W+q)*4,u=Math.max(0,Math.min(w-1,(q+.5)/W*w-.5)),v=Math.max(0,Math.min(h-1,(r+.5)/H*h-.5)),gap=Math.min(1,at(shade,u,v)*1.25);
     for(let j=0;j<3;j++)o[i+j]=gap>.004?p[i+j]*(1-gap)+at(levels[0].d,u,v,4,j)*gap:p[i+j];
     o[i+3]=255*at(shade,u,v);
-    const a=Math.min(1,Math.max(0,(full[i]-70)/110))*Math.min(1,at(own,u,v)*1.4);
+    const a=ease((full[i]-96)/142)*Math.min(1,at(own,u,v)*1.2)*rooted((q+.5)/W,(r+.5)/H);
     p[i+3]=a>0?255*a*(.15+.85*at(tall,u,v)):0;
   }
   // The outline in even steps round the thing: where it ends, which way is out,

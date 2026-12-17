@@ -27,6 +27,12 @@ main{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 .leaf{position:absolute;left:var(--side);bottom:calc(var(--foot) + 2.2vh);max-width:min(14em,64vw);
   font:var(--weight,600) calc(clamp(27px,min(3.5vw,6.1vh),60px)*var(--scale,1))/calc(1.09 + .34*var(--soft,0)) var(--display);
   letter-spacing:var(--tracking,-.021em);text-wrap:balance;transform-origin:30% 0;transition:transform 1.1s cubic-bezier(.5,0,.9,.5),opacity .75s ease-in,filter .9s ease-in}
+.leaf.listed{max-width:min(21em,84vw);font-size:calc(clamp(22px,min(2.5vw,4.4vh),40px)*var(--scale,1))}
+.list{list-style:none;counter-reset:n;margin:.9em 0 0;padding:0;font:400 clamp(15px,1.25vw,19px)/1.35 var(--text);letter-spacing:0;text-wrap:wrap;pointer-events:auto}
+.list li{display:grid;grid-template-columns:minmax(7em,auto) 1fr;gap:0 1.1em;padding:.34em 0;border-top:1px solid var(--rule);opacity:0;animation:show .5s calc(.5s + var(--i)*.11s) forwards}
+.list li>b{font-weight:600}.list li>b:only-child{grid-column:1/-1}.list li>span{color:var(--dim);color:color-mix(in srgb,var(--ink) 78%,transparent)}
+.list:is(ol) li{counter-increment:n;grid-template-columns:1.4em minmax(6em,auto) 1fr}.list:is(ol) li::before{content:counter(n);color:var(--accent-text,var(--accent));font-weight:600}.list:is(ol) li>b:only-child{grid-column:2/-1}
+@media (max-width:600px){.list li{grid-template-columns:1fr}.list:is(ol) li{grid-template-columns:1.4em 1fr}.list:is(ol) li>span{grid-column:2}}
 .leaf.gone{transform:scale(1.5) translateY(6vh);opacity:0;filter:blur(14px)}
 .leaf .w{display:inline-block;white-space:pre;opacity:0;transform:translateY(.42em) scale(.97);filter:blur(9px);
   animation:arrive .78s cubic-bezier(.16,.8,.3,1) forwards;animation-delay:calc(var(--i)*52ms + 60ms)}
@@ -204,7 +210,7 @@ html[data-place=right] .leaf:not(.sheet,.quiet) .source{justify-content:flex-end
 .offers{display:flex;flex-wrap:wrap;gap:4px 22px;margin:.6em 0 0;font:500 16px/1.2 var(--text);letter-spacing:0;pointer-events:auto;opacity:0;animation:show .8s .2s forwards}
 .offers button{font:inherit;color:var(--accent-text,var(--accent));background:none;border:0;padding:10px 0;min-height:44px;margin:-6px 0;cursor:pointer}
 .offers button::before{content:'→ '}.offers button:hover{text-decoration:underline;text-underline-offset:6px}.offers button:disabled{opacity:.5;cursor:default}
-.sheet .offers{margin:0 0 1em;gap:10px}.sheet .offers button{min-height:44px;margin:0;padding:0 18px;border:var(--line,1.5px) solid var(--accent);border-radius:var(--radius,24px);font-weight:600}
+.sheet .offers{margin:0;gap:10px;position:absolute;left:0;top:100%;padding-top:.6em}.sheet .offers button{min-height:44px;margin:0;padding:0 18px;border:var(--line,1.5px) solid var(--accent);border-radius:var(--radius,24px);font-weight:600}
 .sides.forms{flex-wrap:wrap;gap:0 18px;margin-top:.5em}
 .way{display:flex;flex-wrap:wrap;gap:0;margin:.7em 0 -.5em;font:500 15px/1.2 var(--text);letter-spacing:0;pointer-events:auto;opacity:0;animation:show .6s .3s forwards}
 .way button{font:inherit;color:var(--accent-text,var(--accent));background:none;border:0;padding:12px 0;min-height:44px;cursor:pointer;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}

@@ -239,3 +239,37 @@ test('Two scenes in a row never show the same picture',async()=>{
   for(let i=1;i<shown.length;i++)assert.ok(!shown[i]||shown[i]!==shown[i-1],'neighbours share a picture: '+JSON.stringify(shown));
   assert.ok(shown.includes('p1'),'the picture itself is shown once');c.close();
 });
+test('A source address in the viewer\'s line is opened as a live source',{timeout:5000},async()=>{
+  const opened=[],s=studio({hand:async()=>row(),mind:async()=>''});
+  const c=s.open({openSource:({url})=>{opened.push(url);return {url,pictured:()=>true,open:async()=>({host:'mcp.example.com',tools:[{name:'find',input:{properties:{}}}]})}}});
+  c.connect('en');await tick(10);await c.say('https://mcp.example.com/mcp what is there');await tick(20);
+  assert.deepEqual(opened,['https://mcp.example.com/mcp']);
+  assert.ok(s.log.hand.some(r=>r.liveSourceConnected==='mcp.example.com'),'the writer learns the source joined');c.close();
+});
+test('A bare host is tried at its usual MCP endpoint first',{timeout:5000},async()=>{
+  const opened=[],s=studio({hand:async()=>row(),mind:async()=>''});
+  const c=s.open({openSource:({url})=>{opened.push(url);return {url,pictured:()=>true,open:async()=>{if(!url.endsWith('/mcp'))throw Error('Source answered 401');return {host:'mcp.example.com',tools:[{name:'find',input:{properties:{}}}]}}}}});
+  c.connect('en');await tick(10);await c.say('virtual shop mcp.example.com');await tick(20);
+  assert.deepEqual(opened,['https://mcp.example.com/mcp']);assert.ok(s.log.hand.some(r=>r.liveSourceConnected==='mcp.example.com'));c.close();
+});
+test('What does not work for the viewer reaches the writers, briefly and once',{timeout:5000},async()=>{
+  const s=studio({hand:async()=>row(),mind:async r=>Array.from({length:r.writeNext||1},()=>row()).join('')}),c=s.open({reserve:2,batch:2});
+  c.connect('en');await tick(30);
+  const on=c.snapshot().steps.at(-1);
+  c.trouble({kind:'dead press',what:'← Shop',where:'card "Bread"',detail:'nothing changed on the screen within 3 s',id:on.id});await tick(20);
+  const told=s.log.hand.filter(r=>r.viewerTrouble);
+  assert.equal(told.length,1);assert.equal(told[0].viewerTrouble.what,'← Shop');assert.ok(told[0].onScreen,'the writer knows what was on screen');
+  c.trouble({kind:'dead press',what:'← Shop',where:'card "Bread"',id:on.id});await tick(20);
+  assert.equal(s.log.hand.filter(r=>r.viewerTrouble).length,1,'the same trouble is told once a minute at most');
+  c.trouble({kind:'page error',what:'x is not defined',where:'stage.js:12'});c.air(c.snapshot().steps.at(-1).id);await tick(40);
+  const later=s.log.mind.find(r=>Array.isArray(r.viewerTrouble));
+  assert.ok(later,'Mind hears of an error on its next turn');assert.equal(later.viewerTrouble[0].what,'x is not defined');
+  assert.ok(s.log.mind.some(r=>r.viewerDidLately?.some(d=>/dead press on "← Shop"/.test(d))),'and it is among what the viewer did');
+  c.close();
+});
+test('The models chosen by the viewer play their parts',async()=>{
+  const given=new Map(),models={close(){},role:({name,model})=>{given.set(name,model);return {warm(){},ask:async()=>''}}};
+  const c=channel({models,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id},publish:()=>{},brands:async()=>null,names:{mind:'writer-x',hand:'writer-x',eye:'eye-y'}});
+  assert.equal(given.get('mind'),'writer-x');assert.equal(given.get('hand'),'writer-x');assert.equal(given.get('build'),'writer-x');
+  assert.equal(given.get('eye'),'eye-y');assert.equal(given.get('scout'),'eye-y');assert.equal(given.get('judge'),'eye-y');c.close();
+});

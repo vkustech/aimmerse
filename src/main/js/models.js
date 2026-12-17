@@ -116,7 +116,9 @@ function models({cli='codex',debug=false}={}){
           'ms, out',usage?.outputTokens??'?','tokens',signal?.aborted?'(interrupted)':'');
       }
     }
-    return {ask,warm:refill,forget(){current=null},get thread(){return current}};
+    return {ask,warm:refill,forget(){current=null},
+      // The next question opens a new conversation: whoever asks must tell the story so far.
+      get fresh(){return !lasting||!current||used>=limit},get thread(){return current}};
   }
   return {role,boot,close(){closed=true;child?.kill()}};
 }

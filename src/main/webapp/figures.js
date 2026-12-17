@@ -73,9 +73,12 @@ const Figures=(()=>{
   const wide=(text,size,weight=500)=>{pen??=new OffscreenCanvas(8,8).getContext('2d');pen.font=weight+' '+size+'px '+getComputedStyle(document.body).fontFamily;return pen.measureText(text).width};
 
   // px: how many units one page pixel takes.
-  function layout(f,{form,path=[],w,h,px,say,show}){
+  function layout(f,{form,path=[],w,h,px,say,show,own:lead}){
     const marks=[],texts=[],all=forms(f);form=all.includes(form)?form:all[0];
-    const open=inside(f,path),paint=painter(f,open.path),whole=tree(f)?total(open.list):0,gap=2.4*px;
+    const open=inside(f,path),paint=painter(f,open.path),
+      // One measure needs one colour: the subject's own for the largest, the same
+      // hue held back for the rest. Many colours would promise a meaning they lack.
+      ink=(()=>{if(!/^#[0-9a-f]{6}$/i.test(lead||''))return;const c=rgb(lead),top=Math.max(...c,.01);return c.map(v=>.06+v/top*.82)})(),measure=(i,at,list,high)=>ink&&!open.path.length?ink.map(v=>v*(i.v>=high*.999?1:.60)+(i.v>=high*.999?0:.05)):paint(i.n,at,list.length),whole=tree(f)?total(open.list):0,gap=2.4*px;
     const share=v=>whole?v/whole:0;
     function mark(t,p,c,item,{alpha=1,quiet=false,weight}={}){marks.push({t,p:[...p,0,0,0,0,0,0].slice(0,6),c,alpha,quiet,item,weight});return marks.length-1}
     const item=(i,extra={})=>({name:i.n,value:i.v,share:share(i.v),path:[...open.path,...(extra.under||[]),i],opens:!!i.c?.length,node:i,...extra});
@@ -134,16 +137,16 @@ const Figures=(()=>{
     if(form==='bars'||form==='radial'){
       const n=form==='radial'?7:Math.max(3,Math.min(12,Math.floor(h/(30*px)))),list=f.ordered&&open.list.length<=n+1?open.list:most(open.list,n,say.rest),high=f.unit==='%'&&!open.path.length?Math.max(100*(list.every(i=>i.v<=100)&&total(list)<=101?0:1),...list.map(i=>i.v)):Math.max(...list.map(i=>i.v));
       if(form==='bars'){
-        const step=Math.min(h/list.length,58*px),s=Math.min(17,Math.max(13,step/px*.36)),left=Math.min(w*.40,Math.max(...list.map(i=>wide(i.n,s)))*px+14*px),right=Math.max(...list.map(i=>wide(show(i.v),s,600)))*px+12*px,long=w-left-right,thick=Math.min(step*.52,24*px),y0=(list.length-1)/2*step;
+        const step=Math.min(h/list.length,84*px),s=Math.min(21,Math.max(13,step/px*.34)),left=Math.min(w*.40,Math.max(...list.map(i=>wide(i.n,s)))*px+14*px),right=Math.max(...list.map(i=>wide(show(i.v),s,600)))*px+12*px,long=w-left-right,thick=Math.min(step*.5,36*px),y0=(list.length-1)/2*step;
         for(const [at,i] of list.entries()){
-          const y=y0-at*step,l=Math.max(3*px,long*i.v/high),x=-w/2+left,k=mark(RECT,[x+l/2,y,l/2,thick/2,1],i.rest&&!open.path.length?rgb(grey):paint(i.n,at,list.length),item(i));
+          const y=y0-at*step,l=Math.max(3*px,long*i.v/high),x=-w/2+left,k=mark(RECT,[x+l/2,y,l/2,thick/2,1],i.rest&&!open.path.length?rgb(grey):measure(i,at,list,Math.max(...list.map(q=>q.v))),item(i));
           let t=i.n;while(t.length>3&&wide(t,s)*px>left-12*px)t=t.slice(0,-2).trimEnd()+'…';
           text(t,x-9*px,y,{size:s,mark:k,ax:-1});text(show(i.v),x+l+8*px,y,{size:s,weight:600,mark:k,ax:0});
         }
       }else{
         const R=Math.min(h/2,w/2)-4*px,step=Math.min((R*.80)/list.length,40*px),thick=step*.56;
         for(const [at,i] of list.entries()){
-          const r=R-at*step,d=i.v/high*TAU*.75,k=mark(ARC,[r-thick,r,0,Math.max(d,.02)],paint(i.n,at,list.length),item(i));
+          const r=R-at*step,d=i.v/high*TAU*.75,k=mark(ARC,[r-thick,r,0,Math.max(d,.02)],measure(i,at,list,Math.max(...list.map(q=>q.v))),item(i));
           text(i.n+'  '+show(i.v),-8*px,r-thick/2,{size:Math.min(15,Math.max(13,step/px*.42)),mark:k,ax:-1});
         }
       }

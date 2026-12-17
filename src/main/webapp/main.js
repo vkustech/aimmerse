@@ -111,8 +111,28 @@
     const blob=await res.blob();line.mark('data',blob.size);
     return createImageBitmap(blob);
   }
+  // A logo is shown as a sign: on a light plate of its own, with room around it,
+  // so that dark lettering never sinks into the dark stage.
+  function plate(image){
+    const pad=Math.round(Math.max(image.width,image.height)*.16),w=image.width+pad*2,h=Math.max(image.height+pad*2,Math.round(w/2.2)),c=new OffscreenCanvas(w,h),x=c.getContext('2d');
+    x.fillStyle='#f3f1ec';x.beginPath();x.roundRect(0,0,w,h,Math.round(pad*.6));x.fill();x.drawImage(image,pad,(h-image.height)/2);image.close?.();
+    return createImageBitmap(c);
+  }
   // The subject's outline, if there is one. The picture does not wait for it long.
-  const outline=id=>Promise.race([fetchPicture(id+'/mask').catch(()=>null),new Promise(r=>setTimeout(r,2500,null))]);
+  const outline=(id,part,most=2500)=>Promise.race([fetchPicture(id+'/mask'+(part?'?part='+part.map(v=>v.toFixed(3)).join(','):'')).catch(()=>null),new Promise(r=>setTimeout(r,most,null))]);
+  // A mask that shreds its subject (branches, grass, lace) does not step forward:
+  // its edge is long for what it encloses. The picture then stays whole.
+  function shredded(mask){
+    if(!mask)return false;
+    const w=160,h=Math.max(8,Math.round(w*mask.height/mask.width)),c=new OffscreenCanvas(w,h),x=c.getContext('2d',{willReadFrequently:true});
+    x.drawImage(mask,0,0,w,h);const d=x.getImageData(0,0,w,h).data,on=i=>d[i*4]>128;let area=0,edge=0;
+    for(let y=1;y<h-1;y++)for(let q=1;q<w-1;q++){const i=y*w+q;if(!on(i))continue;area++;if(!on(i-1)||!on(i+1)||!on(i-w)||!on(i+w))edge++}
+    return area>0&&edge*edge/(4*Math.PI*area)>14;
+  }
+  // In a painting one figure is wanted, not all that is painted: its own outline
+  // is cut within its area. What has none steps out as a soft medallion.
+  const figure=async(id,part,w,h)=>await outline(id,part,6000)||(()=>{const c=new OffscreenCanvas(360,Math.round(360*h/w)),x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);
+    x.translate((part[0]+part[2]/2)*c.width,(part[1]+part[3]/2)*c.height);x.scale(part[2]/2*c.width,part[3]/2*c.height);const g=x.createRadialGradient(0,0,.72,0,0,1);g.addColorStop(0,'#fff');g.addColorStop(1,'#000');x.fillStyle=g;x.beginPath();x.arc(0,0,1,0,7);x.fill();return c.transferToImageBitmap()})();
   async function gather(step){
     if(step.image||step.loading)return;
     step.loading='things';
@@ -133,7 +153,7 @@
   // Layers are cut on another thread. Without them a picture simply stays whole.
   const cutter=new Worker('scene.js'),cuts=new Map();
   cutter.onmessage=({data:{id,made}})=>{cuts.get(id)?.(made||null);cuts.delete(id)};cutter.onerror=()=>{for(const done of cuts.values())done(null);cuts.clear()};
-  const layered=(image,mask,photo)=>new Promise(done=>{const id=++layered.last;cuts.set(id,done);setTimeout(()=>{cuts.delete(id);done(null)},6000);cutter.postMessage({id,image,mask,part:photo.part,small:!!photo.work})});layered.last=0;
+  const layered=(image,mask,photo)=>new Promise(done=>{const id=++layered.last;cuts.set(id,done);setTimeout(()=>{cuts.delete(id);done(null)},6000);cutter.postMessage({id,image,mask,part:photo.part,small:!!photo.work,grounded:!photo.plain&&!photo.work})});layered.last=0;
   // The strokes of a picture are measured on another thread, and join it when ready.
   const measurer=new Worker('lines.js'),measures=new Map();let measured=0;
   measurer.onmessage=({data:{id,made}})=>{measures.get(id)?.(made||null);measures.delete(id)};
@@ -148,8 +168,8 @@
     const form=step.form||step.build||step.shape||step.model||step.fig;
     step.loading=photo.id;
     try{
-      const [bitmap,mask]=await Promise.all([fetchPicture(photo.id),outline(photo.id)]);
-      const scene=photo.part!==false&&(mask||photo.work&&photo.part)&&!form?await layered(bitmap,mask,photo).catch(()=>null):null;
+      const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:await Promise.all([fetchPicture(photo.id),(photo.work&&photo.part?outline(photo.id,photo.part,6000).then(m=>m||outline(photo.id)):outline(photo.id))]);
+      const scene=photo.part!==false&&(mask||photo.work&&photo.part)&&!form&&!shredded(mask)?await layered(bitmap,mask,photo).catch(()=>null):null;
       if(step.photo?.id===photo.id){const own=step.image={id:photo.id,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air)};if(!form)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
     }catch{if(step.photo?.id===photo.id)step.photo=null}
     finally{if(step.loading===photo.id)step.loading=null}
@@ -172,7 +192,7 @@
   function chartOf(s){
     if(!s.fig||s.fig.kind==='share')return;
     const key=[s.shown?.form,(s.shown?.path||[]).map(n=>n.n).join('/'),Math.round(innerWidth/40),Math.round(innerHeight/40),tongue].join('|');
-    if(s.chart?.key!==key){const show=amounts(s.fig);s.fig.show=(v,u)=>u===undefined?show(v):amounts(s.fig,u)(v);s.chart=Object.assign(Figures.layout(s.fig,{form:s.fig.form,...s.shown,...stage.frame(),say:words,show:s.fig.show}),{key})}
+    if(s.chart?.key!==key){const show=amounts(s.fig);s.fig.show=(v,u)=>u===undefined?show(v):amounts(s.fig,u)(v);s.chart=Object.assign(Figures.layout(s.fig,{form:s.fig.form,...s.shown,...stage.frame(),own:s.color,say:words,show:s.fig.show}),{key})}
     return s.chart;
   }
   function redraw(step){step.fresh=true;step.view=(step.view||0)+1;keep(step);cast.tip()}
@@ -196,9 +216,48 @@
     cast.tip();if(press&&c.path.length){openPart(s,c.path.slice(0,-1));return true}
     return false;
   }
+  // ---- a walk through one picture. The part in front goes back into it, the
+  // next one steps out with a sentence of its own; after the last the river goes on.
+  const overlap=(a,b)=>{const w=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]),h=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]);return w>0&&h>0?w*h/(a[2]*a[3]+b[2]*b[3]-w*h):0};
+  function walk(s,t){
+    const tour=s.photo.tour,w=s.walk??={at:0,since:0};
+    // Whoever hurries on, or wants the picture as it was, is not held.
+    // A picture without a layer of its own is simply seen whole first. Stops may still be added.
+    const layers=!!s.image?.scene;
+    if(impatient||!s.image||layers&&stage.opened===false&&!w.back)w.over=Infinity;
+    if(w.over>=tour.length)return false;
+    w.over=0;
+    if(paused||stage.busy)return true;
+    w.since||=t;
+    if(w.at<tour.length&&!w.asked){
+      w.asked=t;const photo={...s.photo,part:tour[w.at].part},{bitmap}=s.image;
+      figure(photo.id,photo.part,bitmap.width,bitmap.height).then(mask=>shredded(mask)?null:layered(bitmap,mask,photo)).catch(()=>null).then(async scene=>{
+        if(!scene||s.image.scene&&overlap(scene.part,s.image.scene.part)>.7){w.ready=false;return}
+        const around=scene.rim?.length>40?await Promise.race([flowRound(scene,bitmap.width/bitmap.height,riverOf(s)),new Promise(r=>setTimeout(r,1500))]).catch(()=>null):null;
+        w.ready={scene,around};
+      });
+    }
+    if(!w.back){
+      if(t-w.since<3800+s.say.length*58)return true;
+      if(w.at>=tour.length){w.over=tour.length;return false}
+      if(w.ready===undefined&&t-w.asked<9000)return true;
+      if(!w.ready){w.at++;w.asked=0;w.ready=undefined;return w.at<tour.length||(w.over=tour.length,false)}
+      if(layers)stage.open(false);cast.leave();w.back=layers?t:t-1700;return true;
+    }
+    if(t-w.back<2300)return true;
+    if(!w.next){
+      const stop=tour[w.at];s.image={...s.image,scene:w.ready.scene,around:w.ready.around||undefined};
+      s.say=stop.say;s.photo={...s.photo,part:stop.part,marks:[]};w.next=thing(s);
+    }
+    if(stage.go(w.next,{stay:true,speed:1.5})){
+      now.thing=w.next;now.better=null;w.at++;w.next=null;w.back=0;w.asked=0;w.ready=undefined;w.since=0;
+      setTimeout(()=>{if(now?.step===s)cast.speak(s)},700);
+    }
+    return true;
+  }
   const visible=s=>!!(s.image||s.shape||s.fig||s.model||s.mechanism||s.atlas);
   // A story in time is watched to its end.
-  const reading=s=>(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000:s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000;
+  const reading=s=>(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000:s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000;
   const thing=s=>stage.make({place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.image?.mask,scene:s.image?.scene,work:!!s.photo?.work,plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:s.shape,model:s.model,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
   const same=(s,t)=>t.shape===s.shape&&t.model===s.model&&t.mechanism===(s.bare?undefined:s.mechanism)&&t.atlas===s.atlas&&t.image===s.image?.bitmap&&(s.fig?.kind==='share'||!s.fig?t.fig===s.fig:t.chart===chartOf(s));
 
@@ -284,7 +343,8 @@
     }
     const next=queue[0];
     // The answer is spoken the moment it exists; its picture follows.
-    if(now?.words&&next&&rest>250&&cast.step!==next){
+    // A sentence about a painting means nothing before the painting is there.
+    if(now?.words&&next&&rest>250&&cast.step!==next&&!(next.work&&!visible(next))){
       cast.speak(next);now.spoke=t;
       if(log.said&&!log.said.spoken)log.said.spoken=Math.round(t-log.said.at);
     }
@@ -305,6 +365,7 @@
       if(stage.go(now.better,{stay:true})){now.thing=now.better;now.grown=true;now.better=null}
       return;
     }
+    if(now?.step?.photo?.tour&&walk(now.step,t))return;
     if(!next)return;
     // Two scenes in a row never show the same picture: what was built goes on
     // without it, a sentence that has nothing else is left out.
@@ -318,14 +379,14 @@
     if(settled(next)&&!visible(next)&&!next.card){queue.shift();return}
     if(!visible(next)&&!next.card&&late>(now?.words?3000:2600)){const i=queue.findIndex(s=>settled(s)&&(visible(s)||s.card));if(i>0){queue.unshift(...queue.splice(i,1));return}}
     // Words, or the last picture, stay until there is something to become.
-    const ready=settled(next)&&(visible(next)||next.card)||visible(next)&&late>(now?.words?0:2600)||late>45000;
+    const ready=settled(next)&&(visible(next)||next.card)||visible(next)&&late>(now?.words?0:2600)||late>45000&&!!next.list;
     if(!ready)return;
-    if((late>-1500||impatient)&&(!coming||coming.step!==next||!same(next,coming.thing))){
+    if((late>-3600||impatient)&&(!coming||coming.step!==next||!same(next,coming.thing))){
       if(coming)stage.drop(coming.thing);
       coming={step:next,thing:thing(next)};
     }
     if(!coming)return;
-    const compiled=stage.prepare(coming.thing);
+    const compiled=stage.prepare(coming.thing);stage.hint(coming.thing);
     // A place stays for as long as the viewer wants it. The river goes on.
     if((late>0&&!now?.step?.place&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again?120:500))&&compiled&&stage.go(coming.thing,{speed:next.from==='viewer'||next.again?1.9:now?.words?1.35:1}))enter(next,coming.thing);
   }
@@ -486,6 +547,8 @@
   const spread=()=>{const [a,b]=[...fingers.values()];return {far:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
   glass.addEventListener('pointerdown',e=>{
     if(e.button!==0)return;
+    // A drag turns the view; it must not select the words lying over it.
+    e.preventDefault();
     try{glass.setPointerCapture(e.pointerId)}catch{}
     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(fingers.size===2){pair=spread();holding=null}
@@ -537,6 +600,46 @@
     line.pulse({role:'noted',phase:'on'});setTimeout(()=>line.pulse({role:'noted',phase:'idle'}),2800);
     act('marked',{what:picked,around,where,point}).catch(()=>{});
   });
+  // ---- trouble. What does not seem to work for the viewer is told to the
+  // writers, who may set it right on the fly: a press that changes nothing,
+  // presses repeated in anger, an error on the page, a flow that stands still.
+  // One short line each; the same trouble is told once in a while, not again and again.
+  const told=new Map();
+  function trouble(kind,detail){
+    const sign=kind+'|'+(detail.what||'')+'|'+(detail.where||''),t=performance.now();
+    if(t-(told.get(sign)??-1e9)<30000)return;told.set(sign,t);
+    post('trouble',{kind,id:now?.step?.id,...detail}).catch(()=>{});
+  }
+  const labelOf=el=>(el.getAttribute?.('aria-label')||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,60);
+  const placeOf=()=>now?.step?(now.step.card?'card':now.step.place?'place':'step')+' "'+(now.step.focus||'')+'"':'';
+  // Everything a press on a control may change, in one line.
+  const state=()=>[now?.step?.id,document.querySelector('.sheet:not(.gone) h2')?.textContent,!!document.querySelector('.board.on'),$('basket')?.textContent,stage.opened,!!spoken,document.documentElement.dataset.theme,
+    // what a place shows and which of its tabs, sorts or forms is chosen
+    [...document.querySelectorAll('[aria-pressed=true]')].map(b=>b.textContent).join(','),[...document.querySelectorAll('.thing .name')].slice(0,8).map(n=>n.textContent).join(',')].join('|');
+  addEventListener('click',e=>{
+    const control=e.target.closest?.('button,a,[role=button]');if(!control||control.closest('form'))return;
+    // A button a model carries out waits for its answer; the others act at once.
+    const slow=!!control.closest('.actions,.offers'),before=state(),step=now?.step,what=labelOf(control);
+    setTimeout(()=>{if(state()===before&&now?.step===step&&!document.hidden)trouble('dead press',{what,where:placeOf(),detail:'nothing changed on the screen within '+(slow?25:3)+' s'})},slow?25000:3000);
+  },true);
+  // Clicks, not touches: a pinch or a drag is no press, and a double-click is a wish of its own.
+  const presses=[];
+  addEventListener('click',e=>{
+    const t=performance.now();presses.push({t,x:e.clientX,y:e.clientY});while(presses.length&&t-presses[0].t>1500)presses.shift();
+    if(presses.filter(p=>Math.hypot(p.x-e.clientX,p.y-e.clientY)<40).length>=4){presses.length=0;
+      const el=document.elementFromPoint(e.clientX,e.clientY),what=el&&el!==glass?labelOf(el.closest('button,a,.tag,.mark,.w')||el):'the picture';
+      trouble('repeated presses',{what,where:placeOf(),detail:'four or more clicks on one spot within a second and a half'});
+    }
+  },true);
+  addEventListener('error',e=>trouble('page error',{what:String(e.message||'error').slice(0,160),where:String(e.filename||'').split('/').pop()+':'+(e.lineno||0)}));
+  addEventListener('unhandledrejection',e=>trouble('page error',{what:String(e.reason?.message||e.reason||'rejected').slice(0,160),where:'promise'}));
+  // A flow that should move but stands still while the viewer is here.
+  let touched=performance.now();for(const name of ['pointerdown','keydown','wheel'])addEventListener(name,()=>{touched=performance.now()},{passive:true,capture:true});
+  setInterval(()=>{
+    if(document.hidden||paused||!now?.step||now.step.place||now.step.card||!live)return;
+    const t=performance.now(),still=t-now.at;
+    if(still>Math.max(35000,reading(now.step)+25000)&&t-touched<120000)trouble('standing still',{what:now.step.focus||'',where:placeOf(),detail:'no new step for '+Math.round(still/1000)+' s, '+queue.length+' waiting'});
+  },5000);
   addEventListener('pointercancel',e=>{lift(e);holding=null});
   for(const name of ['gesturestart','gesturechange'])addEventListener(name,e=>e.preventDefault());
   addEventListener('keydown',e=>{

@@ -24,12 +24,12 @@ function lifter({folder=home(),source=join(import.meta.dirname,'..','swift','lif
   }
   return {build,
     // Resolves to the share of the picture the subject takes, or null.
-    async lift(input,output){
+    async lift(input,output,part){
       if(!await build()||/[\t\n]/.test(input+output))return null;
       start();
-      const line=await new Promise(resolve=>{waiting.push(resolve);child.stdin.write(input+'\t'+output+'\n')});
+      const line=await new Promise(resolve=>{waiting.push(resolve);child.stdin.write(input+'\t'+output+(part?'\t'+part.join(','):'')+'\n')});
       const share=Number(/^ok\t([\d.e-]+)/.exec(line||'')?.[1]);
-      return share>.02&&share<.9?share:null;
+      return share>.02&&share<(part?.97:.9)?share:null;
     },
     close(){child?.kill()}};
 }

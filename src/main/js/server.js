@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import {home} from './home.js';
 import {tiles} from './maps.js';
 import {models as codex} from './models.js';
+import {models as claude} from './claude.js';
 import {gallery} from './pictures.js';
 import {source as openSource} from './sources.js';
 import {channel} from './channel.js';
@@ -16,12 +17,13 @@ const shared=['index.html','style.css','tongues.js','kit.js','mechanism.js','sta
 
 // The page is served from the webapp folder; what Flow remembers lives in its data folder.
 const webapp=join(import.meta.dirname,'..','webapp');
-// connect opens a live source from the configuration; tests give their own.
-async function start({port=0,debug=false,data,models,pictures,atlas,names,config={},memory,connect=openSource}={}){
+// llm: who writes, "codex" or "claude". connect opens a live source from the
+// configuration; tests give their own.
+async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource}={}){
   if(data!==undefined)home.use(data);
   if(memory===undefined)memory=home('last.json');
   atlas??=tiles();
-  models??=codex({debug});
+  models??=(llm==='claude'?claude:codex)({debug});
   pictures??=gallery({also:config.mcp?.imageHosts,keys:config.keys});
   // A source that does not answer in time is left out; the flow goes on air without it.
   let source=config.mcp&&connect(config.mcp),info;
@@ -57,7 +59,7 @@ async function start({port=0,debug=false,data,models,pictures,atlas,names,config
   // How the screen looks is the viewer's, and is kept beside the last steps.
   const looks=memory&&join(dirname(memory),'look.json');let look;
   try{look=looks&&JSON.parse(fs.readFileSync(looks,'utf8'))}catch{}
-  const flow=channel({models,pictures,publish,source,info,debug,names,look,references:config.references,connect});
+  const flow=channel({models,pictures,publish,source,info,debug,names,look,references:config.references,openSource:connect});
   // The next visit opens inside the last one instead of on an empty screen.
   function save(){
     if(!memory)return;
@@ -80,6 +82,8 @@ async function start({port=0,debug=false,data,models,pictures,atlas,names,config
       return res.writeHead(302,{Location:prefix,'Cache-Control':'no-store'}).end();
     if(!req.url.startsWith(prefix))return end(404);
     const url=new URL(req.url,origin),path=url.pathname.slice(prefix.length);
+    // Dots in an address may lead out of the private path: nothing is there.
+    if(!url.pathname.startsWith(prefix))return end(404);
     res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     if(req.method==='GET'){
@@ -100,7 +104,8 @@ async function start({port=0,debug=false,data,models,pictures,atlas,names,config
       }
       const photo=/^photo\/([\w-]{6,60})(\/mask)?$/.exec(path);
       if(photo){
-        const file=await (photo[2]?pictures.mask(photo[1]):pictures.get(photo[1]));
+        const v=(url.searchParams.get('part')||'').split(',').map(Number),area=v.length===4&&v.every(n=>n>=0&&n<=1)&&v[2]>.02&&v[3]>.02?v:undefined;
+        const file=await (photo[2]?pictures.mask(photo[1],area):pictures.get(photo[1]));
         if(!file)return end(404);
         return res.writeHead(200,{'Content-Type':file.type,'Content-Length':file.data.length,'Cache-Control':'private, max-age=3600'}).end(file.data);
       }
@@ -132,6 +137,8 @@ async function start({port=0,debug=false,data,models,pictures,atlas,names,config
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(did||{}));
     }
     if(path==='air'){flow.air(body.id);return end(204)}
+    // Something did not work for the viewer: the writers hear of it, in a few words.
+    if(path==='trouble'){const words=v=>typeof v==='string'?v.slice(0,200):undefined;flow.trouble({kind:words(body.kind),what:words(body.what),where:words(body.where),detail:words(body.detail),id:body.id});return end(204)}
     if(path==='look'){
       if(!Array.isArray(body.point)||!Number.isSafeInteger(body.id))return end(400);
       const name=await flow.look(body.id,body.point,typeof body.thing==='string'?body.thing:undefined,body.into===true);

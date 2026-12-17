@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {home} from './home.js';
 import {lifter} from './lifter.js';
+import {cache} from './cache.js';
 import * as webTools from './web.js';
 const headers={'User-Agent':'FlowChannel/0.1 (local interactive viewer; Node.js)'};
 // Pictures come through Openverse's own delivery, not from the many hosts behind it.
@@ -174,6 +175,24 @@ async function commons(phrase,signal,order){
     return {id:createHash('sha1').update(u.href).digest('hex').slice(0,24),url:u.href,ratio:i.width/i.height,title,author:clean(m.Artist?.value,60)||'Wikimedia Commons',license:clean(m.LicenseShortName?.value,30),href:i.descriptionurl};
   }).filter(Boolean);
 }
+// The logo of a company, bank, brand or team: first the picture its own article
+// shows, which for an organisation is nearly always its logo, then the open
+// archive. Drawings come as sharp PNG renderings of any size.
+const vector=name=>/\.svg$/i.test(name||'');
+async function logos(name,signal,order){
+  if(!name)return [];
+  const out=[],mark=(url,w,h,title,href,license='')=>{let u;try{u=new URL(url.split('?')[0])}catch{return}if(!/^(upload|thumb)\.wikimedia\.org$/.test(u.hostname)||out.some(p=>p.url===u.href))return;
+    out.push({id:createHash('sha1').update(u.href).digest('hex').slice(0,24),url:u.href,ratio:w/h,title:clean(title,90),author:'Wikimedia Commons',license,href,logo:true})};
+  const b=await wikipedia('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({action:'query',format:'json',maxlag:'5',redirects:'1',titles:name.slice(0,100),prop:'pageimages',piprop:'original|thumbnail|name',pithumbsize:'1280',pilicense:'any'}),signal,order).catch(()=>null);
+  for(const p of Object.values(b?.query?.pages||{})){const o=p.original,t=p.thumbnail;if(!o||!t?.source)continue;
+    // A drawing renders sharp at any size; a small bitmap would only be blown up.
+    if(vector(p.pageimage)||/logo|emblem|wordmark/i.test(p.pageimage||'')&&o.width>=500)mark(t.source,o.width||t.width,o.height||t.height,p.title+' logo','https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.pageimage))}
+  if(out.length)return out;
+  const c=await wikimedia('https://commons.wikimedia.org/w/api.php?'+new URLSearchParams({action:'query',format:'json',maxlag:'5',generator:'search',gsrsearch:name+' logo',gsrnamespace:'6',gsrlimit:'6',prop:'imageinfo',iiprop:'url|size|mime|extmetadata',iiurlwidth:'1280',iiextmetadatafilter:'LicenseShortName'}),signal,order).catch(()=>null);
+  for(const p of Object.values(c?.query?.pages||{}).sort((a,b)=>a.index-b.index)){const i=p.imageinfo?.[0];if(!i?.thumburl||!/svg|png/.test(i.mime||'')||!/logo/i.test(p.title)||!/svg/.test(i.mime)&&i.width<500)continue;
+    mark(i.thumburl,i.width,i.height,p.title.replace(/^File:/,'').replace(/\.\w+$/,'').replace(/_/g,' '),i.descriptionurl,clean(i.extmetadata?.LicenseShortName?.value,30))}
+  return out.slice(0,4);
+}
 // Word roots, and whether a picture's own title or tags speak of them at all.
 const rootsOf=t=>t.toLowerCase().split(' ').filter(w=>w.length>2).map(w=>w.replace(/(ing|es|s)$/,''));
 const named=(p,root)=>(p.title||'').toLowerCase().includes(root)||(p.tags||[]).some(t=>t.name?.toLowerCase().includes(root));
@@ -196,7 +215,10 @@ const intros=new Map(),intro=title=>intros.get(title.trim().replace(/_/g,' ').to
 async function leads(phrase,signal,order){
   const b=await wikipedia('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({action:'query',format:'json',maxlag:'5',generator:'search',gsrsearch:phrase,gsrlimit:'12',prop:'pageimages|extracts',exintro:'1',explaintext:'1',exlimit:'12',exchars:'1200',piprop:'original|thumbnail|name',pithumbsize:'1920',pilicense:'free'}),signal,order);
   for(const p of Object.values(b?.query?.pages||{}))if(p.extract&&p.pageid&&!/may (also )?refer to/i.test(p.extract.slice(0,160))){intros.set(p.title.toLowerCase(),{title:clean(p.title,90),href:'https://en.wikipedia.org/?curid='+p.pageid,text:p.extract.slice(0,1400),what:'',art:false});if(intros.size>400)intros.delete(intros.keys().next().value)}
-  return Object.values(b?.query?.pages||{}).sort((a,b)=>a.index-b.index).map(p=>{
+  // The search finds words anywhere in a text. Only an article whose own name, or
+  // whose picture's name, speaks of the subject can show it; the closest name first.
+  const roots=rootsOf(phrase),near=p=>{const t=(p.title||'').toLowerCase(),f=(p.pageimage||'').toLowerCase();return roots.filter(r=>t.includes(r)).length*2+roots.filter(r=>f.includes(r)).length+(t===phrase.toLowerCase()?5:0)-Math.max(0,t.split(' ').length-roots.length)*.4};
+  return Object.values(b?.query?.pages||{}).filter(p=>!roots.length||near(p)>=Math.min(2,roots.length)).sort((a,b)=>near(b)-near(a)||a.index-b.index).map(p=>{
     const o=p.original,name=(p.pageimage||'').replace(/_/g,' ');let u;
     if(!o||!(Math.max(o.width,o.height)>=1400&&Math.min(o.width,o.height)>=800)||o.width/o.height<.5||o.width/o.height>2.6||!/\.(jpe?g|webp)$/i.test(name)||/\b(map|logo|icon|diagram|coat of arms|flag|chart|cover|poster|nude|naked)\b/i.test(name))return;
     try{u=new URL((o.width>2400&&p.thumbnail?.source||o.source).split('?')[0])}catch{return}
@@ -210,9 +232,14 @@ const both=(a,b)=>{const out=[];for(let i=0;i<Math.max(a.length,b.length);i++)fo
 async function search(phrase,signal,order){
   const q=phrase.replace(/[^\p{L}\p{N} -]/gu,' ').replace(/\s+/g,' ').trim().slice(0,80);if(!q)return [];
   const quiet=p=>p.catch(error=>{signal?.throwIfAborted();return []});
+  // A logo asked for by name is looked for as a logo, not as a photograph.
+  if(/\blogo\b/i.test(q))return quiet(logos(q.replace(/\blogo\b/ig,' ').replace(/\s+/g,' ').trim(),signal,order));
   let list=await quiet(stock(q,signal,order));
   if(list.length<2)list=both(list,await quiet(library(q,signal,order)));
-  if(list.length<2)list=both(list,await quiet(leads(q,signal,order)));
+  // The photographs inside the article of exactly that name come before those of its neighbours.
+  if(list.length<2){const around=await quiet(leads(q,signal,order)),name=[...intros.values()].find(a=>a.title.toLowerCase()===q.toLowerCase())?.title;
+    if(name)list=both(list,(await quiet(album(name,signal,order))).filter(p=>!/\b(map|logo|icon|diagram|coat|flag|chart|seal|signature)\b/i.test(p.title)));
+    list=[...list,...around.filter(p=>!list.some(x=>x.id===p.id))]}
   if(list.length<(keys.contact?4:2))list=both(list,await quiet(commons(q,signal,order)));
   if(!list.length)list=await quiet(houses.nature(q,signal,order));
   return list;
@@ -348,7 +375,7 @@ function remembered(file){
 function shelf(book,phrase){
   const roots=rootsOf(phrase);if(!roots.length)return [];
   const out=new Map();
-  for(const [id,value] of book)if(/^(search5|closeup4|album|nearest3)/.test(id)&&Array.isArray(value))for(const p of value)if(p?.id&&p.url&&roots.every(r=>(p.title||'').toLowerCase().includes(r)))out.set(p.id,p);
+  for(const [id,value] of book)if(/^(search6|closeup4|album|nearest3)/.test(id)&&Array.isArray(value))for(const p of value)if(p?.id&&p.url&&roots.every(r=>(p.title||'').toLowerCase().includes(r)))out.set(p.id,p);
   return [...out.values()].slice(0,8);
 }
 // Width and height from the first bytes of a JPEG, PNG or WebP file, without decoding it.
@@ -365,19 +392,19 @@ function measure(b){
 function gallery({book=home('library.json'),also=[],guest,keys:given={},count=join(tmpdir(),'flow-asked')}={}){
   keys=given||{};ledger=count||null;ticket=undefined;if(!/^[\x20-\x7e]{5,200}$/.test(keys.contact||''))delete (keys={...keys}).contact;
   const trusted=new Set([...hosts,'upload.wikimedia.org','thumb.wikimedia.org',...also]);let pictured=()=>false;
-  const lift=lifter();lift.build();
+  const files=cache(),lift=lifter();lift.build();
   const keep=remembered(book),folder=fs.mkdtempSync(join(tmpdir(),'flow-')),known=new Map();
   const entry=p=>{
     if(!known.has(p.id)){known.set(p.id,{p});if(known.size>140)known.delete(known.keys().next().value)}
     return known.get(p.id);
   };
-  const load=p=>{const e=entry(p);return e.load??=(p.guest?(guest??=webTools.web().picture)(p.url):download(p.url)).catch(error=>{delete e.load;throw error})};
+  const load=p=>{const e=entry(p);return e.load??=files.get(p.url,p.guest?(guest??=webTools.web().picture):u=>download(u)).catch(error=>{delete e.load;throw error})};
   async function file(p){
     const {data,type}=await load(p),name=join(folder,p.id.replace(/[^\w-]/g,'')+'.'+type.slice(6).replace('jpeg','jpg'));
     if(!fs.existsSync(name))fs.writeFileSync(name,data);
     return name;
   }
-  return {search:keep('search5',search),intro,thrifty:()=>!keys.contact,shelf:phrase=>shelf(keep.book,phrase),closeup:keep('closeup4',closeup),article:keep('article4',article),work:keep('work3',work),async oeuvre(by,signal,order=0){const list=await keep('oeuvre3',oeuvre)(by,signal,order);for(const a of list)for(const k of [a.title,a.title+'\t'+by])keep.book.set('work3:'+k.toLowerCase().trim(),a);return list},album:keep('album',album),nearest:keep('nearest3',nearest),archive:keep('archive2',commons),house,file,
+  return {search:keep('search6',search),intro,thrifty:()=>!keys.contact,shelf:phrase=>shelf(keep.book,phrase),closeup:keep('closeup4',closeup),article:keep('article4',article),work:keep('work3',work),async oeuvre(by,signal,order=0){const list=await keep('oeuvre3',oeuvre)(by,signal,order);for(const a of list)for(const k of [a.title,a.title+'\t'+by])keep.book.set('work3:'+k.toLowerCase().trim(),a);return list},album:keep('album',album),nearest:keep('nearest3',nearest),archive:keep('archive2',commons),house,file,
     // A collection's picture of the very work, by its title and its maker.
     names:(p,title,by)=>{const t=plain(title),n=plain(p.title),who=plain(by).split(' ').at(-1);return !!t&&(n===t||n.startsWith(t+' ')||t.startsWith(n+' ')&&n.length>6)&&(!who||plain(p.author+' '+p.title).includes(who))},
     share(p){entry(p);const {url,...rest}=p;return rest},
@@ -390,9 +417,13 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
     trust(test){pictured=test},
     name:url=>createHash('sha1').update(url).digest('hex').slice(0,24),
     get:id=>known.has(id)?load(known.get(id).p):null,
-    async mask(id){
+    async mask(id,part){
       const e=known.get(id);
       if(!e)return null;
+      // Only what stands in one area of the picture.
+      if(part){const k=part.map(v=>v.toFixed(3)).join(',');e.parts??=new Map();if(e.parts.size>12)e.parts.clear();
+        if(!e.parts.has(k))e.parts.set(k,(async()=>{const input=await file(e.p),output=input+'.'+k.replace(/[,.]/g,'')+'.png';return await lift.lift(input,output,part)?{data:fs.readFileSync(output),type:'image/png'}:null})().catch(()=>null));
+        return e.parts.get(k)}
       return e.mask??=(async()=>{
         const input=await file(e.p),output=input+'.mask.png';
         return await lift.lift(input,output)?{data:fs.readFileSync(output),type:'image/png'}:null;

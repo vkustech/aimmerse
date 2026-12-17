@@ -73,6 +73,18 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       await page.locator('.leaf:not(.gone) .offers button').first().click();
       await page.waitForFunction(w=>flowLog.steps.some(s=>s.focus==='Closer: '+w),word.replace(/[.,]$/,''),{timeout:20000}).catch(()=>{throw Error('the offer was not carried out')});
       ok(name+': a double-click points the writer at a word, and its offer is carried out');
+      // What does not work for the viewer reaches the writers: a press that changes nothing, an error on the page.
+      await page.evaluate(()=>document.activeElement?.blur());await page.keyboard.press(' ');await page.waitForTimeout(2500);
+      await page.evaluate(()=>{const b=document.createElement('button');b.id='dead';b.textContent='Nothing happens';b.style.cssText='position:fixed;left:40%;top:40%;z-index:9';document.body.append(b)});
+      await page.click('#dead');
+      const mended=await (async()=>{for(let t=0;t<90;t++){const h=heard.findLast(([w,r])=>w==='hand'&&r.viewerTrouble?.what==='Nothing happens');if(h)return h[1];await page.waitForTimeout(100)}})();
+      assert.ok(mended,'a dead press was not told to the writer');assert.equal(mended.viewerTrouble.kind,'dead press');assert.equal(mended.viewerTrouble.what,'Nothing happens');
+      const sofar=heard.length;
+      await page.evaluate(()=>{document.getElementById('dead').remove();setTimeout(()=>{throw Error('made-up failure '+Date.now())})});await page.keyboard.press(' ');
+      const told=await (async()=>{for(let t=0;t<200;t++){const m=heard.slice(sofar).findLast(([w,r])=>w==='mind'&&Array.isArray(r.viewerTrouble));if(m)return m[1];await page.waitForTimeout(100)}})();
+      assert.ok(told&&/made-up failure/.test(told.viewerTrouble[0].what),'a page error did not reach the writer');broken.length=0;
+      ok(name+': a press that does nothing and an error on the page reach the writers');
+      heard.falseAlarmsFrom=heard.length;
       await page.fill('#line','make a shop');await page.keyboard.press('Enter');
       await page.waitForSelector('.thing.on .take',{timeout:20000}).catch(async error=>{
         if(process.env.FLOW_SHOT)await page.screenshot({path:process.env.FLOW_SHOT});
@@ -133,8 +145,12 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       const turned=await page.evaluate(()=>flowStage.orbit);await page.mouse.up();
       assert.ok(Math.abs(turned[0])>.2&&Math.abs(turned[1])>.05,'dragging does not turn the view: '+turned);assert.equal(await page.evaluate(()=>flowLog.steps.length),count,'a drag must not open anything');ok(name+': dragging turns and tilts the view');
       await page.waitForTimeout(700);
-      const spot=await page.locator('.thing .name').first().boundingBox(),first=await page.locator('.thing .name').first().textContent(),x=spot.x+spot.width/2,y=spot.y-45;
-      const open=page.waitForFunction(t=>document.querySelector('.sheet:not(.gone) h2')?.textContent===t,first,{timeout:12000});
+      // Only a label on screen now: one of a shop that is leaving may still fade out elsewhere.
+      await page.waitForSelector('.thing.on .name',{timeout:8000});
+      // The picture just above a label is the way in; a label at the very top leaves no room above it.
+      const labels=page.locator('.thing.on .name'),spots=await labels.evaluateAll(l=>l.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.width]}));
+      const pick=Math.max(0,spots.findIndex(([,top])=>top-45>40&&top<height-120)),[left,top,wide]=spots[pick],first=await labels.nth(pick).textContent(),x=left+wide/2,y=top-45;
+      const open=page.waitForFunction(t=>document.querySelector('.sheet:not(.gone) h2')?.textContent===t,first,{timeout:12000}),rounds=[];
       if(name==='phone')await page.evaluate(async([x,y])=>{
         const c=document.getElementById('stage'),send=(t,id,x,y)=>c.dispatchEvent(new PointerEvent(t,{pointerId:id,pointerType:'touch',isPrimary:id===11,button:0,clientX:x,clientY:y,bubbles:true}));
         for(let round=0;round<3&&flowStage.zoom<1;round++){
@@ -148,11 +164,12 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         await page.mouse.move(x,y);
         for(let round=0;round<3&&!await page.evaluate(()=>!!document.querySelector('.sheet:not(.gone) h2'));round++){
           await page.waitForFunction(()=>!flowStage.busy,null,{timeout:8000}).catch(()=>{});
+          rounds.push(await page.evaluate(([x,y])=>({busy:flowStage.busy,zoom:flowStage.zoom,under:(e=>e&&e.tagName+'.'+e.className)(document.elementFromPoint(x,y))}),[x,y]));
           for(let i=0;i<14;i++){await page.mouse.wheel(0,-60);await page.waitForTimeout(30);if(i===7&&process.env.FLOW_SHOT)await page.screenshot({path:process.env.FLOW_SHOT+'zoom.png'})}
           await page.waitForTimeout(1800);
         }
       }
-      await open.catch(async()=>{throw Error('zoom did not enter '+JSON.stringify(await page.evaluate(()=>({zoom:flowStage.zoom,orbit:flowStage.orbit,kind:flowStage.thing.kind,last:flowLog.steps.at(-1).focus}))))});ok(name+': '+(name==='phone'?'a pinch':'zooming')+' goes through the picture into the thing');
+      await open.catch(async()=>{throw Error('zoom did not enter '+JSON.stringify(await page.evaluate(()=>({zoom:flowStage.zoom,orbit:flowStage.orbit,kind:flowStage.thing.kind,last:flowLog.steps.at(-1).focus})))+' at '+[x,y].map(Math.round)+' rounds '+JSON.stringify(rounds))});ok(name+': '+(name==='phone'?'a pinch':'zooming')+' goes through the picture into the thing');
       await calm();await page.waitForTimeout(1700);await page.mouse.move(width*.8,20);
       for(let i=0;i<12;i++){await page.mouse.wheel(0,80);await page.waitForTimeout(30)}
       await page.waitForFunction(()=>document.querySelector('.board.on')&&document.querySelector('.thing.on'),null,{timeout:9000});ok(name+': zooming out comes back to the shop');
@@ -195,6 +212,8 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       await page.waitForFunction(()=>flowLog.steps.at(-1).focus==='Similar things',null,{timeout:20000});
       const pressed=heard.findLast(([w,r])=>w==='hand'&&r.viewerPressed)[1];
       assert.equal(pressed.youMeantByIt,'Build a place of similar things');assert.ok(pressed.viewerDidLately.some(x=>/opened the basket/.test(x)));assert.ok(pressed.viewerHasGathered.length);ok(name+": a model's own button comes back to it, with what the viewer did");
+      await page.waitForTimeout(3500);const alarms=heard.slice(heard.falseAlarmsFrom).filter(([w,r])=>w==='hand'&&r.viewerTrouble).map(([,r])=>r.viewerTrouble.what);
+      assert.deepEqual(alarms,[],'presses that worked were told as trouble');ok(name+': presses in a shop that work raise no alarm');
       // A real map answers where; the wheel takes the viewer closer and back.
       await page.fill('#line','where is it');await page.keyboard.press('Enter');
       await page.waitForFunction(()=>flowStage.thing.kind==='map'&&!flowStage.busy&&document.querySelector('.mark.here.on'),null,{timeout:20000});
@@ -217,15 +236,18 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       await page.waitForTimeout(1200);
       // The emptiest of a few places on the page is measured, in both looks.
       let empty,paper={light:-1};
-      for(const box of [[.5,.07],[.12,.3],[.88,.3],[.12,.55],[.88,.55],[.5,.45]].map(([x,y])=>({x:width*x-24,y:height*y-12,width:48,height:24}))){const p=await pixels(page,box);if(p.light>paper.light){paper=p;empty=box}}
+      const places=[[.5,.07],[.12,.3],[.88,.3],[.12,.55],[.88,.55],[.5,.45],[.1,.05],[.9,.05],[.3,.15],[.7,.15]].map(([x,y])=>({x:width*x-24,y:height*y-12,width:48,height:24}));
+      for(const box of places){const p=await pixels(page,box);if(p.light>paper.light){paper=p;empty=box}}
       const leaf=await page.locator('.leaf:not(.gone)').boundingBox(),ink=await pixels(page,leaf);
       assert.ok(paper.light>.8,'the page is not bright: '+JSON.stringify(paper));assert.ok(ink.low<.25,'the sentence is not dark: '+JSON.stringify(ink));
       assert.ok(heard.slice(since).every(([w,r])=>w!=='mind'||!JSON.stringify(r).includes('black on white')),'Mind got the wish as a subject');
       await page.waitForFunction(n=>flowLog.steps.length>n,await page.evaluate(()=>flowLog.steps.length),{timeout:30000});await page.waitForFunction(()=>!flowStage.busy,null,{timeout:9000});
-      assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');assert.ok((await pixels(page,empty)).light>.8,'the next step is not light');
+      assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');// A figure may cover any one spot: the ground is what most spots show.
+      const ground=async()=>{const l=[];for(const b of places)l.push((await pixels(page,b)).light);return l.sort((a,b)=>a-b)[5]};
+      assert.ok(await ground()>.7,'the next step is not light');
       await page.fill('#line','as it was');await page.keyboard.press('Enter');
       await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark'&&flowStage.paper<.01,null,{timeout:15000});await page.waitForTimeout(600);
-      assert.ok((await pixels(page,empty)).light<.3,'the default look is not dark again');
+      assert.ok(await ground()<.3,'the default look is not dark again');
       ok(name+': "black on white" turns the screen light with the same step on it, and "as it was" turns it back');
       await page.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))});
       await page.waitForTimeout(5600);

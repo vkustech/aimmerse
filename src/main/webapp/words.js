@@ -69,6 +69,12 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     step.say.split(/\s+/).forEach((word,i,all)=>{
       const w=node('span','w',word+(i<all.length-1?' ':''));w.style.setProperty('--i',i);leaf.append(w);
     });
+    // Names with a word about each, under the sentence that sums them up.
+    if(step.list){
+      const all=node(step.list.ordered?'ol':'ul','list');if(step.list.title)all.ariaLabel=step.list.title;
+      step.list.rows.forEach(([name,note],i)=>{const li=node('li','');li.style.setProperty('--i',i);li.append(node('b','',name));if(note)li.append(node('span','',note));all.append(li)});
+      leaf.classList.add('listed');leaf.append(all);
+    }
     host.append(leaf);leaf.step=step;
   }
   // Credits, names and numbers belong to the picture and come with it. They
