@@ -1,0 +1,10 @@
+{
+  "en": {
+    "connected": "Connected to {host}. It lets me read {count} kinds of things.",
+    "totals": ["total", "world"]
+  },
+  "ru": {
+    "connected": "Подключился к {host}. Вот что он позволяет читать: {count}.",
+    "totals": ["всего", "итого"]
+  }
+}

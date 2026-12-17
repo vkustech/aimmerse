@@ -1,0 +1,406 @@
+// Real photographs from Openverse, each with its author and licence, and short
+// Wikipedia texts to check sentences against. Both are asked politely: spaced
+// out, remembered on disk, and left alone for as long as they ask.
+import fs from 'node:fs';
+import {join,dirname} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {home} from './home.js';
+import {lifter} from './lifter.js';
+import * as webTools from './web.js';
+const headers={'User-Agent':'FlowChannel/0.1 (local interactive viewer; Node.js)'};
+// Pictures come through Openverse's own delivery, not from the many hosts behind it.
+const hosts=new Set(['api.openverse.org','images-assets.nasa.gov','openaccess-cdn.clevelandart.org','images.pexels.com','inaturalist-open-data.s3.amazonaws.com','api.smk.dk','framemark.vam.ac.uk','iiif.wellcomecollection.org']);
+const clean=(s,max=70)=>String(s||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
+
+// One line per service. What the viewer will see sooner is asked for sooner.
+// `pass` gives the owner's own key, where a service has handed one out.
+// A service that counts by address shares one count with every Flow on this
+// computer, tests included, kept on disk so that a restart does not forget it.
+let ledger=null;
+const LONGEST=70000; // a pause up to this long is waited out; a longer one passes the question on
+function counted(name){
+  const file=()=>ledger&&join(ledger,name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.log');
+  return {
+    read(){
+      const f=file(),out={times:[],until:0};if(!f)return out;
+      let lines;try{lines=fs.readFileSync(f,'utf8').split('\n')}catch{return out}
+      const since=Date.now()-61000;
+      for(const line of lines){const [k,v]=line.split(' '),t=Number(v);if(k==='t'&&t>since)out.times.push(t);else if(k==='p'&&t>out.until)out.until=t}
+      if(lines.length>400)try{fs.writeFileSync(f,out.times.map(t=>'t '+t+'\n').join('')+(out.until>Date.now()?'p '+out.until+'\n':''))}catch{}
+      out.times.sort((a,b)=>a-b);return out;
+    },
+    note(kind,t){const f=file();if(!f)return;try{fs.mkdirSync(ledger,{recursive:true});fs.appendFileSync(f,kind+' '+t+'\n')}catch{}}
+  };
+}
+const wait=(ms,signal)=>new Promise(r=>{const t=setTimeout(r,Math.max(0,ms));t.unref?.();signal?.addEventListener('abort',()=>{clearTimeout(t);r()},{once:true})});
+function service(name,gap,pass,most=()=>Infinity,{shared=false}={}){
+  const jobs=[],asked=[],resting=new Map(),book=counted(name);let busy=false,until=0;
+  const state=()=>{
+    if(!shared||!ledger){while(asked.length&&asked[0]<Date.now()-60500)asked.shift();return {times:asked,until}}
+    const s=book.read();return {times:s.times.filter(t=>t>Date.now()-60500),until:Math.max(until,s.until)};
+  };
+  const drop=()=>{for(let i=jobs.length-1;i>=0;i--)if(jobs[i].signal?.aborted)jobs.splice(i,1)[0].reject(Error('No longer needed'))};
+  async function drain(){
+    if(busy||!jobs.length)return;
+    busy=true;
+    try{
+      // A pause the service asked for, or a minute that is used up, is waited
+      // out by everyone who still has the time. Nobody is sent away early.
+      for(;;){
+        drop();if(!jobs.length)return;
+        const s=state(),full=s.times.length>=most()?s.times[s.times.length-most()]+60500:0;
+        const ready=Math.max(s.until,full,Math.min(...jobs.map(j=>resting.get(j.host)||0)))-Date.now();
+        if(ready<=0)break;
+        if(ready>LONGEST){for(const j of jobs.splice(0))j.reject(Error(name+' asked for a pause'));return}
+        await wait(Math.min(ready,5000),AbortSignal.any(jobs.map(j=>j.signal).filter(Boolean).concat(AbortSignal.timeout(5000))));
+      }
+      jobs.sort((a,b)=>a.order-b.order);
+      const i=jobs.findIndex(j=>!(resting.get(j.host)>Date.now())),{url,host,signal,resolve,reject}=jobs.splice(i<0?0:i,1)[0];
+      try{
+        signal?.throwIfAborted();
+        const now=Date.now();if(shared&&ledger)book.note('t',now);else asked.push(now);
+        const res=await fetch(url,{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(9000)]):AbortSignal.timeout(9000),redirect:'follow',headers:{...agent(host),...await pass?.()}});
+        if(res.status===429||res.status===503){
+          const says=await res.text().catch(()=>''),pause=Number(res.headers.get('retry-after'))||Number(/available in (\d+) sec/i.exec(says)?.[1])||0;
+          until=Date.now()+Math.min(86400,Math.max(45,pause))*1000;if(shared)book.note('p',until);throw Error(name+' answered '+res.status);
+        }
+        if(res.status===404)resolve(null);
+        else if(!res.ok)throw Error(name+' answered '+res.status);
+        else{
+          // Some say with a cheerful 200 that they are overloaded. That is not "nothing found".
+          const body=await res.json(),code=body?.error?.code;
+          if(/busy|maxlag|ratelimit|readonly|timeout/i.test(code||'')){resting.set(host,Date.now()+12000);throw Error(name+' is busy: '+code)}
+          resolve(body);
+        }
+      }catch(error){reject(error)}
+      await new Promise(r=>setTimeout(r,gap));
+    }finally{busy=false}
+    drain();
+  }
+  return (url,signal,order=0)=>new Promise((resolve,reject)=>{jobs.push({url,host:new URL(url).host,signal,order,resolve,reject});drain()});
+}
+// Wikimedia asks automated clients to say how their operator can be reached.
+// The contact goes to Wikimedia only; everybody else gets the plain name.
+const wiki=host=>/(^|\.)(wikimedia|wikipedia)\.org$/.test(host);
+const agent=host=>keys.contact&&wiki(host)?{'User-Agent':'FlowChannel/0.1 ('+keys.contact+') Node.js'}:headers;
+// Free keys of the owner's and a contact, from the "keys" of the configuration. Without them
+// everything works on what the services give to anyone.
+let keys={},ticket;
+async function bearer(){
+  const k=keys.openverse;if(!k?.id||!k?.secret)return;
+  if(!ticket||ticket.until<Date.now())ticket={until:Date.now()+60000,token:(async()=>{
+    const r=await fetch('https://api.openverse.org/v1/auth_tokens/token/',{method:'POST',headers,body:new URLSearchParams({grant_type:'client_credentials',client_id:k.id,client_secret:k.secret}),signal:AbortSignal.timeout(9000)});
+    if(!r.ok)throw Error('Openverse refused the key: '+r.status);
+    const b=await r.json();ticket.until=Date.now()+Math.max(60,(b.expires_in||3600)-300)*1000;return b.access_token;
+  })().catch(error=>{console.warn(error.message);return null})};
+  const token=await ticket.token;return token?{authorization:'Bearer '+token}:undefined;
+}
+const pexels=service('Pexels',250,()=>({authorization:keys.pexels}));
+async function stock(phrase,signal,order){
+  if(!keys.pexels)return [];
+  const b=await pexels('https://api.pexels.com/v1/search?'+new URLSearchParams({query:phrase,per_page:'12'}),signal,order);
+  return (b?.photos||[]).map(p=>{let u;try{u=new URL(p.src.large2x||p.src.large)}catch{return}if(u.hostname!=='images.pexels.com'||!(p.width/p.height>=.6&&p.width/p.height<=2.5))return;return own(u.href,{ratio:p.width/p.height,title:clean(p.alt||phrase,90),author:clean(p.photographer)||'Pexels',license:'Pexels License',href:p.url})}).filter(Boolean).slice(0,8);
+}
+const openverse=service('Openverse',320,bearer),// Wikimedia counts all its sites together: ten questions a minute from a client
+// nobody can write to, two hundred from one that names a contact.
+  wikipedia=service('Wikimedia',350,undefined,()=>keys.contact?150:9,{shared:true}),wikimedia=wikipedia,nasaImages=service('NASA',500),naturalists=service('iNaturalist',1000),cleveland=service('Cleveland Museum of Art',500),
+  // Open collections that answer anyone, each with its own line: asked side by side, none waits for another.
+  copenhagen=service('SMK',300),londonVA=service('V&A',300),wellcomeLibrary=service('Wellcome Collection',300);
+const own=(url,rest)=>({id:createHash('sha1').update(url).digest('hex').slice(0,24),url,...rest});
+// Collections that know their own field better than any general library.
+const houses={
+  async nasa(q,signal,order){
+    const b=await nasaImages('https://images-api.nasa.gov/search?'+new URLSearchParams({q,media_type:'image',page_size:'12'}),signal,order);
+    return (b?.collection?.items||[]).map(i=>{const d=i.data?.[0],u=i.links?.find(l=>l.rel==='preview')?.href||i.links?.[0]?.href;if(!d||!/^https?:\/\/images-assets\.nasa\.gov\/.+~(thumb|small|medium)\.jpg$/i.test(u||''))return;return own(u.replace(/^http:/,'https:').replace(/~(thumb|small|medium)\.jpg$/i,'~medium.jpg'),{title:clean(d.title),author:clean(d.secondary_creator||d.photographer||'NASA/'+(d.center||''),60),license:'NASA',href:'https://images.nasa.gov/details/'+encodeURIComponent(d.nasa_id),shape:'unknown'})}).filter(Boolean);
+  },
+  async nature(q,signal,order){
+    const b=await naturalists('https://api.inaturalist.org/v1/observations?'+new URLSearchParams({taxon_name:q,photo_license:'cc0,cc-by,cc-by-sa',quality_grade:'research',order_by:'votes',per_page:'12',photos:'true'}),signal,order);
+    // The taxon's own name is the question, not a word that sounds like it: no cuckoo for "oil paint".
+    const fold=w=>w.replace(/(es|s)$/,''),asked=new Set(plain(q).split(' ').map(fold)),is=n=>!!n&&plain(n).split(' ').every(w=>asked.has(fold(w)));
+    return (b?.results||[]).filter(o=>is(o.taxon?.preferred_common_name)||is(o.taxon?.name)).flatMap(o=>(o.photos||[]).slice(0,1).map(p=>{const u=String(p.url||'').replace(/\/square\./,'/original.');if(!/^https:\/\/inaturalist-open-data\.s3\.amazonaws\.com\//.test(u))return;return own(u,{title:clean(o.taxon?.preferred_common_name||o.taxon?.name||q),author:clean(/\(c\)\s*([^,]+)/.exec(p.attribution||'')?.[1]||'iNaturalist',60),license:clean(p.license_code,12).toUpperCase().replace(/^CC-/,'CC ').replace('CC0','CC0'),href:o.uri})})).filter(Boolean);
+  },
+  async museum(q,signal,order){
+    const b=await cleveland('https://openaccess-api.clevelandart.org/api/artworks/?'+new URLSearchParams({q,has_image:'1',cc0:'1',limit:'12'}),signal,order);
+    return (b?.data||[]).filter(x=>x.images?.web?.url).map(x=>own(Number(x.images.web.width)<1400&&/^https:\/\/openaccess-cdn\.clevelandart\.org\//.test(x.images.print?.url||'')?x.images.print.url:x.images.web.url,{title:clean(x.title),author:clean([x.creators?.[0]?.description,x.creation_date].filter(Boolean).join(', ')||'Cleveland Museum of Art',70),license:'CC0',href:x.url})).slice(0,8);
+  },
+  // The National Gallery of Denmark: public domain works only.
+  async smk(q,signal,order){
+    const b=await copenhagen('https://api.smk.dk/api/v1/art/search/?'+new URLSearchParams({keys:q,offset:'0',rows:'12',filters:'[has_image:true],[public_domain:true]'}),signal,order);
+    // Its IIIF servers did not answer in December 2026; the thumbnails of its own API did.
+    return (b?.items||[]).map(x=>{let u;try{u=new URL(x.image_thumbnail)}catch{return}if(u.hostname!=='api.smk.dk')return;const w=Number(x.image_width),h=Number(x.image_height);
+      return own(u.href,{...(w&&h?{ratio:w/h}:{}),title:clean(x.titles?.find(t=>/engelsk|english/i.test(t.language||''))?.title||x.titles?.[0]?.title),author:clean([(x.artist||[]).join(', '),x.production_date?.[0]?.period].filter(Boolean).join(', ')||'SMK',70),license:'public domain',href:/^https:/.test(x.frontend_url||'')?x.frontend_url:undefined})}).filter(Boolean).slice(0,8);
+  },
+  // The V&A: design, costume, posters, ceramics, furniture. Its photographs are for non-commercial use, with credit.
+  async vam(q,signal,order){
+    const b=await londonVA('https://api.vam.ac.uk/v2/objects/search?'+new URLSearchParams({q,images_exist:'1',page_size:'12'}),signal,order);
+    return (b?.records||[]).map(x=>{const base=x._images?._iiif_image_base_url;if(!/^https:\/\/framemark\.vam\.ac\.uk\/collections\/[\w.-]+\/$/.test(base||''))return;
+      return own(base+'full/!1920,1920/0/default.jpg',{title:clean(x._primaryTitle||x.objectType),author:clean([x._primaryMaker?.name,x._primaryDate].filter(Boolean).join(', ')||'V&A',70),license:'© V&A, non-commercial',href:'https://collections.vam.ac.uk/item/'+encodeURIComponent(x.systemNumber||'')})}).filter(Boolean).slice(0,8);
+  },
+  // The Wellcome Collection: medicine, anatomy, instruments, machines and travels, mostly old engravings and photographs.
+  async wellcome(q,signal,order){
+    const b=await wellcomeLibrary('https://api.wellcomecollection.org/catalogue/v2/images?'+new URLSearchParams({query:q,pageSize:'12'}),signal,order);
+    const free={pdm:'public domain','cc-0':'CC0','cc-by':'CC BY','cc-by-sa':'CC BY-SA'};
+    return (b?.results||[]).map(x=>{const l=x.locations?.[0],u=String(l?.url||'');if(!free[l?.license?.id]||!/^https:\/\/iiif\.wellcomecollection\.org\/image\/[\w.-]+\/info\.json$/.test(u))return;
+      return own(u.replace(/info\.json$/,'full/1920,/0/default.jpg'),{...(x.aspectRatio>0?{ratio:x.aspectRatio}:{}),title:clean(x.source?.title,90),author:clean(l.credit||'Wellcome Collection',60),license:free[l.license.id],href:x.source?.id?'https://wellcomecollection.org/works/'+encodeURIComponent(x.source.id):undefined})}).filter(Boolean).slice(0,8);
+  }
+};
+// What the models may name, and who answers under that name, side by side.
+const groups={museum:['museum','smk','vam'],art:['museum','smk','vam'],design:['vam'],science:['wellcome'],nasa:['nasa'],nature:['nature']};
+const mixed=lists=>{const out=[];for(let i=0;i<Math.max(0,...lists.map(l=>l.length));i++)for(const l of lists){const p=l[i];if(p&&!out.some(q=>q.id===p.id))out.push(p)}return out};
+async function house(name,q,signal,order){
+  const who=Object.hasOwn(groups,name)?groups[name]:[];if(!who.length)return [];
+  const lists=await Promise.all(who.map(h=>houses[h](clean(q,80),signal,order).catch(()=>{signal?.throwIfAborted();return []})));
+  return mixed(lists);
+}
+
+function photo(p){
+  const ratio=p.width/p.height;
+  if(p.mature||!(Math.max(p.width,p.height)>=1400&&Math.min(p.width,p.height)>=800)||!(ratio>=.6&&ratio<=2.5)||/clip ?art|\bpng\b|\bpsd\b|vector|illustration|sticker|mockup|template|wallpaper|\b(child|children|kid|kids|boy|girl|baby|toddler|nude|naked|bikini|lingerie)\b/i.test(p.title||''))return;
+  let url;try{url=new URL(p.thumbnail+'?full_size=true&compressed=true')}catch{return}
+  if(url.protocol!=='https:'||!hosts.has(url.hostname)||url.username)return;
+  let page;try{page=new URL(p.foreign_landing_url);if(!/^https?:$/.test(page.protocol))page=null}catch{}
+  const license=p.license==='cc0'?'CC0':p.license==='pdm'?'public domain':'CC '+clean(p.license,12).toUpperCase()+' '+clean(p.license_version,5);
+  return {id:p.id,url:url.href,ratio,title:clean(p.title),author:clean(p.creator)||clean(p.source),license,href:page?.href};
+}
+// Wikimedia Commons itself, for what the library does not have or while it rests.
+async function commons(phrase,signal,order){
+  const body=await wikimedia('https://commons.wikimedia.org/w/api.php?'+new URLSearchParams({action:'query',format:'json',maxlag:'5',generator:'search',gsrsearch:phrase+' filetype:bitmap boost-templates:"Template:Featured_picture|300% Template:Quality_image|200% Template:Valued_image|150%"',gsrnamespace:'6',gsrlimit:'10',prop:'imageinfo',iiprop:'url|size|mime|extmetadata',iiurlwidth:'1920',iiextmetadatafilter:'Artist|LicenseShortName|Categories'}),signal,order);
+  return Object.values(body?.query?.pages||{}).sort((a,b)=>a.index-b.index).map(p=>{
+    const i=p.imageinfo?.[0],m=i?.extmetadata||{},title=clean(p.title.replace(/^File:/,'').replace(/\.\w+$/,'').replace(/_/g,' '));
+    if(!i||!/jpe?g|png|webp/.test(i.mime)||Math.max(i.width,i.height)<1400||Math.min(i.width,i.height)<800||i.width/i.height<.5||i.width/i.height>2.6||/\b(map|logo|icon|diagram|coat of arms|flag|chart|nude|naked)\b/i.test(title))return;
+    let u;try{u=new URL((i.thumburl||i.url).split('?')[0])}catch{return}
+    if(!/^(upload|thumb)\.wikimedia\.org$/.test(u.hostname))return;
+    return {id:createHash('sha1').update(u.href).digest('hex').slice(0,24),url:u.href,ratio:i.width/i.height,title,author:clean(m.Artist?.value,60)||'Wikimedia Commons',license:clean(m.LicenseShortName?.value,30),href:i.descriptionurl};
+  }).filter(Boolean);
+}
+// Word roots, and whether a picture's own title or tags speak of them at all.
+const rootsOf=t=>t.toLowerCase().split(' ').filter(w=>w.length>2).map(w=>w.replace(/(ing|es|s)$/,''));
+const named=(p,root)=>(p.title||'').toLowerCase().includes(root)||(p.tags||[]).some(t=>t.name?.toLowerCase().includes(root));
+// One part, up close. The last word is the thing itself and must be named.
+async function closeup(phrase,signal,order){
+  const words=phrase.replace(/[^\p{L}\p{N} -]/gu,' ').replace(/\s+/g,' ').trim().slice(0,80).split(' ').filter(Boolean);
+  const found=[];
+  for(let q=words;q.length&&found.length<2;q=q.slice(1)){
+    if(q!==words&&q.length<2)break; // one bare word names too much
+    const body=await openverse('https://api.openverse.org/v1/images/?'+new URLSearchParams({q:q.join(' '),page_size:12,license_type:'commercial,modification',mature:'false',size:'large'}),signal,order).catch(()=>null);
+    const head=rootsOf(words.at(-1)).at(-1)||words.at(-1).toLowerCase();
+    for(const p of body?.results||[]){const at=named(p,head)&&photo(p);if(at&&!found.some(f=>f.id===at.id))found.push({at,score:rootsOf(words.join(' ')).filter(r=>named(p,r)).length})}
+  }
+  const list=found.sort((a,b)=>b.score-a.score).map(x=>x.at).slice(0,6);
+  return list.length>1?list:[...list,...await commons(words.join(' '),signal,order).catch(()=>[])].slice(0,6);
+}
+// The lead photographs of the articles about it: twelve in one question, and
+// their first lines with them, for the check of the sentence that follows.
+const intros=new Map(),intro=title=>intros.get(title.trim().replace(/_/g,' ').toLowerCase());
+async function leads(phrase,signal,order){
+  const b=await wikipedia('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({action:'query',format:'json',maxlag:'5',generator:'search',gsrsearch:phrase,gsrlimit:'12',prop:'pageimages|extracts',exintro:'1',explaintext:'1',exlimit:'12',exchars:'1200',piprop:'original|thumbnail|name',pithumbsize:'1920',pilicense:'free'}),signal,order);
+  for(const p of Object.values(b?.query?.pages||{}))if(p.extract&&p.pageid&&!/may (also )?refer to/i.test(p.extract.slice(0,160))){intros.set(p.title.toLowerCase(),{title:clean(p.title,90),href:'https://en.wikipedia.org/?curid='+p.pageid,text:p.extract.slice(0,1400),what:'',art:false});if(intros.size>400)intros.delete(intros.keys().next().value)}
+  return Object.values(b?.query?.pages||{}).sort((a,b)=>a.index-b.index).map(p=>{
+    const o=p.original,name=(p.pageimage||'').replace(/_/g,' ');let u;
+    if(!o||!(Math.max(o.width,o.height)>=1400&&Math.min(o.width,o.height)>=800)||o.width/o.height<.5||o.width/o.height>2.6||!/\.(jpe?g|webp)$/i.test(name)||/\b(map|logo|icon|diagram|coat of arms|flag|chart|cover|poster|nude|naked)\b/i.test(name))return;
+    try{u=new URL((o.width>2400&&p.thumbnail?.source||o.source).split('?')[0])}catch{return}
+    if(!/^(upload|thumb)\.wikimedia\.org$/.test(u.hostname))return;
+    return own(u.href,{ratio:o.width/o.height,title:clean(p.title+': '+name.replace(/\.\w+$/,''),90),author:'Wikimedia Commons',license:'',href:'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.pageimage)});
+  }).filter(Boolean);
+}
+const both=(a,b)=>{const out=[];for(let i=0;i<Math.max(a.length,b.length);i++)for(const p of [a[i],b[i]])if(p&&!out.some(q=>q.id===p.id))out.push(p);return out};
+// Every source in turn until there is a choice. A resting or busy one only
+// passes the question on; that nobody has a picture is the very last answer.
+async function search(phrase,signal,order){
+  const q=phrase.replace(/[^\p{L}\p{N} -]/gu,' ').replace(/\s+/g,' ').trim().slice(0,80);if(!q)return [];
+  const quiet=p=>p.catch(error=>{signal?.throwIfAborted();return []});
+  let list=await quiet(stock(q,signal,order));
+  if(list.length<2)list=both(list,await quiet(library(q,signal,order)));
+  if(list.length<2)list=both(list,await quiet(leads(q,signal,order)));
+  if(list.length<(keys.contact?4:2))list=both(list,await quiet(commons(q,signal,order)));
+  if(!list.length)list=await quiet(houses.nature(q,signal,order));
+  return list;
+}
+async function library(phrase,signal,order){
+  const words=phrase.replace(/[^\p{L}\p{N} -]/gu,' ').replace(/\s+/g,' ').trim().slice(0,80);
+  if(!words)return [];
+  const ask=async extra=>{
+    const body=await openverse('https://api.openverse.org/v1/images/?'+new URLSearchParams({q:words,page_size:12,license_type:'commercial,modification',mature:'false',size:'large',...extra}),signal,order);
+    return (body?.results||[]).map(p=>({p,at:photo(p)})).filter(x=>x.at);
+  };
+  const speaks=x=>rootsOf(words).some(r=>named(x.p,r));
+  let found=(await ask({}).catch(()=>[])).filter(speaks);
+  // Fewer words find more. The first two usually carry the subject.
+  const list=words.split(' ');
+  if(found.length<2&&list.length>1)found=[...found,...(await ask({q:list.slice(0,Math.max(1,list.length-1)).join(' ')}).catch(()=>[])).filter(speaks)];
+  if(!found.length)return [];
+  // A picture whose own title names the subject is looked at first.
+  const roots=words.toLowerCase().split(' ').filter(w=>w.length>2).map(w=>w.replace(/(ing|es|s)$/,''));
+  const fit=({p})=>roots.filter(w=>(p.title||'').toLowerCase().includes(w)).length*2+roots.filter(w=>(p.tags||[]).some(t=>t.name?.toLowerCase().includes(w))).length;
+  return found.map((x,i)=>({...x.at,score:fit(x)-i*.12})).sort((a,b)=>b.score-a.score).map(({score,...rest})=>rest);
+}
+const facts={format:'json',action:'query',maxlag:'5',prop:'pageimages|extracts|description|pageprops',ppprop:'disambiguation',exintro:'1',explaintext:'1',exlimit:'20',piprop:'original|thumbnail|name',pithumbsize:'1920',pilicense:'any',pilimit:'20'};
+// A page as the rest of the program knows it: its first lines and its picture.
+function known(p){
+  if(!p?.extract||!Number.isSafeInteger(p.pageid)||p.pageprops&&'disambiguation' in p.pageprops)return null;
+  // An article about a work of art shows the work itself. Large ones are asked for at a common size.
+  const what=clean(p.description,90),full=p.original;let image;
+  if(full){
+    const url=(full.width>2400&&p.thumbnail?.source||full.source).split('?')[0];
+    if(/^https:\/\/(upload|thumb)\.wikimedia\.org\/.+\.(jpe?g|png|webp)$/i.test(url))image={url,ratio:full.width/full.height};
+  }
+  const art=!!image&&/\b(painting|fresco|mural|drawing|engraving|etching|woodcut|print|lithograph|sculpture|statue|relief|mosaic|tapestry|altarpiece|triptych|diptych|polyptych|portrait|photograph|poster|artwork|installation|watercolou?r|gouache)s?\b/i.test(what);
+  return {title:clean(p.title,90),href:'https://en.wikipedia.org/?curid='+p.pageid,text:p.extract.slice(0,1400),image,what,art};
+}
+// Titles that are wanted at about the same time travel in one question.
+let waiting=null;
+function flush(){
+  const jobs=waiting.jobs;clearTimeout(waiting.timer);waiting=null;
+  const titles=[...new Set(jobs.map(j=>j.title))];
+  wikipedia('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({...facts,redirects:'1',titles:titles.join('|')}),AbortSignal.any([AbortSignal.timeout(90000)]),Math.min(...jobs.map(j=>j.order))).then(b=>{
+    const step=new Map([...(b?.query?.normalized||[]),...(b?.query?.redirects||[])].map(r=>[r.from,r.to])),pages=new Map(Object.values(b?.query?.pages||{}).map(p=>[p.title,p]));
+    for(const j of jobs){let t=j.title;for(let n=0;n<4&&step.has(t);n++)t=step.get(t);j.resolve(known(pages.get(t)))}
+  },error=>jobs.forEach(j=>j.reject(error)));
+}
+function article(title,signal,order=0){
+  const name=title.replace(/[|_#<>[\]{}]/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
+  if(!name)return Promise.resolve(null);
+  return new Promise((resolve,reject)=>{
+    waiting??={jobs:[],timer:setTimeout(flush,250)};waiting.jobs.push({title:name,order,resolve,reject});
+    if(waiting.jobs.length>=18)flush();
+  });
+}
+// All photographs of an article, the encyclopedia's own choice for its subject.
+async function album(title,signal,order){
+  const b=await wikipedia('https://en.wikipedia.org/api/rest_v1/page/media-list/'+encodeURIComponent(title.trim().replace(/ /g,'_').slice(0,120)),signal,order);
+  return (b?.items||[]).filter(i=>i.type==='image'&&i.srcset?.length&&/\.(jpe?g|webp)$/i.test(i.title)).slice(0,14).map(i=>{
+    let u;try{u=new URL('https:'+i.srcset.at(-1).src.replace(/^https?:/,''))}catch{return}
+    if(!/^(upload|thumb)\.wikimedia\.org$/.test(u.hostname))return;
+    const large=u.origin+u.pathname.replace(/\d+px-(?=[^/]*$)/,'1280px-');
+    return own(large,{title:clean(i.caption?.text||i.title.replace(/^File:|\.\w+$/g,'').replace(/_/g,' '),90),author:'Wikimedia Commons',license:'',href:'https://commons.wikimedia.org/wiki/'+encodeURIComponent(i.title)});
+  }).filter(Boolean);
+}
+// A second look when nothing fitted: the open archive under the same words, and
+// the article about the main word, which the question is told to put first.
+async function nearest(phrase,signal,order){
+  const quiet=p=>p.catch(()=>{signal?.throwIfAborted();return []}),first=phrase.trim().split(/\s+/)[0]||'';
+  let list=await quiet(commons(phrase,signal,order));
+  if(list.length<3&&first)list=both(list,await quiet(album(first[0].toUpperCase()+first.slice(1),signal,order)));
+  if(list.length)return list;
+  const body=await wikipedia('https://en.wikipedia.org/w/rest.php/v1/search/page?'+new URLSearchParams({q:phrase.slice(0,100),limit:'3'}),signal,order);
+  for(const page of (body?.pages||[]).slice(0,2)){const found=await quiet(album(page.title,signal,order));if(found.length)return found}
+  return [];
+}
+const plain=t=>String(t||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\([^)]*\)/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+// Is this article about that very work? A similar name is another work: Composition IX is not Composition VIII.
+function about(a,title,by){
+  const t=plain(title),n=plain(a.title),said=plain(a.what+' '+a.text),who=plain(by).split(' ').at(-1);
+  return (!who||said.includes(who))&&(n===t||(' '+said+' ').includes(' '+t+' ')||n.length>6&&(t.startsWith(n+' ')||n.startsWith(t+' ')));
+}
+// A work by its title and its maker, "title<tab>maker". If the title is not
+// exact, the encyclopedia is searched; another work is never taken for it.
+async function work(key,signal,order){
+  const [title,by='']=key.split('\t'),who=plain(by).split(' ').at(-1),exact=await article(title,signal,order);
+  if(exact?.image&&(!who||plain(exact.what+' '+exact.text).includes(who)))return exact;
+  const b=await wikipedia('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({...facts,generator:'search',gsrsearch:(title+' '+by).trim().slice(0,160),gsrlimit:'6'}),signal,order);
+  return Object.values(b?.query?.pages||{}).sort((a,b)=>a.index-b.index).map(known).find(a=>a?.art&&about(a,title,by))||null;
+}
+// The works of one artist that certainly can be shown, in one question.
+async function oeuvre(by,signal,order){
+  const who=plain(by).split(' ').at(-1);if(!who)return [];
+  // Works the open museums hold, by this very maker, stand beside the encyclopedia's.
+  const held=house('museum',by,signal,order).then(l=>l.filter(p=>plain(p.author).includes(who)&&!/^(untitled|poster|print|drawing|painting|photograph|sketch|study|object)$/i.test(p.title)).map(p=>({title:p.title,href:p.href,text:'',image:{url:p.url,ratio:p.ratio},what:p.author+(p.license?', '+p.license:''),art:true})),()=>[]);
+  const read=encyclopedia(by,who,signal,order).then(l=>({l}),error=>({error}));
+  // Sheets of one portfolio count as one work: two of them at most.
+  const series=new Map(),one=a=>{const k=plain(a.title).split(' ').slice(-2).join(' '),n=series.get(k)||0;series.set(k,n+1);return n<2};
+  const [kept0,{l=[],error}]=await Promise.all([held,read]),kept=kept0.filter(one);
+  const out=[...l,...kept.filter(k=>!l.some(a=>plain(a.title)===plain(k.title)))];
+  if(error){if(!out.length)throw error;Object.defineProperty(out,'partial',{value:true})}
+  return out;
+}
+async function encyclopedia(by,who,signal,order){
+  const b=await wikipedia('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({...facts,generator:'search',gsrsearch:'"'+by.replace(/"/g,'').slice(0,80)+'" painting OR print OR sculpture OR drawing',gsrlimit:'20'}),signal,order);
+  return Object.values(b?.query?.pages||{}).sort((a,b)=>a.index-b.index).map(known).filter(a=>a?.art&&(/\bby\b/i.test(a.what)?plain(a.what.split(/\bby\b/i).at(-1)).includes(who):plain(a.text.slice(0,300)).includes('by '+plain(by))||plain(a.text.slice(0,300)).includes('by '+who)));
+}
+async function download(url,max=12e6){
+  const res=await fetch(url,{signal:AbortSignal.timeout(15000),redirect:'error',headers:agent(new URL(url).host)});
+  const type=res.headers.get('content-type')?.split(';')[0];
+  if(!res.ok||!['image/jpeg','image/webp','image/png'].includes(type)){await res.body?.cancel();throw Error('Picture answered '+res.status)}
+  const parts=[];let size=0;
+  for await(const part of res.body){size+=part.length;if(size>max)throw Error('Picture too large');parts.push(part)}
+  return {data:Buffer.concat(parts),type};
+}
+// Answers are remembered between runs, so nothing is asked twice.
+function remembered(file){
+  let book;try{book=new Map(JSON.parse(fs.readFileSync(file,'utf8')))}catch{book=new Map()}
+  let saving;
+  const keep=(kind,work)=>async(key,signal,order)=>{
+    const id=kind+':'+key.toLowerCase().trim();
+    if(book.has(id))return book.get(id);
+    const value=await work(key,signal,order);
+    // One lone find is no choice: ask again another time.
+    if(!value||Array.isArray(value)&&!value.length||value.partial)return value;
+    book.set(id,value);
+    if(book.size>800)book.delete(book.keys().next().value);
+    saving??=setTimeout(()=>{saving=null;try{fs.mkdirSync(dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify([...book]))}catch{}},1500);
+    saving.unref?.();
+    return value;
+  };
+  return Object.assign(keep,{book});
+}
+// Photographs found before, whose own title names every word of the question.
+function shelf(book,phrase){
+  const roots=rootsOf(phrase);if(!roots.length)return [];
+  const out=new Map();
+  for(const [id,value] of book)if(/^(search5|closeup4|album|nearest3)/.test(id)&&Array.isArray(value))for(const p of value)if(p?.id&&p.url&&roots.every(r=>(p.title||'').toLowerCase().includes(r)))out.set(p.id,p);
+  return [...out.values()].slice(0,8);
+}
+// Width and height from the first bytes of a JPEG, PNG or WebP file, without decoding it.
+function measure(b){
+  try{
+    if(b[0]===0x89&&b.toString('ascii',1,4)==='PNG')return {w:b.readUInt32BE(16),h:b.readUInt32BE(20)};
+    if(b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP'){const k=b.toString('ascii',12,16);
+      if(k==='VP8X')return {w:1+b.readUIntLE(24,3),h:1+b.readUIntLE(27,3)};if(k==='VP8 ')return {w:b.readUInt16LE(26)&0x3fff,h:b.readUInt16LE(28)&0x3fff};if(k==='VP8L')return {w:1+((b.readUInt32LE(21))&0x3fff),h:1+((b.readUInt32LE(21)>>14)&0x3fff)}}
+    if(b[0]===0xff&&b[1]===0xd8)for(let i=2;i+9<b.length;){if(b[i]!==0xff){i++;continue}const m=b[i+1],len=b.readUInt16BE(i+2);if(m>=0xc0&&m<=0xcf&&![0xc4,0xc8,0xcc].includes(m))return {w:b.readUInt16BE(i+7),h:b.readUInt16BE(i+5)};i+=2+len}
+  }catch{}
+  return null;
+}
+// Downloaded pictures live in a private temporary folder for this run only.
+function gallery({book=home('library.json'),also=[],guest,keys:given={},count=join(tmpdir(),'flow-asked')}={}){
+  keys=given||{};ledger=count||null;ticket=undefined;if(!/^[\x20-\x7e]{5,200}$/.test(keys.contact||''))delete (keys={...keys}).contact;
+  const trusted=new Set([...hosts,'upload.wikimedia.org','thumb.wikimedia.org',...also]);let pictured=()=>false;
+  const lift=lifter();lift.build();
+  const keep=remembered(book),folder=fs.mkdtempSync(join(tmpdir(),'flow-')),known=new Map();
+  const entry=p=>{
+    if(!known.has(p.id)){known.set(p.id,{p});if(known.size>140)known.delete(known.keys().next().value)}
+    return known.get(p.id);
+  };
+  const load=p=>{const e=entry(p);return e.load??=(p.guest?(guest??=webTools.web().picture)(p.url):download(p.url)).catch(error=>{delete e.load;throw error})};
+  async function file(p){
+    const {data,type}=await load(p),name=join(folder,p.id.replace(/[^\w-]/g,'')+'.'+type.slice(6).replace('jpeg','jpg'));
+    if(!fs.existsSync(name))fs.writeFileSync(name,data);
+    return name;
+  }
+  return {search:keep('search5',search),intro,thrifty:()=>!keys.contact,shelf:phrase=>shelf(keep.book,phrase),closeup:keep('closeup4',closeup),article:keep('article4',article),work:keep('work3',work),async oeuvre(by,signal,order=0){const list=await keep('oeuvre3',oeuvre)(by,signal,order);for(const a of list)for(const k of [a.title,a.title+'\t'+by])keep.book.set('work3:'+k.toLowerCase().trim(),a);return list},album:keep('album',album),nearest:keep('nearest3',nearest),archive:keep('archive2',commons),house,file,
+    // A collection's picture of the very work, by its title and its maker.
+    names:(p,title,by)=>{const t=plain(title),n=plain(p.title),who=plain(by).split(' ').at(-1);return !!t&&(n===t||n.startsWith(t+' ')||t.startsWith(n+' ')&&n.length>6)&&(!who||plain(p.author+' '+p.title).includes(who))},
+    share(p){entry(p);const {url,...rest}=p;return rest},
+    // How large a downloaded picture really is: pages often bring only thumbnails.
+    size(file){try{const fd=fs.openSync(file,'r'),b=Buffer.alloc(65536);const n=fs.readSync(fd,b,0,b.length,0);fs.closeSync(fd);return measure(b.subarray(0,n))}catch{return null}},
+    address:id=>known.get(id)?.p,
+    // Any picture must come from a host that the owner or the library trusts.
+    // One that a page brought along is fetched by the rules of the open web.
+    adopt(p){const u=new URL(p.url);if(p.guest){webTools.address(p.url);entry(p);return p.id}if(u.protocol!=='https:'||!trusted.has(u.hostname)&&!pictured(u.hostname))throw Error('Untrusted picture host');entry(p);return p.id},
+    trust(test){pictured=test},
+    name:url=>createHash('sha1').update(url).digest('hex').slice(0,24),
+    get:id=>known.has(id)?load(known.get(id).p):null,
+    async mask(id){
+      const e=known.get(id);
+      if(!e)return null;
+      return e.mask??=(async()=>{
+        const input=await file(e.p),output=input+'.mask.png';
+        return await lift.lift(input,output)?{data:fs.readFileSync(output),type:'image/png'}:null;
+      })().catch(()=>null);
+    },
+    close(){lift.close();fs.rmSync(folder,{recursive:true,force:true})}
+  };
+}
+// Tests keep their own count of questions, or none.
+const counting=dir=>{ledger=dir||null};
+export {gallery,search,article,download,photo,service,shelf,about,measure,wikimedia,counting};

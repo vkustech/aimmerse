@@ -1,0 +1,228 @@
+'use strict';
+// Turns a piece of the Earth into places for vertices to go. From far away it
+// is a globe, closer a landscape in relief, closest a city with its houses. The
+// work runs in a thread of its own, so the river never waits for it.
+const atlas=(()=>{
+  const COLS=320,ROWS=300,TOTAL=COLS*ROWS,TILT=.70,HALF=[1.22,.86],GLOBE=.86,FAR=6500;
+  const rad=Math.PI/180,mercX=(lon,z)=>(lon+180)/360*2**z,mercY=(lat,z)=>(1-Math.asinh(Math.tan(lat*rad))/Math.PI)/2*2**z;
+  const lonOf=(x,z)=>x/2**z*360-180,latOf=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))/rad;
+  // ---- vector tiles: a small reader of their binary form
+  function read(buffer){
+    const bytes=new Uint8Array(buffer),view=new DataView(buffer),text=new TextDecoder();let at=0;
+    const varint=()=>{let r=0,s=1,b;do{b=bytes[at++];r+=(b&127)*s;s*=128}while(b>127);return r};
+    const each=(end,fn)=>{while(at<end){const tag=varint(),type=tag&7,field=tag>>3;if(type===2){const n=varint(),stop=at+n;fn(field,stop);at=stop}else if(type===0)fn(field,null,varint());else if(type===5){fn(field,null,view.getFloat32(at,true));at+=4}else if(type===1){fn(field,null,view.getFloat64(at,true));at+=8}else throw Error('Bad tile')}};
+    const layers={};
+    each(bytes.length,(f,stop)=>{
+      if(f!==3)return;
+      const layer={keys:[],values:[],features:[],extent:4096};let name='';
+      each(stop,(g,end,v)=>{
+        if(g===1)name=text.decode(bytes.subarray(at,end));
+        else if(g===3)layer.keys.push(text.decode(bytes.subarray(at,end)));
+        else if(g===4)each(end,(h,e,x)=>layer.values.push(h===1?text.decode(bytes.subarray(at,e)):h===7?!!x:h===6?(x%2?-(x+1)/2:x/2):x));
+        else if(g===5)layer.extent=v;
+        else if(g===2)layer.features.push([at,end]);
+      });
+      layers[name]={...layer,*[Symbol.iterator](){
+        for(const [from,end] of layer.features){
+          at=from;const tags={},lines=[];let kind=0;
+          each(end,(h,e,v)=>{
+            if(h===3)kind=v;
+            else if(h===2){while(at<e){const k=varint(),x=varint();tags[layer.keys[k]]=layer.values[x]}}
+            else if(h===4){
+              let x=0,y=0,line;
+              while(at<e){
+                const c=varint(),op=c&7;let n=c>>3;
+                if(op===7){line?.push(line[0]);continue}
+                while(n--){const a=varint(),b=varint();x+=a%2?-(a+1)/2:a/2;y+=b%2?-(b+1)/2:b/2;if(op===1)lines.push(line=[[x/layer.extent,y/layer.extent]]);else line.push([x/layer.extent,y/layer.extent])}
+              }
+            }
+          });
+          yield {kind,tags,lines};
+        }
+      }};
+    });
+    return layers;
+  }
+  const get=async(kind,z,x,y,seen)=>{
+    const n=2**z;if(y<0||y>=n)return null;
+    const res=await fetch(`tile/${kind}/${z}/${(x%n+n)%n}/${y}`);
+    if(!res.ok)throw Error('No map tile');
+    const blob=await res.blob();seen?.(blob.size);
+    return blob.size?blob:null;
+  };
+  // Heights in metres over a block of tiles, read back as numbers.
+  async function relief(z,x0,y0,nx,ny,seen){
+    const size=256,w=nx*size,h=ny*size,heights=new Float32Array(w*h),c=new OffscreenCanvas(size,size),x=c.getContext('2d',{willReadFrequently:true});
+    const all=[];for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)all.push([i,j]);
+    const blobs=await Promise.all(all.map(([i,j])=>get('relief',z,x0+i,y0+j,seen).catch(()=>null)));
+    if(!blobs.every(Boolean))throw Error('No relief');
+    for(const [k,[i,j]] of all.entries()){
+      if(!blobs[k])continue;
+      const image=await createImageBitmap(blobs[k],{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+      x.drawImage(image,0,0);const d=x.getImageData(0,0,size,size).data;
+      for(let r=0;r<size;r++)for(let q=0;q<size;q++){const p=(r*size+q)*4;heights[(j*size+r)*w+i*size+q]=d[p]*256+d[p+1]+d[p+2]/256-32768}
+    }
+    return (fx,fy)=>{
+      const a=Math.min(w-1.001,Math.max(0,(fx-x0)*size-.5)),b=Math.min(h-1.001,Math.max(0,(fy-y0)*size-.5)),i=a|0,j=b|0,u=a-i,v=b-j,at=(q,r)=>heights[r*w+q];
+      return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v;
+    };
+  }
+  // What a vertex stands for. The shader paints each kind in its own way.
+  const SEA=0,LAND=1,HILL=2,RIVER=3,ROAD=4,HOUSE=5,BORDER=6,ROUTE=7,ICE=8,GREEN=9;
+  const kind=(k,light)=>k+Math.min(.98,Math.max(.02,light));
+  async function globe({at,span,places,routes},seen){
+    const z=2,height=await relief(z,0,0,4,4,seen),out=new Float32Array(TOTAL*4),[lat0,lon0]=at;
+    const a=lat0*rad,vec=(lat,lon,r)=>{
+      const p=lat*rad,l=(lon-lon0)*rad,x=Math.cos(p)*Math.sin(l),y=Math.sin(p),q=Math.cos(p)*Math.cos(l);
+      return [x*r,(y*Math.cos(a)-q*Math.sin(a))*r,(y*Math.sin(a)+q*Math.cos(a))*r];
+    };
+    const grow=GLOBE*Math.min(1.45,Math.sqrt(15000/span));
+    const lift=h=>grow*(1+Math.max(0,h)/6371000*26);
+    let n=0;const arcs=routes.length?Math.min(9000,routes.length*4000):0;
+    for(let i=0;n<TOTAL-arcs&&i<TOTAL*4;i++){
+      const y=Math.max(-1,Math.min(1,1-2*((i*.6180339887498949)%1)+(Math.random()-.5)*.012)),lat=Math.asin(y)/rad,lon=((i*.7548776662466927)%1)*360-180+(Math.random()-.5)*.9;
+      const h=Math.abs(lat)>84.9?(lat<0?2500:-3000):height(mercX(lon,z),mercY(lat,z)),sea=h<=0&&lat>-84;
+      if(sea&&Math.random()>.17)continue;
+      const cold=Math.abs(lat)>(lat<0?66:74)&&h>0;
+      out.set([...vec(lat,lon,lift(h)),sea?kind(SEA,.25+.5*Math.max(0,1+h/6000)):cold?kind(ICE,.5):h>1400?kind(HILL,.35+h/9000):kind(LAND,.34+h/3200)],n++*4);
+    }
+    drawRoutes(routes,out,n,arcs,(lat,lon,u)=>vec(lat,lon,grow*(1.01+.16*Math.sin(Math.PI*u))));
+    return {points:out,globe:true,at,span,places:places.map(p=>({...p,xyz:vec(...p.at,grow*1.02)})),names:[],credit:'Terrain Tiles',
+      aim:{lat0,lon0,grow}};
+  }
+  // Along the great circle, with a light that runs from start to end.
+  function drawRoutes(routes,out,from,room,where){
+    if(!room)return from;
+    const unit=([lat,lon])=>[Math.cos(lat*rad)*Math.cos(lon*rad),Math.cos(lat*rad)*Math.sin(lon*rad),Math.sin(lat*rad)];
+    const share=Math.floor(room/routes.length);let n=from;
+    for(const route of routes){
+      const legs=route.slice(1).map((b,i)=>{const p=unit(route[i]),q=unit(b);return {p,q,w:Math.acos(Math.min(1,p[0]*q[0]+p[1]*q[1]+p[2]*q[2]))||1e-9}}),total=legs.reduce((s,l)=>s+l.w,0);
+      for(let k=0;k<share;k++){
+        const u=k/share;let d=u*total,i=0;while(i<legs.length-1&&d>legs[i].w)d-=legs[i++].w;
+        const {p,q,w}=legs[i],t=Math.min(1,d/w),s=Math.sin(w),m=p.map((v,j)=>(v*Math.sin((1-t)*w)+q[j]*Math.sin(t*w))/s),lat=Math.asin(Math.max(-1,Math.min(1,m[2])))/rad,lon=Math.atan2(m[1],m[0])/rad;
+        const [x,y,z]=where(lat,lon,u),j=.004;
+        out.set([x+(Math.random()-.5)*j,y+(Math.random()-.5)*j,z+(Math.random()-.5)*j,ROUTE+.01+.97*u],n++*4);
+      }
+    }
+    return n;
+  }
+  const weights={motorway:3,trunk:2.6,primary:2.2,secondary:1.5,tertiary:1,rail:1,minor:.55,service:.2,path:.12};
+  async function land({at,span,places,routes},seen,language){
+    const [lat0,lon0]=at,circle=40075*Math.cos(lat0*rad);
+    const z=Math.max(3,Math.min(14,Math.round(Math.log2(circle/(span/2.1))))),km=circle/2**z; // one tile in km
+    const cx=mercX(lon0,z),cy=mercY(lat0,z),hx=span/km/2,hy=hx*HALF[1]/HALF[0],k=HALF[0]/hx; // k: units per tile
+    const x0=Math.floor(cx-hx),x1=Math.floor(cx+hx),y0=Math.floor(cy-hy),y1=Math.floor(cy+hy),nx=x1-x0+1,ny=y1-y0+1;
+    const zr=Math.min(13,z),f=2**(zr-z),rx=Math.floor((cx-hx)*f),ry=Math.floor((cy-hy)*f);
+    const cells=[];for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++)cells.push([i,j]);
+    const [height,...vectors]=await Promise.all([relief(zr,rx,ry,Math.floor((cx+hx)*f)-rx+1,Math.floor((cy+hy)*f)-ry+1,seen).then(h=>(x,y)=>h(x*f,y*f)).catch(()=>()=>0),
+      ...cells.map(([i,j])=>get('vector',z,i,j,seen).then(async b=>b&&[i,j,read(await b.arrayBuffer())]).catch(()=>null))]);
+    if(!vectors.some(Boolean)&&height(cx,cy)===0)throw Error('No map');
+    // One small painting tells what is where: blue water, green wood, red houses.
+    const W=1100,H=Math.round(W*HALF[1]/HALF[0]),c=new OffscreenCanvas(W,H),pen=c.getContext('2d',{willReadFrequently:true}),px=(x,y)=>[(x-cx+hx)/(2*hx)*W,(y-cy+hy)/(2*hy)*H];
+    pen.fillStyle='#000';pen.fillRect(0,0,W,H);
+    const fill=(i,j,lines,colour)=>{pen.beginPath();for(const l of lines)l.forEach((p,q)=>{const [a,b]=px(i+p[0],j+p[1]);q?pen.lineTo(a,b):pen.moveTo(a,b)});pen.fillStyle=colour;pen.fill('evenodd')};
+    const strokes=[],names=[],houses=z>=13;
+    // A national park is a line on paper, not a forest: only town parks are green,
+    // and glaciers and rock inside a park keep their own colour.
+    for(const [order,paint] of [['park',t=>t.class==='park'?'#003c00':null],['landcover',t=>t.class==='wood'||t.class==='grass'?'#003c00':t.class==='rock'?'#006400':t.class==='ice'?'#00ff00':null],['water',()=>'#0000ff'],['building',t=>houses?`rgb(${Math.min(255,20+(t.render_height||8))},0,0)`:null]])
+      for(const v of vectors)if(v?.[2][order])for(const {kind:type,tags,lines} of v[2][order]){const colour=type===3&&paint(tags);if(colour)fill(v[0],v[1],lines,colour)}
+    for(const v of vectors){
+      if(!v)continue;const [i,j,layers]=v;
+      const take=(lines,type,weight)=>{for(const l of lines)for(let q=1;q<l.length;q++){const [a,b]=l[q-1],[d,e]=l[q],x=i+a,y=j+b,u=d-a,w=e-b;if(Math.abs(x-cx)>hx*1.02||Math.abs(y-cy)>hy*1.02)continue;strokes.push({x,y,u,w,type,weight,mass:Math.hypot(u,w)*weight})}};
+      for(const {tags,lines} of layers.transportation||[])if(tags.brunnel!=='tunnel'&&weights[tags.class])take(lines,ROAD,weights[tags.class]*(z<9?.8:1));
+      for(const {tags,lines} of layers.waterway||[])take(lines,RIVER,tags.class==='river'?1.8:.5);
+      for(const {tags,lines} of layers.boundary||[])if(tags.admin_level<=(z<7?2:4)&&!tags.maritime)take(lines,BORDER,tags.admin_level<=2?2:.7);
+      for(const {tags,lines} of layers.place||[]){
+        const [p]=lines[0]||[],name=tags['name:'+language]||(language==='en'?tags['name:en']:'')||tags['name:latin']||tags.name;
+        if(!p||!name||['continent','state','province','quarter','neighbourhood'].includes(tags.class)&&z<12)continue;
+        const x=i+p[0],y=j+p[1];if(Math.abs(x-cx)<hx*.94&&Math.abs(y-cy)<hy*.92)names.push({label:String(name).slice(0,30),x,y,rank:(tags.rank||20)+({country:-8,city:0,town:6,village:12,suburb:9}[tags.class]??14),big:tags.class==='country'||tags.class==='city'});
+      }
+    }
+    const mask=pen.getImageData(0,0,W,H).data,look=(x,y)=>{const a=Math.min(W-1,Math.max(0,(x-cx+hx)/(2*hx)*W|0)),b=Math.min(H-1,Math.max(0,(y-cy+hy)/(2*hy)*H|0)),q=(b*W+a)*4;return [mask[q],mask[q+1],mask[q+2]]};
+    // Relief is shown true at first and raised only as far as the eye needs, by
+    // a round amount, so that what the page says is exactly what is drawn.
+    let low=1e9,high=-1e9;
+    for(let j=0;j<24;j++)for(let i=0;i<34;i++){const h=Math.max(0,height(cx+(i/33-.5)*2*hx,cy+(j/23-.5)*2*hy));low=Math.min(low,h);high=Math.max(high,h)}
+    // Above the snow line it is white whatever the map has drawn there.
+    const snow=5600-75*Math.max(0,Math.abs(lat0)-25),perM=k/km/1000,want=Math.min(houses?1.6:14,Math.max(1,.36/Math.max(1e-6,(high-low)*perM))),raise=want<1.05?1:want<9.95?Math.round(want*10)/10:Math.round(want),up=h=>(Math.max(0,h)-low)*perM*raise,tower=perM*1.9;
+    const cos=Math.cos(TILT),sin=Math.sin(TILT),set=(x,y,h)=>{const e=(x-cx)*k,n=-(y-cy)*k;return [e,n*cos+h*sin,-n*sin+h*cos]};
+    const edge=(x,y)=>(1-(Math.abs((x-cx)/hx)**3.2+Math.abs((y-cy)/hy)**3.2)**(1/3.2))*6.5;
+    const out=new Float32Array(TOTAL*4),mass=strokes.reduce((s,v)=>s+v.mass,0),travel=routes.length?Math.min(7000,routes.length*3500):0;
+    const lines=mass?Math.floor((TOTAL-travel)*Math.min(.46,.12+mass*k*.011)):0;let n=0;
+    // Ground, water and houses on an even scatter.
+    const ground=TOTAL-travel-lines;
+    for(let i=0;n<ground&&i<ground*5;i++){
+      const x=cx+(((i*.7548776662466927)%1)-.5)*2*hx,y=cy+(((i*.5698402909980532)%1)-.5)*2*hy,[r,g,b]=look(x,y),h=height(x,y),r1=Math.random();
+      const sea=b>128||h<-3&&z<9,rim=edge(x,y);
+      if(Math.random()>rim)continue; // the land frays at its edges
+      if(sea&&r1>.30)continue;
+      if(r&&!b){
+        // A house is its roof and, at the edge of it, its walls.
+        const tall=(r-20)*tower,e=.0035/k,wall=!look(x+e,y)[0]||!look(x-e,y)[0]||!look(x,y+e)[0]||!look(x,y-e)[0];
+        out.set([...set(x,y,up(h)+(wall?tall*Math.random():tall)),kind(HOUSE,.28+Math.min(.65,(r-20)/130))],n++*4);continue;
+      }
+      if(houses&&r1>.62)continue; // streets need quiet ground
+      const slope=Math.min(1,Math.abs(h-height(x+.012,y+.012))*perM*raise*60);
+      out.set([...set(x,y,sea?up(0):up(h)),sea?kind(SEA,.3+.4*Math.max(0,1+Math.min(0,h)/5000)):g>170||h>snow?kind(ICE,.62+.3*Math.min(1,(h-low)/(high-low+1))):g>80||h>low+(high-low)*.55&&high-low>500?kind(HILL,.22+.4*slope+.32*(h-low)/(high-low+1)):g?kind(GREEN,.35+.3*slope):kind(LAND,.26+.5*slope)],n++*4);
+    }
+    const stop=n+lines;let carry=0;
+    for(const s of strokes){
+      carry+=s.mass/mass*lines;
+      while(carry>=1&&n<stop){
+        carry--;const u=Math.random(),x=s.x+s.u*u,y=s.y+s.w*u;
+        if(Math.random()>edge(x,y))continue;
+        const j=(s.type===ROAD?.0016:.0022)*s.weight/k,h=up(height(x,y))+.006;
+        out.set([...set(x+(Math.random()-.5)*j*2,y+(Math.random()-.5)*j*2,h),kind(s.type,.34+.2*s.weight)],n++*4);
+      }
+    }
+    const put=(lat,lon,extra=0)=>{const x=mercX(lon,z),y=mercY(lat,z);return set(x,y,up(height(x,y))+extra)};
+    n=drawRoutes(routes,out,n,travel,(lat,lon,u)=>put(lat,lon,.015+.10*Math.sin(Math.PI*u)));
+    const inside=([lat,lon])=>Math.abs(mercX(lon,z)-cx)<hx*1.02&&Math.abs(mercY(lat,z)-cy)<hy*1.02;
+    names.sort((a,b)=>a.rank-b.rank);const said=new Set(places.map(p=>p.label.toLowerCase())),unique=names.filter(v=>!said.has(v.label.toLowerCase())&&said.add(v.label.toLowerCase())).slice(0,9);
+    return {points:out,at,span,places:places.filter(p=>inside(p.at)).map(p=>({...p,xyz:put(...p.at,.02)})),names:unique.map(v=>({label:v.label,big:v.big,xyz:set(v.x,v.y,up(height(v.x,v.y))+.012)})),
+      raise:raise>1?raise:0,credit:'© OpenStreetMap contributors, OpenFreeMap; Terrain Tiles',
+      aim:{cx,cy,hx,hy,k,z}};
+  }
+  // Which spot of the Earth a ray in local units meets.
+  function hitOf({globe:round,aim}){
+    if(round){
+      const {lat0,lon0,grow}=aim,a=lat0*rad;
+      return (o,d)=>{
+        const b=o[0]*d[0]+o[1]*d[1]+o[2]*d[2],s=b*b-(o[0]**2+o[1]**2+o[2]**2-grow*grow);if(s<0)return null;
+        const t=-b-Math.sqrt(s),[x,y,q]=[0,1,2].map(i=>(o[i]+d[i]*t)/grow),v=y*Math.cos(a)+q*Math.sin(a),w=q*Math.cos(a)-y*Math.sin(a);
+        return [Math.asin(Math.max(-1,Math.min(1,v)))/rad,((lon0+Math.atan2(x,w)/rad+540)%360)-180];
+      };
+    }
+    const {cx,cy,hx,hy,k,z}=aim,cos=Math.cos(TILT),sin=Math.sin(TILT);
+    return (o,d)=>{
+      const m=d[1]*sin+d[2]*cos;if(Math.abs(m)<1e-4)return null;
+      const t=-(o[1]*sin+o[2]*cos)/m;if(t<0)return null;
+      const e=o[0]+d[0]*t,q=(o[1]+d[1]*t)*cos-(o[2]+d[2]*t)*sin,x=cx+e/k,y=cy-q/k;
+      return Math.abs(x-cx)<hx&&Math.abs(y-cy)<hy?[latOf(y,z),((lonOf(x,z)+540)%360)-180]:null;
+    };
+  }
+  const draw=(map,seen,language)=>(map.span>=FAR?globe:land)(map,seen,language);
+  if(typeof document==='undefined'){
+    onmessage=async({data:{id,map,language}})=>{
+      try{const made=await draw(map,bytes=>postMessage({id,bytes}),language);postMessage({id,made},[made.points.buffer])}
+      catch(error){postMessage({id,failed:String(error.message||error)})}
+    };
+    return {};
+  }
+  const worker=new Worker('atlas.js'),waiting=new Map(),known=new Map();let serial=0;
+  worker.onmessage=({data:{id,made,bytes,failed}})=>{
+    const w=waiting.get(id);if(!w)return;
+    if(bytes!==undefined){w.seen?.(bytes);return}
+    waiting.delete(id);failed?w.reject(Error(failed)):w.resolve({...made,hit:hitOf(made)});
+  };
+  worker.onerror=()=>{for(const w of waiting.values())w.reject(Error('The atlas stopped'));waiting.clear()};
+  return {build(map,{seen,language='en'}={}){
+    const key=JSON.stringify([map.at.map(v=>v.toFixed(4)),map.span.toPrecision(3),map.places,map.routes,language]);
+    if(!known.has(key)){
+      const made=new Promise((resolve,reject)=>{const id=++serial;waiting.set(id,{resolve,reject,seen});worker.postMessage({id,map,language})});
+      known.set(key,made);made.catch(()=>known.delete(key));
+      if(known.size>14)known.delete(known.keys().next().value);
+    }
+    return known.get(key);
+  }};
+})();

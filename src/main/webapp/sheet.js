@@ -1,0 +1,69 @@
+'use strict';
+// The readable side of something the viewer has opened: one thing, or all they
+// have gathered. The thing itself floats beside it in the river.
+function makeSheet(step,{say,money,number,basket,press,back,order}){
+  const box=document.createElement('section');box.className='leaf sheet';
+  const node=(tag,name,text)=>{const n=document.createElement(tag);if(name)n.className=name;if(text!==undefined)n.textContent=text;return n};
+  const button=(name,text,act)=>{const b=node('button',name,text);b.type='button';b.onclick=e=>{e.stopPropagation();act(b)};return b};
+  const amount=item=>{
+    const n=node('span','amount'),count=basket.count(item);
+    if(count)n.append(button('step','−',()=>basket.less(item)),node('b','',String(count)));
+    const add=button(count?'step':'add',count?'+':say.take,()=>basket(item));add.ariaLabel=say.take+': '+item.name;n.append(add);
+    return n;
+  };
+  function code(link){
+    const rows=qr(link),c=node('canvas','qr'),s=8,quiet=4,size=(rows.length+quiet*2)*s,x=c.getContext('2d');
+    c.width=c.height=size;x.fillStyle='#fff';x.fillRect(0,0,size,size);x.fillStyle='#0b0d10';
+    rows.forEach((r,y)=>r.forEach((on,i)=>{if(on)x.fillRect((i+quiet)*s,(y+quiet)*s,s,s)}));
+    c.setAttribute('role','img');c.ariaLabel=say.scan;
+    return c;
+  }
+  let sign;
+  function draw(){
+    const {card}=step,items=card.basket?basket.items:[card.item],next=JSON.stringify([card,step.say,step.chart,basket.items.map(i=>[i.id,i.count]),step.order,document.documentElement.lang]);
+    if(next===sign)return;
+    sign=next;
+    const parts=[];
+    const last=back.to();
+    parts.push(button('back',card.basket||!last?'× '+say.close:'← '+last,back));
+    if(card.basket){
+      parts.push(node('h2','',say.basket));
+      const list=node('ul','held');
+      for(const i of items){
+        const row=node('li'),name=button('name',i.name,()=>press.open(step,i));
+        row.append(name,amount(i),node('b','',i.price!==undefined?money(i.price*i.count,i.currency):''));list.append(row);
+      }
+      parts.push(items.length?list:node('p','says',say.emptied));
+      if(!items.length&&basket.last?.length){const r=node('div','actions');r.append(button('',say.undo,()=>basket.undo()));parts.push(r)}
+      const priced=items.filter(i=>i.price!==undefined);
+      if(priced.length){const sum=node('p','sum');sum.append(node('span','',say.total),button('clear',say.clear,()=>basket.clear()),node('b','',money(priced.reduce((s,i)=>s+i.price*i.count,0),priced[0].currency)));parts.push(sum)}
+    }else{
+      const item=items[0];
+      parts.push(node('h2','',item?.name||step.focus));
+      if(item?.price!==undefined){const row=node('p','price');row.append(node('b','',money(item.price,item.currency)+(item.unit?' / '+item.unit:'')),amount(item));parts.push(row)}
+    }
+    const known=!(card.basket&&!items.length)&&step.say&&step.say!==step.focus&&step.say!==items[0]?.name;
+    if(known)parts.push(node('p','says',step.say));
+    else if(!card.ready&&items.length)parts.push(node('p','says waiting',card.basket?say.thinking:say.reading));
+    if(step.chart){
+      const c=node('div','bars'),high=Math.max(...step.chart.items.map(i=>i[1]))||1;
+      for(const [label,v] of step.chart.items){const r=node('div'),line=node('i');line.style.width=Math.max(1,v/high*100)+'%';const track=node('span','track');track.append(line);r.append(node('span','',label),track,node('b','',number(v)));c.append(r)}
+      if(step.chart.unit)c.append(node('small','',step.chart.unit));
+      parts.push(c);
+    }
+    if(card.facts.length){const d=node('dl');for(const [k,v] of card.facts)d.append(node('dt','',k),node('dd','',v));parts.push(d)}
+    if(card.basket&&card.orders&&items.length){
+      const o=node('div','order');
+      if(step.order?.link){
+        const a=node('a','',say.openOrder);a.href=step.order.link;a.target='_blank';a.rel='noreferrer';
+        const t=node('p');t.append(node('span','',say.scan),a);o.append(code(step.order.link),t);
+      }else o.append(button('main',step.order?.busy?say.preparing:say.order,()=>order(step)),...(step.order?.failed?[node('p','trouble',say.orderFailed)]:[]));
+      parts.push(o);
+    }
+    if(card.actions.length&&items.length){const r=node('div','actions');card.actions.forEach((a,i)=>r.append(button('',a.label,()=>press(step,i))));parts.push(r)}
+    if(step.source){const p=node('p','from',step.source.title);parts.push(p)}
+    box.replaceChildren(...parts);
+  }
+  draw();
+  return {box,draw};
+}

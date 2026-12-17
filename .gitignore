@@ -1,0 +1,5 @@
+node_modules/
+.cache/
+*.pid
+*.tgz
+.DS_Store
