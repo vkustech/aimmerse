@@ -689,7 +689,9 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   const overlap=(a,b)=>{const w=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]),h=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]);return w>0&&h>0?w*h:0};
   function known(step,c){
     const inside=p=>p&&p[0]>=c[0]&&p[0]<=c[0]+c[2]&&p[1]>=c[1]&&p[1]<=c[1]+c[3];
-    const mark=(step.photo.marks||[]).find(m=>inside(m.at)),stop=(step.photo.tour||[]).map(t=>[t,overlap(t.part,c)/Math.min(t.part[2]*t.part[3],c[2]*c[3])]).filter(([,v])=>v>.6).sort((a,b)=>b[1]-a[1])[0]?.[0];
+    // A stop's sentence fits only a region of about its own extent: a small
+    // detail inside a large part is not what that sentence was about.
+    const mark=(step.photo.marks||[]).find(m=>inside(m.at)),stop=(step.photo.tour||[]).map(t=>[t,overlap(t.part,c)/Math.max(t.part[2]*t.part[3],c[2]*c[3])]).filter(([,v])=>v>.45).sort((a,b)=>b[1]-a[1])[0]?.[0];
     return stop?{name:mark?.text||step.focus,say:stop.say}:undefined;
   }
   // The viewer is zooming in: what they will see is described before they get there.

@@ -38,7 +38,18 @@
       if(corner.textContent!==text)corner.textContent=text;
     }
     const find=t=>held.find(i=>i.id===t.id);
-    const take=t=>{const same=find(t);if(same)same.count++;else held.push({id:t.id,name:t.name,price:t.price,currency:t.currency,href:t.href,picture:t.picture,count:1});changed('took',t)};
+    // What is taken is seen going: a spark flies from the hand to the basket, which answers.
+    let hand=null;addEventListener('pointerdown',e=>{hand=[e.clientX,e.clientY,performance.now()]},{capture:true,passive:true});
+    function fly(){
+      if(!hand||performance.now()-hand[2]>900||corner.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+      const to=corner.getBoundingClientRect(),dx=to.left+18-hand[0],dy=to.top+to.height/2-hand[1];if(Math.hypot(dx,dy)<60)return;
+      const outer=document.createElement('i'),dot=document.createElement('i');outer.className='spark';outer.style.left=hand[0]+'px';outer.style.top=hand[1]+'px';outer.append(dot);document.body.append(outer);
+      const ms=Math.min(900,420+Math.hypot(dx,dy)*.45),lift=Math.min(140,60+Math.abs(dx)*.12);
+      outer.animate([{transform:'translateX(0)'},{transform:`translateX(${dx}px)`}],{duration:ms,easing:'cubic-bezier(.35,0,.5,1)',fill:'forwards'});
+      dot.animate([{transform:'translateY(0) scale(1)',opacity:1},{transform:`translateY(${Math.min(dy/2,0)-lift}px) scale(1.25)`,opacity:1,offset:.45},{transform:`translateY(${dy}px) scale(.5)`,opacity:.9}],{duration:ms,easing:'cubic-bezier(.3,0,.6,1)',fill:'forwards'}).onfinish=()=>{
+        outer.remove();corner.classList.remove('got');void corner.offsetWidth;corner.classList.add('got')};
+    }
+    const take=t=>{const same=find(t);if(same)same.count++;else held.push({id:t.id,name:t.name,price:t.price,currency:t.currency,href:t.href,picture:t.picture,count:1});changed('took',t);fly()};
     take.less=t=>{const same=find(t);if(!same)return;if(!--same.count)held=held.filter(i=>i!==same);changed('removed',t)};
     // Emptying can be taken back until something else is gathered.
     take.clear=()=>{take.last=held;held=[];changed('removed',{id:'everything'})};
@@ -180,8 +191,8 @@
     const [c0,c1,cw,ch]=photo.crop,[big,mask]=await Promise.all([fetchPicture(photo.id+'/large').catch(()=>fetchPicture(photo.id)),outline(photo.id)]);
     const cut=(image,smooth)=>{const x=Math.round(c0*image.width),y=Math.round(c1*image.height),w=Math.max(8,Math.round(cw*image.width)),h=Math.max(8,Math.round(ch*image.height));
       return createImageBitmap(image,x,y,Math.min(w,image.width-x),Math.min(h,image.height-y),smooth?{resizeQuality:'high'}:{})};
-    log.detail={w:big.width,h:big.height,crop:photo.crop};const out=await Promise.all([cut(big,true),mask&&cut(mask)]);big.close?.();mask?.close?.();
-    // A mask that covers almost all of the detail has no subject within it.
+    log.detail={w:big.width,h:big.height,crop:photo.crop};// A close view is the picture itself, sharp and whole: nothing is lifted out of a part of a figure.
+    const out=[await cut(big,true),null];big.close?.();mask?.close?.();
     return out;
   }
   async function picture(step){
@@ -592,7 +603,9 @@
     stage.point(e.clientX/innerWidth,e.clientY/innerHeight);
     if(e.target===glass&&point(e.clientX,e.clientY)){glass.style.cursor=stage.touch(e.clientX,e.clientY)?.item?'pointer':'crosshair';return}
     if(e.target!==glass&&now?.step?.chart){stage.light(-1);cast.tip()}
-    if(e.target===glass){const at=now?.step?.things&&!stage.busy&&stage.pick(e.clientX,e.clientY);glass.style.cursor=at&&thingAt(at)?'pointer':''}
+    if(e.target===glass){const s=now?.step,at=s?.things&&!stage.busy&&stage.pick(e.clientX,e.clientY),t=at&&thingAt(at),i=t?s.things.indexOf(t):-1,q=i>=0&&s.things.length>1&&s.spots?.[i];glass.style.cursor=t?'pointer':'';
+      stage.glow(q?[q[0],q[1]-q[3]/2,q[2]/2,q[3]/2]:null)}
+    else stage.glow(null);
   });
   // ---- moving by hand. Zooming is travelling: far enough in, and the viewer
   // passes into what is there; far enough out, and they are back where they were.

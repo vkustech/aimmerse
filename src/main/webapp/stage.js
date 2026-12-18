@@ -313,7 +313,7 @@ void main(){
   vec3 p=AT+TURN*sag(vec3((pane-.5)*BOX,(lum-.5)*BUMP*rim+up),BOX);
   gl_Position=see(p,away);
 }`;
-  const photoInk=common+`in vec2 uv;in vec2 pane;in float away;uniform sampler2D IMG;uniform float SHOW,TIME,VEIL,SOFT,RATIO,SHADOW,PAPER,GRAIN;uniform vec4 FX;uniform vec3 TINT,SHADE;uniform int EDGE;uniform bool CUTOUT,RAISED;uniform float SOLO,TIDY,DROP,SWELL,HOLE;uniform vec2 DEEP;uniform int LAYER,ARRIVE;uniform sampler2D MASK;uniform vec2 CORE;uniform vec3 WRAP;out vec4 color;
+  const photoInk=common+`in vec2 uv;in vec2 pane;in float away;uniform sampler2D IMG;uniform float SHOW,TIME,VEIL,SOFT,RATIO,SHADOW,PAPER,GRAIN;uniform vec4 FX;uniform vec3 TINT,SHADE;uniform int EDGE;uniform bool CUTOUT,RAISED;uniform float SOLO,TIDY,DROP,SWELL,HOLE,LITA;uniform vec4 LIT;uniform vec2 DEEP;uniform int LAYER,ARRIVE;uniform sampler2D MASK;uniform vec2 CORE;uniform vec3 WRAP;out vec4 color;
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);uvec2 u=uvec2(ivec2(i)+4096);
   float a=hash(u.x*1619u+u.y*31337u),b=hash((u.x+1u)*1619u+u.y*31337u),c=hash(u.x*1619u+(u.y+1u)*31337u),d=hash((u.x+1u)*1619u+(u.y+1u)*31337u);
   return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
@@ -365,6 +365,8 @@ void main(){
     a*=1.-hole;}
   a*=SOLO;if(a+pit+under<.004)discard;
   c=treat(c*c,FX,TINT,SHADE,GRAIN,uv);
+  // Among several things the one under the hand is lit, and the others step back a little.
+  if(LITA>0.){vec2 dd=abs(uv-LIT.xy)/LIT.zw;float on=1.-smoothstep(.92,1.2,max(dd.x,dd.y));c*=mix(1.-.30*LITA,1.+.20*LITA,on);}
   if(DROP>0.)c*=1.-DROP*textureLod(IMG,uv-vec2(.012,.02),2.).a;
   if(RAISED&&SWELL>0.){
     // Its own volume takes the light, which wanders slowly.
@@ -966,6 +968,7 @@ void main(){
   function lensOf(p,basis){load(p,'VIEW',basis);load(p,'LENS',[1/(TAN*W/H),1/TAN]);load(p,'PXU',H/(2*TAN))}
   // ---- echoes. Behind a scene stands a thin trace of the one it grew out of,
   // and before it goes on, of the one it leads to: the thought itself, seen.
+  let litNow=0,litTo=0,litRect=null;
   let memory=null,foretold=null,foreseen=0,lastMemory=null,memoryAmount=0,echoHere=1,ghost=null,parting=null;
   // A foreseen picture that is no longer coming becomes a ghost and fades out.
   function fade(){if(ghost){const g=ghost.thing;ghost=null;if(g!==foretold)drop(g)}if(foretold&&foreseen>.02)ghost={thing:foretold,amount:foreseen,side:memory?-memory.side:side?-side:1};foretold=null;foreseen=0}
@@ -976,7 +979,7 @@ void main(){
     const {halfW,halfH}=view(),pose=floatOf(node.thing,node.spot,true),t=pose.turn,h=halfH*2*1.22,wide=Math.min(h*ratio,halfW*2*1.15),drift=Math.sin(clock*.043)*.12*halfW;
     gl.useProgram(pane.program);lensOf(pane,basis);
     load(pane,'AT',sub(add(add(pose.at,t.slice(0,3),away*halfW*.62+drift),t.slice(3,6),halfH*.16),eye));load(pane,'TURN',t);load(pane,'BOX',[wide,wide/ratio]);load(pane,'CUT',[0,0,1,1]);load(pane,'CORE',[.5,.5]);load(pane,'TIME',clock*.5);load(pane,'SHOW',1);load(pane,'RATIO',ratio);load(pane,'BREATH',0);load(pane,'SOFT',1.1);load(pane,'VEIL',1);load(pane,'SOLO',amount);load(pane,'TIDY',0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,node.thing);
-    for(const k of ['CUTOUT','RAISED','LAYER','ARRIVE'])gl.uniform1i(pane.at(k),0);gl.uniform1i(pane.at('EDGE'),4);load(pane,'HOLE',0); // an echo stays a haze
+    for(const k of ['CUTOUT','RAISED','LAYER','ARRIVE'])gl.uniform1i(pane.at(k),0);gl.uniform1i(pane.at('EDGE'),4);load(pane,'HOLE',0);load(pane,'LITA',0); // an echo stays a haze
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,blank);gl.uniform1i(pane.at('MASK'),1);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(pane.at('IMG'),0);
     // Light on light: a trace never covers what it lies on.
     gl.blendFunc(gl.ONE,gl.ONE);gl.drawArrays(gl.TRIANGLES,0,72*54*6);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -1003,6 +1006,7 @@ void main(){
     const age=node===to&&travel>=1?clock-arrived:node===from?9:0;
     load(pane,'BREATH',m.kind==='cut'?0:.02+.07*(1-Math.exp(-age/11))+.012*Math.sin(clock*.27));
     const plate=plated(m);
+    load(pane,'LITA',m.kind==='cut'&&node===to&&travel>=1?litNow:0);if(litRect)load(pane,'LIT',litRect);
     gl.uniform1i(pane.at('CUTOUT'),m.kind==='cut'?1:0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,m);gl.uniform1i(pane.at('EDGE'),Math.max(0,edge));load(pane,'VEIL',plate?1.02:m.behind?m.kind==='mech'||m.kind==='marks'?.20:.30:1.06);load(pane,'SOFT',plate?0:m.behind?2.6:0);
     gl.uniform1i(pane.at('ARRIVE'),node===to&&travel<1?ARRIVALS[m.arrive]||0:0);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,m.photo);gl.uniform1i(pane.at('IMG'),0);
@@ -1202,7 +1206,7 @@ void main(){
     // One weather ends before another begins.
     if(driftKind!==driftTo){driftNow-=raw*.8;if(driftNow<=0){driftNow=0;driftKind=driftTo}}else driftNow=Math.min(driftKind?1:0,driftNow+raw*.45);
     // While curves leave a picture, the river itself steps back a little.
-    led+=((to.thing.lines&&travel>=1?followNow*Math.min(1,to.thing.grown||0):0)-led)*Math.min(1,raw*1.1);if(to.thing.lines&&travel>=1)to.thing.grown=Math.min(1,(to.thing.grown||0)+raw/2.3);if(to.thing.frame&&travel>.03)to.thing.frameGrown=Math.min(1,(to.thing.frameGrown||0)+raw/1.5);
+    led+=((to.thing.lines&&travel>=1?followNow*Math.min(1,to.thing.grown||0):0)-led)*Math.min(1,raw*1.1);litNow+=((to.thing.kind==='cut'?litTo:0)-litNow)*Math.min(1,raw*7);if(to.thing.lines&&travel>=1)to.thing.grown=Math.min(1,(to.thing.grown||0)+raw/2.3);if(to.thing.frame&&travel>.03)to.thing.frameGrown=Math.min(1,(to.thing.frameGrown||0)+raw/1.5);
     // The river leads from scene to scene. Once one has arrived it only supports
     // it: dimmer, slower and thinner, until the way goes on. What is made of the
     // river's own grains keeps them.
@@ -1348,6 +1352,8 @@ void main(){
       return {index,item:index>=0?m.chart.marks[index].item:null,mark:m.chart.marks[index],column:Figures.column(m.chart,...at)};
     },
     grow,letGo,light(i){if(to.thing.kind==='marks')to.thing.lit=i},
+    // One of several things under the hand: [centre x, centre y, half width, half height] on the picture, or nothing.
+    glow(rect){litTo=rect?1:0;if(rect)litRect=rect},
     call(){wanted=1},
     // Closer or further, keeping the point under the fingers where it is.
     reach(amount,px,py){

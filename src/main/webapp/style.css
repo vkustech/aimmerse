@@ -130,6 +130,10 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 #basket{position:fixed;right:var(--side);bottom:calc(var(--foot) + 1.4vh);z-index:3;min-height:44px;padding:0 0 0 12px;border:0;background:none;color:var(--ink);cursor:pointer;
   font:600 17px/1.2 var(--text);text-shadow:0 0 8px color-mix(in srgb,var(--halo) 95%,transparent),0 0 18px color-mix(in srgb,var(--halo) 80%,transparent);font-variant-numeric:tabular-nums}
 #basket:hover{color:var(--accent)}
+#basket.got{animation:got .55s cubic-bezier(.2,.8,.3,1)}
+@keyframes got{35%{transform:scale(1.12);color:var(--accent-text,var(--accent));text-shadow:0 0 .7em color-mix(in srgb,var(--accent) 80%,transparent)}}
+.spark{position:fixed;z-index:6;width:0;height:0;pointer-events:none}
+.spark i{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px 2px color-mix(in srgb,var(--accent) 70%,transparent),0 0 26px 8px color-mix(in srgb,var(--accent) 30%,transparent)}
 
 @media (max-aspect-ratio:5/4),(max-width:1000px){.carrying .leaf:not(.quiet){bottom:calc(var(--foot) + 52px)}#basket{bottom:calc(var(--foot) + 2px)}.carrying .leaf.quiet{max-width:48vw}}
 
