@@ -102,10 +102,10 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
         const data=await atlas.get(kind,z,x,y);
         return res.writeHead(200,{'Content-Type':kind==='relief'?'image/png':'application/octet-stream','Content-Length':data.length,'Cache-Control':'private, max-age=86400'}).end(data);
       }
-      const photo=/^photo\/([\w-]{6,60})(\/mask)?$/.exec(path);
+      const photo=/^photo\/([\w-]{6,60})(\/mask|\/large)?$/.exec(path);
       if(photo){
         const v=(url.searchParams.get('part')||'').split(',').map(Number),area=v.length===4&&v.every(n=>n>=0&&n<=1)&&v[2]>.02&&v[3]>.02?v:undefined;
-        const file=await (photo[2]?pictures.mask(photo[1],area):pictures.get(photo[1]));
+        const file=await (photo[2]==='/mask'?pictures.mask(photo[1],area):photo[2]==='/large'?pictures.large(photo[1]):pictures.get(photo[1]));
         if(!file)return end(404);
         return res.writeHead(200,{'Content-Type':file.type,'Content-Length':file.data.length,'Cache-Control':'private, max-age=3600'}).end(file.data);
       }
@@ -141,8 +141,11 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
     if(path==='trouble'){const words=v=>typeof v==='string'?v.slice(0,200):undefined;flow.trouble({kind:words(body.kind),what:words(body.what),where:words(body.where),detail:words(body.detail),id:body.id});return end(204)}
     if(path==='look'){
       if(!Array.isArray(body.point)||!Number.isSafeInteger(body.id))return end(400);
-      const name=await flow.look(body.id,body.point,typeof body.thing==='string'?body.thing:undefined,body.into===true);
-      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({name:name||null}));
+      const crop=Array.isArray(body.crop)&&body.crop.length===4&&body.crop.every(n=>Number.isFinite(n)&&n>=0&&n<=1)?body.crop:undefined;
+      if(body.ahead===true){if(crop)flow.foresee(body.id,body.point,crop);return res.writeHead(200,{'Content-Type':'application/json'}).end('{}')}
+      const name=await flow.look(body.id,body.point,typeof body.thing==='string'?body.thing:undefined,body.into===true,crop);
+      const detail=body.into===true&&flow.detailed?.(body.id);
+      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({name:name||null,detail:!!detail}));
     }
     end(404);
   }

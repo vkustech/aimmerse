@@ -98,7 +98,9 @@
   }
   const melt=makeMelt();
   const steps=new Map(),past=[];let queue=[],now=null,coming=null,impatient=false,spoken=null,typedAt=null,era=0;
-  const log=window.flowLog={steps:[],gaps:[],said:null};
+  const log=window.flowLog={steps:[],gaps:[],said:null,state:()=>({now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
+  // A short trail of what the server did to the queue, for whoever looks into the page.
+  const trail=(...e)=>{(log.trail??=[]).push(e);if(log.trail.length>60)log.trail.shift()};
   const held=()=>holding&&!holding.dragging&&performance.now()-holding.at>320||paused;
   let holding=null,paused=false;
   const taking=gathering();
@@ -131,8 +133,19 @@
   }
   // In a painting one figure is wanted, not all that is painted: its own outline
   // is cut within its area. What has none steps out as a soft medallion.
-  const figure=async(id,part,w,h)=>await outline(id,part,6000)||(()=>{const c=new OffscreenCanvas(360,Math.round(360*h/w)),x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);
+  // An outline that fills its whole box is no outline: the box itself would step out.
+  function boxy(mask,[a,b,c,d]){
+    const x=new OffscreenCanvas(48,48).getContext('2d',{willReadFrequently:true});x.drawImage(mask,0,0,48,48);const p=x.getImageData(0,0,48,48).data;let on=0,all=0;
+    for(let r=Math.floor(b*48);r<Math.ceil((b+d)*48);r++)for(let q=Math.floor(a*48);q<Math.ceil((a+c)*48);q++){all++;if(p[(r*48+q)*4]>128)on++}
+    return all>0&&on/all>.8;
+  }
+  const figure=async(id,part,w,h)=>await outline(id,part,6000).then(m=>m&&!boxy(m,part)?m:null)||(()=>{const c=new OffscreenCanvas(360,Math.round(360*h/w)),x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);
     x.translate((part[0]+part[2]/2)*c.width,(part[1]+part[3]/2)*c.height);x.scale(part[2]/2*c.width,part[3]/2*c.height);const g=x.createRadialGradient(0,0,.72,0,0,1);g.addColorStop(0,'#fff');g.addColorStop(1,'#000');x.fillStyle=g;x.beginPath();x.arc(0,0,1,0,7);x.fill();return c.transferToImageBitmap()})();
+  // Goods are cut out on another thread; without it, here.
+  let knife=null;const knives=new Map();
+  try{knife=new Worker('things.js');knife.onmessage=({data:{id,part}})=>{knives.get(id)?.(part);knives.delete(id)};knife.onerror=()=>{for(const done of knives.values())done(null);knives.clear();knife=null}}catch{}
+  const cutOff=(image,mask)=>knife?new Promise(done=>{const id=++cutOff.last;knives.set(id,done);setTimeout(()=>{if(knives.delete(id))done(null)},8000);knife.postMessage({id,image,mask})}):Promise.resolve(null);
+  cutOff.last=0;
   async function gather(step){
     if(step.image||step.loading)return;
     step.loading='things';
@@ -140,7 +153,9 @@
     const got=await Promise.allSettled(step.things.map(async t=>{const [image,mask]=await Promise.all([fetchPicture(t.picture),outline(t.picture)]);return {image,mask}}));
     step.things=step.things.filter((t,i)=>got[i].status==='fulfilled');
     if(step.things.length){
-      const {canvas,spots,cell}=arrange(got.filter(g=>g.status==='fulfilled').map(g=>g.value),step.place?'place':step.heap?'heap':'');
+      const ready=got.filter(g=>g.status==='fulfilled').map(g=>g.value);
+      await Promise.all(ready.map(async v=>{v.part=await cutOff(v.image,v.mask)}));
+      const {canvas,spots,cell}=arrange(ready,step.place?'place':step.heap?'heap':'');
       step.spots=spots;step.cell=cell[0];step.image={id:'things',bitmap:canvas,cut:true};
     }else delete step.things;
     step.loading=null;
@@ -153,13 +168,23 @@
   // Layers are cut on another thread. Without them a picture simply stays whole.
   const cutter=new Worker('scene.js'),cuts=new Map();
   cutter.onmessage=({data:{id,made}})=>{cuts.get(id)?.(made||null);cuts.delete(id)};cutter.onerror=()=>{for(const done of cuts.values())done(null);cuts.clear()};
-  const layered=(image,mask,photo)=>new Promise(done=>{const id=++layered.last;cuts.set(id,done);setTimeout(()=>{cuts.delete(id);done(null)},6000);cutter.postMessage({id,image,mask,part:photo.part,small:!!photo.work,grounded:!photo.plain&&!photo.work})});layered.last=0;
+  // `area`: the outline was cut within the part's box only; where the box cut it, it melts.
+  const layered=(image,mask,photo,area=false)=>new Promise(done=>{const id=++layered.last;cuts.set(id,done);setTimeout(()=>{cuts.delete(id);done(null)},6000);cutter.postMessage({id,image,mask,part:photo.part,small:!!photo.work,grounded:!photo.plain&&!photo.work,area})});layered.last=0;
   // The strokes of a picture are measured on another thread, and join it when ready.
   const measurer=new Worker('lines.js'),measures=new Map();let measured=0;
   measurer.onmessage=({data:{id,made}})=>{measures.get(id)?.(made||null);measures.delete(id)};
   const flowRound=(scene,ratio,kind)=>new Promise(done=>{const id=++measured;measures.set(id,done);measurer.postMessage({id,rim:scene.rim,part:scene.part,ratio,kind})});
   const strokesOf=(image,kind,soft)=>new Promise(done=>{const id=++measured;measures.set(id,done);measurer.postMessage({id,image,kind,soft})});
   const riverOf=s=>{const w=C.worn(look,s),r=w.river;if(w.manner==='blocks')return 'grid';return r&&r!=='auto'?r:s.river||'silk'};
+  // A detail is cut from the larger copy, and its outline from the outline of the whole.
+  async function detail(photo){
+    const [c0,c1,cw,ch]=photo.crop,[big,mask]=await Promise.all([fetchPicture(photo.id+'/large').catch(()=>fetchPicture(photo.id)),outline(photo.id)]);
+    const cut=(image,smooth)=>{const x=Math.round(c0*image.width),y=Math.round(c1*image.height),w=Math.max(8,Math.round(cw*image.width)),h=Math.max(8,Math.round(ch*image.height));
+      return createImageBitmap(image,x,y,Math.min(w,image.width-x),Math.min(h,image.height-y),smooth?{resizeQuality:'high'}:{})};
+    log.detail={w:big.width,h:big.height,crop:photo.crop};const out=await Promise.all([cut(big,true),mask&&cut(mask)]);big.close?.();mask?.close?.();
+    // A mask that covers almost all of the detail has no subject within it.
+    return out;
+  }
   async function picture(step){
     if(step.map)return chart(step);
     if(step.things){if(step.things.length)return gather(step);return}
@@ -168,11 +193,31 @@
     const form=step.form||step.build||step.shape||step.model||step.fig;
     step.loading=photo.id;
     try{
-      const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:await Promise.all([fetchPicture(photo.id),(photo.work&&photo.part?outline(photo.id,photo.part,6000).then(m=>m||outline(photo.id)):outline(photo.id))]);
+      const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:photo.crop?await detail(photo):await Promise.all([fetchPicture(photo.id),(photo.work&&photo.part?outline(photo.id,photo.part,6000).then(m=>m&&!boxy(m,photo.part)?m:null).then(m=>m||outline(photo.id)):outline(photo.id))]);
       const scene=photo.part!==false&&(mask||photo.work&&photo.part)&&!form&&!shredded(mask)?await layered(bitmap,mask,photo).catch(()=>null):null;
-      if(step.photo?.id===photo.id){const own=step.image={id:photo.id,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air)};if(!form)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
-    }catch{if(step.photo?.id===photo.id)step.photo=null}
+      if(step.photo?.id===photo.id){const own=step.image={id:photo.id,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air),frame:photo.work&&!photo.logo?frameOf(bitmap,riverOf(step)):undefined};if(!form)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
+    }catch(error){if(photo.crop)console.warn('detail',error?.message);if(step.photo?.id===photo.id)step.photo=null}
     finally{if(step.loading===photo.id)step.loading=null}
+  }
+  // A painting is framed by thin threads of the river in its present style,
+  // tinted by the painting's own edge.
+  function frameOf(image,kind){
+    const N=Lines.N,straight=kind==='lattice'||kind==='grid',S=kind==='rings'?7:5,ratio=image.width/image.height,data=new Float32Array((N+1)*S*4);
+    const amp={silk:.006,waves:.016,vortex:.011,storm:.019,rings:0,lattice:0,grid:0}[kind]??.007,often=kind==='waves'?9:kind==='storm'?13:6;
+    const x=new OffscreenCanvas(16,16).getContext('2d',{willReadFrequently:true});x.drawImage(image,0,0,16,16);const d=x.getImageData(0,0,16,16).data,c=[0,0,0];let n=0;
+    for(let i=0;i<256;i++){const q=i%16,r=i>>4;if(q&&q<15&&r&&r<15)continue;for(let j=0;j<3;j++)c[j]+=((d[i*4+j]/255)**2.2);n++}
+    const l=(.2126*c[0]+.7152*c[1]+.0722*c[2])/n||.001,tone=c.map(v=>Math.min(1.1,v/n*Math.min(6,Math.max(1,.32/l))));
+    for(let s=0;s<S;s++){
+      const off=.012+s*.010,w=ratio/2+off,h=.5+off,per=4*(w+h),ph=s*1.7+.4;
+      for(let k=0;k<N;k++){
+        const g=(k/(N-1)*per+s*per*.17)%per;let px,py,nx,ny;
+        if(g<2*w){px=-w+g;py=-h;nx=0;ny=-1}else if(g<2*w+2*h){px=w;py=-h+g-2*w;nx=1;ny=0}else if(g<4*w+2*h){px=w-(g-2*w-2*h);py=h;nx=0;ny=1}else{px=-w;py=h-(g-4*w-2*h);nx=-1;ny=0}
+        const wave=amp*(Math.sin(g*often+ph)+(kind==='storm'?.6*Math.sin(g*23+ph*3):0));
+        data.set([px+nx*wave,py+ny*wave,.032+off,1],(s*(N+1)+k)*4);
+      }
+      data.set([...tone.map(v=>v*(.8+.1*s)),s/S],(s*(N+1)+N)*4);
+    }
+    return {data,n:S,points:N,straight:true,frame:true,ratio};
   }
   // What the picture has around its subject, read off its own pixels.
   function pixels(image,mask,scene){
@@ -220,7 +265,7 @@
   // next one steps out with a sentence of its own; after the last the river goes on.
   const overlap=(a,b)=>{const w=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]),h=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]);return w>0&&h>0?w*h/(a[2]*a[3]+b[2]*b[3]-w*h):0};
   function walk(s,t){
-    const tour=s.photo.tour,w=s.walk??={at:0,since:0};
+    const tour=s.photo.tour,w=s.walk??={at:0,since:0,first:{say:s.say,scene:s.image?.scene,around:s.image?.around,part:s.photo.part}};
     // Whoever hurries on, or wants the picture as it was, is not held.
     // A picture without a layer of its own is simply seen whole first. Stops may still be added.
     const layers=!!s.image?.scene;
@@ -231,7 +276,7 @@
     w.since||=t;
     if(w.at<tour.length&&!w.asked){
       w.asked=t;const photo={...s.photo,part:tour[w.at].part},{bitmap}=s.image;
-      figure(photo.id,photo.part,bitmap.width,bitmap.height).then(mask=>shredded(mask)?null:layered(bitmap,mask,photo)).catch(()=>null).then(async scene=>{
+      figure(photo.id,photo.part,bitmap.width,bitmap.height).then(mask=>shredded(mask)?null:layered(bitmap,mask,photo,true)).catch(()=>null).then(async scene=>{
         if(!scene||s.image.scene&&overlap(scene.part,s.image.scene.part)>.7){w.ready=false;return}
         const around=scene.rim?.length>40?await Promise.race([flowRound(scene,bitmap.width/bitmap.height,riverOf(s)),new Promise(r=>setTimeout(r,1500))]).catch(()=>null):null;
         w.ready={scene,around};
@@ -239,18 +284,24 @@
     }
     if(!w.back){
       if(t-w.since<3800+s.say.length*58)return true;
-      if(w.at>=tour.length){w.over=tour.length;return false}
+      // After the last part, if nothing new is ready, the picture is seen whole
+      // again with its first sentence: the walk closes instead of standing still.
+      if(w.at>=tour.length){
+        const n=queue[0],ready=n&&settled(n)&&(visible(n)||n.card);
+        if(w.home||ready||!w.at){w.over=tour.length;return false}
+        w.homing=true;w.ready={scene:w.first.scene,around:w.first.around};
+      }
       if(w.ready===undefined&&t-w.asked<9000)return true;
       if(!w.ready){w.at++;w.asked=0;w.ready=undefined;return w.at<tour.length||(w.over=tour.length,false)}
       if(layers)stage.open(false);cast.leave();w.back=layers?t:t-1700;return true;
     }
     if(t-w.back<2300)return true;
     if(!w.next){
-      const stop=tour[w.at];s.image={...s.image,scene:w.ready.scene,around:w.ready.around||undefined};
+      const stop=w.homing?{say:w.first.say,part:w.first.part}:tour[w.at];s.image={...s.image,scene:w.ready.scene,around:w.ready.around||undefined};
       s.say=stop.say;s.photo={...s.photo,part:stop.part,marks:[]};w.next=thing(s);
     }
     if(stage.go(w.next,{stay:true,speed:1.5})){
-      now.thing=w.next;now.better=null;w.at++;w.next=null;w.back=0;w.asked=0;w.ready=undefined;w.since=0;
+      now.thing=w.next;now.better=null;w.next=null;w.back=0;w.asked=0;w.ready=undefined;w.since=0;if(w.homing){w.home=true;w.homing=false}else w.at++;w.moved=performance.now();
       setTimeout(()=>{if(now?.step===s)cast.speak(s)},700);
     }
     return true;
@@ -258,7 +309,10 @@
   const visible=s=>!!(s.image||s.shape||s.fig||s.model||s.mechanism||s.atlas);
   // A story in time is watched to its end.
   const reading=s=>(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000:s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000;
-  const thing=s=>stage.make({place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.image?.mask,scene:s.image?.scene,work:!!s.photo?.work,plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:s.shape,model:s.model,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
+  const sizes={small:.76,near:1,wide:1.2};
+  // A picture grows only where the sentence stands beside it, never under it.
+  const sized=s=>{const k=sizes[s.frame?.picture]||1,side=(look.mine?.includes('textPlace')?null:s.frame?.text)||C.worn(look,s).textPlace;return k>1&&side!=='left'&&side!=='right'?1:k};
+  const thing=s=>stage.make({size:sized(s),frame:s.image?.frame,place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.image?.mask,scene:s.image?.scene,work:!!s.photo?.work,plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:s.shape,model:s.model,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
   const same=(s,t)=>t.shape===s.shape&&t.model===s.model&&t.mechanism===(s.bare?undefined:s.mechanism)&&t.atlas===s.atlas&&t.image===s.image?.bitmap&&(s.fig?.kind==='share'||!s.fig?t.fig===s.fig:t.chart===chartOf(s));
 
   function enter(s,m){
@@ -267,11 +321,13 @@
     if(log.last)log.gaps.push(Math.round(t-log.last));log.last=t;
     now={step:s,thing:m,at:t};coming=null;impatient=false;
     queue=queue.filter(q=>q!==s);
-    log.steps.push({id:s.id,focus:s.focus,say:s.say,at:Math.round(t),kind:m.kind,photo:!!s.image,by:s.from});
+    log.steps.push({id:s.id,focus:s.focus,say:s.say,at:Math.round(t),kind:m.kind,photo:!!s.image,by:s.from,frame:s.frame,move:s.move});
     if(log.said&&!log.said.answered){log.said.answered=Math.round(t-log.said.at)}
+    // The sentence leaving goes from where it stood, before the new scene is dressed.
+    if(cast.step!==s)cast.leave();
     wear();
     stage.setDoor(s.photo?.door);now.placed=!!s.photo?.door||!s.photo;
-    if(cast.step!==s){cast.leave();setTimeout(()=>{if(now?.step===s&&cast.step!==s)cast.speak(s)},s.card||s.again?500:1250)}
+    if(cast.step!==s){setTimeout(()=>{if(now?.step===s&&cast.step!==s)cast.speak(s)},s.card||s.again?500:1250)}
     taking.draw();
     if(!s.again)post('air',{id:s.id}).catch(()=>{});
   }
@@ -285,14 +341,14 @@
     light:{ground:'#f3f1ec',paper:1,ink:'#1b1d20',dim:'#575b61',rule:'rgba(27,29,32,.3)',trouble:'#9a4300'}};
   let face=presets.dark;
   function wear(){
-    const w=C.worn(look,now?.step),place=w.textPlace;
+    const w=C.worn(look,now?.step),mine=look.mine||[],frame=now?.step?.frame||{},place=!mine.includes('textPlace')&&frame.text||w.textPlace;
     // The picture's own surroundings come first; the named place has the light and the weather.
     // A studio backdrop is no place: once the figure has stepped out, the named world surrounds it.
     const own=!now?.step?.image?.cut&&!w.ground&&!w.brand&&w.theme==='dark'&&!(now?.step?.photo?.plain&&now?.step?.image?.scene&&stage.opened!==false)?now?.step?.image?.around9:null,named=now?.step?.world,world=own?{...named,air:own.air,field:own.field}:named;
     face=w.ground?C.surface(w.ground):presets[w.theme];
     if(world&&!w.ground&&w.theme==='dark'&&!w.brand){const a=C.unhex(world.air),l=C.luminance(a)||.001;face={...face,ground:C.tohex(a.map(v=>Math.min(1,v*.011/l)))}}
     const css={'--ground':face.ground,'--halo':face.ground,'--ink':face.ink,'--glint':face.ink,'--dim':face.dim,'--rule':face.rule,'--trouble':face.trouble,
-      '--scale':w.textSize,'--weight':w.weight,'--tracking':w.tracking+'em','--radius':w.radius+'px','--line':w.line+'px'};
+      '--scale':Math.round(w.textSize*(mine.includes('textSize')?1:frame.size||1)*100)/100,'--weight':w.weight,'--tracking':w.tracking+'em','--radius':w.radius+'px','--line':w.line+'px'};
     for(const [k,v] of Object.entries(css))if(root.style.getPropertyValue(k)!==String(v))root.style.setProperty(k,v);
     melt.set(w.melt,w.manner,w.mannerAmount);
     Object.assign(root.dataset,{theme:face.paper>.5?'light':'dark',font:w.font,place,status:w.status?'on':'off'});tinted.content=face.ground;
@@ -368,15 +424,16 @@
     if(now?.step?.photo?.tour&&walk(now.step,t))return;
     if(!next)return;
     // Two scenes in a row never show the same picture: what was built goes on
-    // without it, a sentence that has nothing else is left out.
-    if(next.photo&&now?.step&&now.step.id!==next.id&&!next.again&&!next.card&&!next.things&&now.step.photo?.id===next.photo.id){
+    // without it, a sentence that has nothing else is left out. A closer look at
+    // a part of it is another view, not a repeat.
+    if(next.photo&&now?.step&&now.step.id!==next.id&&!next.again&&!next.card&&!next.things&&!next.detail&&now.step.photo?.id===next.photo.id&&String(now.step.photo.crop)===String(next.photo.crop)){
       if(built(next)||next.shape||next.model||next.atlas||next.map){next.photo=null;next.image=null}
       else{queue.shift();return}
     }
     const due=now?.step?reading(now.step):now?.words?500:0,late=rest-due;
     // A sentence without a picture is no scene. One that will never have any is
     // left out; one that is still being made lets a finished one go first.
-    if(settled(next)&&!visible(next)&&!next.card){queue.shift();return}
+    if(settled(next)&&!visible(next)&&!next.card){trail('shift',next.id,next.photo===null);queue.shift();return}
     if(!visible(next)&&!next.card&&late>(now?.words?3000:2600)){const i=queue.findIndex(s=>settled(s)&&(visible(s)||s.card));if(i>0){queue.unshift(...queue.splice(i,1));return}}
     // Words, or the last picture, stay until there is something to become.
     const ready=settled(next)&&(visible(next)||next.card)||visible(next)&&late>(now?.words?0:2600)||late>45000&&!!next.list;
@@ -388,10 +445,21 @@
     if(!coming)return;
     const compiled=stage.prepare(coming.thing);stage.hint(coming.thing);
     // A place stays for as long as the viewer wants it. The river goes on.
-    if((late>0&&!now?.step?.place&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again?120:500))&&compiled&&stage.go(coming.thing,{speed:next.from==='viewer'||next.again?1.9:now?.words?1.35:1}))enter(next,coming.thing);
+    if((late>0&&!now?.step?.place&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again?120:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
   }
   let shown=0,lastFrame=0;
+  // Depth: the sentence floats in front of the picture, so it moves a little
+  // against the hand and the turning view, as anything nearer would.
+  const still=matchMedia('(prefers-reduced-motion: reduce)');let hand=[0,0],float=[0,0];
+  addEventListener('pointermove',e=>{hand=[e.clientX/innerWidth*2-1,e.clientY/innerHeight*2-1]},{passive:true});
+  function parallax(dt){
+    const [yaw,pitch]=stage.orbit,want=[-(hand[0]*7+yaw*22),-(hand[1]*4-pitch*14)],k=Math.min(1,dt*3);
+    float=float.map((v,i)=>v+(want[i]-v)*k);
+    const air=$('air').style,x=float[0].toFixed(1)+'px',y=float[1].toFixed(1)+'px';
+    if(air.getPropertyValue('--px')!==x)air.setProperty('--px',x);if(air.getPropertyValue('--py')!==y)air.setProperty('--py',y);
+  }
   function frame(t){
+    if(!still.matches)parallax(Math.min(.1,(t-(lastFrame||t))/1000));
     if(lastFrame&&t-lastFrame>34&&!document.hidden)(log.slow??=[]).push([Math.round(t),Math.round(t-lastFrame),stage.busy?'moving':'resting']);
     lastFrame=t;
     stage.slow(held()?.1:typedAt!==null&&input.value?.5:1);
@@ -426,10 +494,12 @@
       if(patch.offers&&now?.step?.id===id){if(now.step!==s)now.step.offers=s.offers;cast.offer(now.step);keep(now.step,12)}
       if(patch.photo===null&&!s.things)s.image=null;
       if(patch.things){s.image=s.spots=s.loading=null}
+      // A detail's sentence comes after its picture: it is spoken when it arrives.
+      if(patch.say&&now?.step?.id===id&&now.step.detail){if(now.step!==s)Object.assign(now.step,{say:s.say,focus:s.focus});now.step.linger=(performance.now()-now.at)/1000;cast.leave();setTimeout(()=>{if(now?.step?.id===id)cast.speak(now.step)},450)}
       if((patch.look||patch.brand)&&now?.step?.id===id){if(now.step!==s)Object.assign(now.step,{look:s.look,brand:s.brand});wear()}
     });
-    on('drop',({id})=>{queue=queue.filter(s=>s.id!==id);steps.delete(id)});
-    on('turn',e=>{era=e.era;for(const s of queue)if(s.id>e.after)steps.delete(s.id);queue=queue.filter(s=>s.id<=e.after&&!s.again);if(coming){stage.drop(coming.thing);coming=null}});
+    on('drop',({id})=>{trail('drop',id);queue=queue.filter(s=>s.id!==id);steps.delete(id)});
+    on('turn',e=>{trail('turn',e.after,queue.map(s=>s.id).join());era=e.era;for(const s of queue)if(s.id>e.after)steps.delete(s.id);queue=queue.filter(s=>s.id<=e.after&&!s.again);if(coming){stage.drop(coming.thing);coming=null}});
     on('pulse',line.pulse);
     on('look',l=>{look=l;wear()});
     // The line was only a wish about the screen: the step it interrupted returns.
@@ -483,9 +553,20 @@
   // passes into what is there; far enough out, and they are back where they were.
   let passed=0,turned=0;
   const working=()=>!now?.step||stage.busy||performance.now()-passed<1600;
+  // The region of the picture around a point that a zoom to the end would show;
+  // `k` shrinks the window for a view not yet that close.
+  function seenAt(x,y,at,k=1){
+    const a=stage.pick(x-innerWidth*.17*k,y-innerHeight*.21*k,true),b=stage.pick(x+innerWidth*.17*k,y+innerHeight*.21*k,true);if(!a||!b)return null;
+    const w=Math.min(1,Math.abs(b[0]-a[0])),h=Math.min(1,Math.abs(b[1]-a[1]));return [Math.min(Math.max(at[0]-w/2,0),1-w),Math.min(Math.max(at[1]-h/2,0),1-h),w,h];
+  }
   function zoomBy(amount,x,y){
     if(working())return;
     const z=stage.reach(amount,x,y);
+    // Whoever starts zooming into a picture may want it closer: its larger copy is fetched ahead.
+    const p=now.step.photo;if(z>.35&&p&&!p.logo&&p.id!==zoomBy.ahead){zoomBy.ahead=p.id;fetch('photo/'+p.id+'/large').catch(()=>{})}
+    // Halfway in, what is coming closer is described ahead, so its words come with it.
+    if(z>.55&&amount>0&&p&&!p.logo&&!now.step.card&&!now.step.place){const at=stage.pick(x,y),key=now.step.id+':'+(at||[]).map(v=>Math.round(v*6)).join();
+      if(at&&key!==zoomBy.told){zoomBy.told=key;const c=seenAt(x,y,at,Math.exp(z-1));if(c)post('look',{id:now.step.id,point:at,ahead:true,crop:c}).catch(()=>{})}}
     if(now.step.atlas&&(z>.3||z<-.2))ahead(z>0?1:-1,x,y);
     if(amount>0&&z>1.0)goInto(x,y);
     else if(amount<0&&z<-.55)goOut();
@@ -520,8 +601,20 @@
     passed=performance.now();cast.ring(x,y);stage.enterAt(x,y);
     if(touched&&(s.place||s.card?.basket||!s.card)){openThing(s,touched);return}
     if(s.card){queue=[];act('into',{id:s.id}).catch(()=>{});impatient=true;return}
-    if(at&&s.photo)post('look',{id:s.id,point:at,into:true}).then(r=>r.json()).then(r=>{if(!r.name)impatient=true}).catch(()=>{impatient=true});
-    else{act('into',{id:s.id}).catch(()=>{});impatient=true}
+    // Whoever looks closely is not carried away meanwhile: the river waits for the detail.
+    // What the viewer sees around the point is what they want closer: that region,
+    // sharp, at once. The sentence about it follows.
+    const seen=at&&s.photo&&!s.photo.logo&&seenAt(x,y,at);
+    if(at&&s.photo){const here=now;here.explored=true;passed=performance.now()+22000;const free=setTimeout(()=>{if(now===here)impatient=true},22000),done=()=>{clearTimeout(free);passed=performance.now()};
+      post('look',{id:s.id,point:at,into:true,...(seen?{crop:seen}:{})}).then(r=>r.json()).then(r=>{done();if(!r.name||r.detail)impatient=true}).catch(()=>{done();impatient=true})}
+    else{
+      // A machine or a model: the part nearest to the fingers is what they want closer.
+      const near=(list,at)=>list.map(([name,p])=>p&&name?[name,Math.hypot(p[0]-x,p[1]-y)]:null).filter(Boolean).sort((a,b)=>a[1]-b[1])[0]?.[0];
+      const part=s.mechanism?near(stage.mechLabels().map(l=>[l.text,l.anchor])):s.model?near(s.model.bodies.map((b,i)=>[b.label,stage.onBody(i)])):null;
+      const here=now;here.explored=true;passed=performance.now()+20000;
+      const free=setTimeout(()=>{if(now===here)impatient=true},20000),done=()=>{clearTimeout(free);passed=performance.now()};
+      act('into',{id:s.id,...(part?{what:part}:{}),point:[x/innerWidth,y/innerHeight]}).then(r=>{done();impatient=true}).catch(()=>{done();impatient=true});
+    }
   }
   function goOut(){
     if(now.step.atlas){moveMap(-1,innerWidth/2,innerHeight/2);return}
@@ -637,7 +730,8 @@
   let touched=performance.now();for(const name of ['pointerdown','keydown','wheel'])addEventListener(name,()=>{touched=performance.now()},{passive:true,capture:true});
   setInterval(()=>{
     if(document.hidden||paused||!now?.step||now.step.place||now.step.card||!live)return;
-    const t=performance.now(),still=t-now.at;
+    // A walk through a picture is moving too: each part shown counts as new.
+    const t=performance.now(),still=t-Math.max(now.at,now.step.walk?.moved||0);
     if(still>Math.max(35000,reading(now.step)+25000)&&t-touched<120000)trouble('standing still',{what:now.step.focus||'',where:placeOf(),detail:'no new step for '+Math.round(still/1000)+' s, '+queue.length+' waiting'});
   },5000);
   addEventListener('pointercancel',e=>{lift(e);holding=null});

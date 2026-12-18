@@ -417,6 +417,16 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
     trust(test){pictured=test},
     name:url=>createHash('sha1').update(url).digest('hex').slice(0,24),
     get:id=>known.has(id)?load(known.get(id).p):null,
+    // A copy for looking closely: twice the usual width where the library keeps
+    // one; otherwise the usual one.
+    large(id){
+      const e=known.get(id);if(!e)return null;
+      let u;try{u=new URL(e.p.url)}catch{return load(e.p)}
+      const big=u.hostname==='upload.wikimedia.org'&&/\/thumb\/.+\/\d+px-[^/]+$/.test(u.pathname)?u.origin+u.pathname.replace(/\d+px-(?=[^/]*$)/,'2560px-')
+        :/\/full\/!?\d+,\d*\/0\/default\.jpg$/.test(u.pathname)?u.href.replace(/\/full\/!?\d+,\d*\//,'/full/!2560,2560/'):null;
+      if(!big||big===e.p.url)return load(e.p);
+      return e.large??=files.get(big,v=>download(v)).catch(()=>load(e.p));
+    },
     async mask(id,part){
       const e=known.get(id);
       if(!e)return null;

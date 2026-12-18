@@ -4,11 +4,31 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   let leaf,pins=[],board,card,sheetOf,tipBox,hair;
   const node=(tag,name,text)=>{const n=document.createElement(tag);n.className=name;if(text!==undefined)n.textContent=text;return n};
   const link=(text,href)=>{const a=node('a','',text);a.href=href;a.target='_blank';a.rel='noreferrer';return a};
+  // A sentence (not a card, which keeps its own place) stands on its last line: a credit, a note or a button that comes
+  // under it would lift it all in one frame. It glides to its new place instead.
+  const still=matchMedia('(prefers-reduced-motion: reduce)');
+  const glide=new ResizeObserver(all=>{for(const {target:n} of all){
+    const top=n.offsetTop,by=n.top===undefined?0:n.top-top;n.top=top;
+    if(Math.abs(by)>1&&!n.classList.contains('gone')&&!still.matches)n.animate([{translate:'0 '+by+'px'},{translate:'0 0'}],{duration:900,easing:'cubic-bezier(.35,0,.15,1)',composite:'add'});
+  }});
+  const stand=()=>{leaf.top=undefined;glide.observe(leaf)};
+  // Words go the way they came: one after another, each from how it looks now.
+  function dissolve(n){
+    glide.unobserve(n);if(still.matches)return;
+    const all=[...n.children].filter(w=>w.className==='w'),from=all.map(w=>{const c=getComputedStyle(w);return {opacity:c.opacity,transform:c.transform,filter:c.filter}});
+    all.forEach((w,i)=>w.animate([from[i],{opacity:0,transform:'translateY(-.3em) scale(1.04)',filter:'blur(7px)'}],{duration:620,delay:Math.min(i,24)*14,easing:'ease-in',fill:'both'}));
+  }
+  // What leaves keeps its place and size, whatever the next scene's layout is.
+  function freeze(n){
+    if(n.classList.contains('sheet'))return;
+    const r=n.getBoundingClientRect(),h=host.getBoundingClientRect(),c=getComputedStyle(n);
+    Object.assign(n.style,{left:(r.left-h.left)+'px',top:(r.top-h.top)+'px',right:'auto',bottom:'auto',translate:'none',width:Math.ceil(r.width+1)+'px',maxWidth:'none',fontSize:c.fontSize,textAlign:c.textAlign});
+  }
   function leave(){
     const old=leaf,gone=pins;leaf=null;card=null;pins=[];tip();
     if(sheetOf){const s=sheetOf;sheetOf=null;s.classList.remove('on');setTimeout(()=>s.remove(),500)}
     if(board){const b=board;board=null;b.classList.remove('on');setTimeout(()=>b.remove(),600)}
-    if(old){old.classList.add('gone');setTimeout(()=>old.remove(),1150)}
+    if(old){freeze(old);dissolve(old);old.classList.add('gone');setTimeout(()=>old.remove(),1150)}
     for(const p of gone){p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700)}
   }
   function pin(node,place,after=0,keep){host.append(node);pins.push({node,place,due:performance.now()+after,free:keep?.free});return node}
@@ -75,7 +95,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       step.list.rows.forEach(([name,note],i)=>{const li=node('li','');li.style.setProperty('--i',i);li.append(node('b','',name));if(note)li.append(node('span','',note));all.append(li)});
       leaf.classList.add('listed');leaf.append(all);
     }
-    host.append(leaf);leaf.step=step;
+    host.append(leaf);leaf.step=step;stand();
   }
   // Credits, names and numbers belong to the picture and come with it. They
   // are redrawn if the picture becomes a better one.
@@ -188,6 +208,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
           if(!line){line=node('p','beat');leaf.insertBefore(line,leaf.querySelector('.source'))}
           // A bond such as O–H is never broken across lines.
           const next=node('span','',now2.replace(/(\S)([–—-])(?=\S)/g,'$1\u2060$2\u2060'));line.replaceChildren(next);
+          // Its room only grows: one line after two must not make the sentence bob.
+          const tall=line.offsetHeight;if(tall>(line.tall||0)){line.tall=tall;line.style.minHeight=tall+'px'}
         }
       }
     }
@@ -227,7 +249,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     if(!lines){tipBox?.classList.remove('on');if(hair)hair.hidden=true;return}
     if(!tipBox){tipBox=node('div','tip');host.append(tipBox);hair=node('i','hair');host.append(hair)}
     tipBox.replaceChildren(...lines.map(([value,name,key])=>{const r=node('p','');if(key){const k=node('i','key');k.style.background=key;r.append(k)}r.append(node('b','',value));if(name)r.append(node('span','',name));return r}));
-    tipBox.classList.add('on');const w=tipBox.offsetWidth,h=tipBox.offsetHeight;
+    // A tip that comes glides only from where it was shown, never from the corner.
+    tipBox.style.transition=tipBox.classList.contains('on')?'':'none';tipBox.classList.add('on');const w=tipBox.offsetWidth,h=tipBox.offsetHeight;
     tipBox.style.transform='translate('+Math.round(Math.max(8,Math.min(innerWidth-w-8,x+(x>innerWidth*.62?-w-16:16))))+'px,'+Math.round(Math.max(8,y-h-14))+'px)';
     hair.hidden=!line;if(line){hair.style.transform='translate('+line[0].toFixed(1)+'px,'+line[1].toFixed(1)+'px)';hair.style.height=line[2].toFixed(1)+'px'}
   }

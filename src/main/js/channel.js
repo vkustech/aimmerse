@@ -159,6 +159,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   }
   const translate=models.role({name:'words',model:names.eye||'gpt-6.1-terra',system:voices.translate});
   const glance=models.role({name:'look',model:names.eye||'gpt-6.1-terra',system:voices.glance});
+  const closer=models.role({name:'closer',model:names.eye||'gpt-6.1-terra',system:voices.closer});
   let steps=[],serial=0,air=-1,era=0,writing=null,online=false,language='en',untold=[],misses=0,retry;
   const shelf=new Map(); // real things the source has shown, by id
   let did=[],basket=[],rethink; // what the viewer does is part of every thought
@@ -192,13 +193,15 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // ---- What this is all about. Models forget: a conversation is cut when the
   // viewer speaks, and after a number of turns. The understanding lives here
   // instead, one for all roles, and goes along with every question.
-  const asked=[],unseen=[];let wants;
+  const asked=[],unseen=[],walked=new Set();let wants,closed=false;
   const heardFrom=words=>{if(!words)return;asked.push(words.slice(0,240));if(asked.length>5)asked.shift()};
   const context=role=>({
     now:new Date().toLocaleString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+', '+Intl.DateTimeFormat().resolvedOptions().timeZone,
     ...(asked.length?{conversation:{viewerSaid:asked,...(wants?{wants}:{})}}:{}),
     ...(role.fresh!==false&&steps.length?{toldSoFar:steps.filter(s=>!s.card&&!s.brief).slice(-14).map(brief)}:{}),
-    ...(unseen.length?{noPictureFoundFor:unseen.slice(-6)}:{})});
+    ...(unseen.length?{noPictureFoundFor:unseen.slice(-6)}:{}),
+    // A picture whose parts are already being walked needs no more steps about it.
+    ...(walked.size?{pictureAlreadyWalked:[...walked].slice(-3).map(w=>w+': its parts are on the screen one after another now. Your next step moves on to another picture: another work, the person, the place, the time, a cause or a consequence.')}:{})});
   // The same thing said again in other words, with nothing new to count.
   const gist=t=>new Set((String(t).toLowerCase().match(/[\p{L}]{4,}|\d+(?:[.,]\d+)?/gu)||[]).map(w=>/\d/.test(w)?w:w.slice(0,5)));
   function saidAlready(say){
@@ -364,6 +367,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     // A good photograph takes the place of a form that nobody has seen yet.
     if(patch.photo&&step.insured&&step.id>air){patch.form=null;patch.shape=null}
     change(step,patch);
+    if(tour.length){const k=step.work||step.see;walked.delete(k);walked.add(k);if(walked.size>6)walked.delete(walked.values().next().value)}
     await (patch.photo===null?bare(step):shaping);
   }
   // What is built stands before a real picture. If none is found for it, the
@@ -388,6 +392,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const tour=host.photo.tour||[];
     if(tour.length>=5||tour.some(t=>near(t.part,part)))return;
     if(debug)console.log('#'+step.id,'becomes a stop in the picture of #'+host.id);
+    walked.delete(host.work||host.see);walked.add(host.work||host.see);if(walked.size>6)walked.delete(walked.values().next().value);
     change(host,{photo:{...host.photo,tour:[...tour,{part,say:step.say}]}});
   }
   // A work of art is shown or not mentioned. Nothing is invented in its place.
@@ -511,6 +516,14 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(twin){if(debug)console.log(from,'says it again, left out:',step.say,'=',twin.say);return}
     if(raw.fromSource===true&&info&&!raw.fromWeb)step.source={title:info.host.replace(/^(www|mcp)\./,''),href:items.length===1?items[0].href:undefined,live:true};
     // A machine asked for as "model" is a mechanism: only atoms, molecules, crystals and planets are bodies.
+    // How this one scene is laid out and how the way leads into it: chosen per
+    // step, never inherited, kept within what the page shows well.
+    const f=raw.frame&&typeof raw.frame==='object'?raw.frame:{},frame={};
+    if(['left','right','top','center'].includes(f.text))frame.text=f.text;
+    if(Number.isFinite(f.size))frame.size=Math.round(Math.min(1.35,Math.max(.8,f.size))*100)/100;
+    if(['small','near','wide'].includes(f.picture))frame.picture=f.picture;
+    if(Object.keys(frame).length)step.frame=frame;
+    if(['travel','dive','pull','turn','dissolve'].includes(raw.move))step.move=raw.move;
     step.mech=text(raw.mechanism,600);if(raw.close===true)step.close=true;if(step.mech)step.part=text(raw.part,60);
     const science=/\b(atoms?|molecules?|molecular|reactions?|bonds?|crystals?|ions?|electrons?|protons?|neutrons?|nucle\w*|orbits?|planets?|moons?|stars?|galax\w*|solar system|comets?|asteroids?|chemical|isotopes?)\b/i,device=/\b(gears?|grinders?|burrs?|engines?|pistons?|locks?|keys?|bearings?|escapement|cranks?|shafts?|valves?|pumps?|motors?|machines?|clocks?|watch|levers?|springs?|turbines?|mechanism|tools?|bicycles?|cams?)\b/i;
     if(step.build&&!step.mech&&(device.test(step.build)||!science.test(step.build))){step.mech=step.build;delete step.build}
@@ -638,7 +651,64 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // What the viewer does, in words that a model can read.
   function note(what){did.push(what);if(did.length>14)did.shift();if(debug)console.log('viewer:',what)}
   // What is at a point of a step's photograph, in a few words.
+  // A point on a detail is a point on the whole picture it was cut from.
+  const whole=(step,at)=>{const c=step?.photo?.crop;return c&&at?[c[0]+at[0]*c[2],c[1]+at[1]*c[3]]:at};
+  // Zooming in is looking closely at what is there: the same picture, nearer,
+  // with a sentence about exactly that. Code keeps it sharp and inside the picture.
+  async function detailAt(step,at){
+    const p=whole(step,at),c=step.photo.crop||[0,0,1,1];
+    if(!p||c[2]<.13||c[3]<.13)return;
+    const address=pictures.address(step.photo.id),file=address&&await pictures.file(address).catch(()=>null);
+    if(!file)return;
+    const out=await closer.ask([{type:'text',text:JSON.stringify({point:p.map(n=>Math.round(n*1000)),showing:step.work?step.work+(step.artist?' by '+step.artist:''):step.see,sentenceOnScreen:step.say,language})},{type:'localImage',path:file}],
+      {signal:AbortSignal.timeout(20000),status:status('eye')}).catch(()=>'');
+    let got;rows({row(v){got=v}}).write(out);
+    const box=Array.isArray(got?.box)&&got.box.length===4&&got.box.every(Number.isFinite)?got.box.map(n=>n/1000):null,say=text(got?.say,160),name=text(got?.name,40);
+    if(!box||!say||!name)return;
+    // Always closer than before, never smaller than the picture can show sharply.
+    let w=Math.min(Math.max(box[2],.09),c[2]*.66),h=Math.min(Math.max(box[3],.09),c[3]*.66);
+    const fit=(v,size,lo,span)=>Math.min(Math.max(v,lo),lo+span-size);
+    const cx=Math.min(Math.max(box[0]+box[2]/2,p[0]-w*.4),p[0]+w*.4),cy=Math.min(Math.max(box[1]+box[3]/2,p[1]-h*.4),p[1]+h*.4);
+    return {name,say,crop:[fit(cx-w/2,w,c[0],c[2]),fit(cy-h/2,h,c[1],c[3]),w,h]};
+  }
+  const details=new Map();
+  // The region of the whole picture that a region of the shown one is; never
+  // smaller than the picture can show sharply.
+  function regionOf(step,crop){
+    const c=step.photo.crop||[0,0,1,1];if(c[2]<.11||c[3]<.11)return;
+    let w=Math.max(crop[2]*c[2],.08),h=Math.max(crop[3]*c[3],.08);w=Math.min(w,c[2]*.5);h=Math.min(h,c[3]*.5);
+    const cx=c[0]+(crop[0]+crop[2]/2)*c[2],cy=c[1]+(crop[1]+crop[3]/2)*c[3];
+    return [Math.min(Math.max(cx-w/2,c[0]),c[0]+c[2]-w),Math.min(Math.max(cy-h/2,c[1]),c[1]+c[3]-h),w,h];
+  }
+  // What is already known about a region: a part that Eye named for the walk, or
+  // a mark in it. Said at once, without asking anybody.
+  const overlap=(a,b)=>{const w=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]),h=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]);return w>0&&h>0?w*h:0};
+  function known(step,c){
+    const inside=p=>p&&p[0]>=c[0]&&p[0]<=c[0]+c[2]&&p[1]>=c[1]&&p[1]<=c[1]+c[3];
+    const mark=(step.photo.marks||[]).find(m=>inside(m.at)),stop=(step.photo.tour||[]).map(t=>[t,overlap(t.part,c)/Math.min(t.part[2]*t.part[3],c[2]*c[3])]).filter(([,v])=>v>.6).sort((a,b)=>b[1]-a[1])[0]?.[0];
+    return stop?{name:mark?.text||step.focus,say:stop.say}:undefined;
+  }
+  // The viewer is zooming in: what they will see is described before they get there.
+  const foreseen=new Map();
+  function foresee(step,at,crop){
+    const region=step?.photo&&!step.photo.logo&&regionOf(step,crop);if(!region)return;
+    const early=foreseen.get(step.id);if(early&&overlap(early.crop,region)>.5*region[2]*region[3])return;
+    foreseen.set(step.id,{crop:region,said:known(step,region)||describe(step,{photo:{crop:region}},whole(step,at)).catch(()=>undefined)});
+    if(foreseen.size>20)foreseen.delete(foreseen.keys().next().value);
+  }
+  // A few words about what is in a region of a picture, from the cheap eye.
+  async function describe(step,detail,p){
+    const address=pictures.address(step.photo.id),file=address&&await pictures.file(address).catch(()=>null);
+    if(!file)return;
+    const box=detail.photo.crop.map(n=>Math.round(n*1000));
+    const out=await closer.ask([{type:'text',text:JSON.stringify({point:p?.map(n=>Math.round(n*1000)),box,showing:step.work?step.work+(step.artist?' by '+step.artist:''):step.see,sentenceOnScreen:step.say,language})},{type:'localImage',path:file}],
+      {signal:AbortSignal.timeout(20000),status:status('eye')}).catch(()=>'');
+    let got;rows({row(v){got=v}}).write(out);
+    const say=text(got?.say,160),name=text(got?.name,40);
+    return say&&name?{name,say}:undefined;
+  }
   async function nameAt(step,at){
+    at=whole(step,at);
     const spot=point(at.map(n=>n*1000));
     if(!step?.photo||!spot)return;
     const address=pictures.address(step.photo.id),file=address&&await pictures.file(address).catch(()=>null);
@@ -814,6 +884,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   }
   function release(){for(const s of aside){lives.get(s.id)?.abort();lives.delete(s.id)}aside=[]}
   async function answer(request,fresh=true){
+    if(closed)return;
     const own=fresh?turn(true):era,life=writing=new AbortController();
     const at=steps.find(s=>s.id===(request.at??air));
     const words=request.said.viewerSays||request.said.viewerPressed&&'(pressed "'+request.said.viewerPressed+'")'||request.said.viewerPointsAt&&'(pointed at '+request.said.viewerPointsAt+')';
@@ -931,6 +1002,13 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(kind==='into'){
         note('zoomed right into "'+(step?.focus||'it')+'"');
         if(step?.card?.of)answer({said:{viewerZoomsInto:name||step.focus,recordInTheLiveSource:step.card.of,meaning:'They want to be inside it: what it is made of, how it is built, at a smaller scale.',language},at:id}).catch(()=>{});
+        // Zooming into a machine, a model or a sculpted form is looking closely at
+        // what is under the fingers: that part, nearer, and how it works.
+        else if(step&&(step.mechanism||step.mech||step.model||step.build||step.form||step.shape)){
+          const where=at?(at[1]<.38?'upper ':at[1]>.62?'lower ':'')+(at[0]<.38?'left':at[0]>.62?'right':'middle')+' of the screen':undefined;
+          answer({said:{viewerZoomsInto:what||step.focus,...(what?{partOf:step.focus}:{where}),language,meaning:'They look closely at '+(what?'this part':'this place')+' of what is on the screen. Show it nearer and larger, as itself: its detail, its material, how it moves or works. Do not go to another subject.'},at:id}).catch(()=>{});
+          return {ok:true,asked:true};
+        }
         return {ok:true};
       }
       if(kind==='back'){note('went back to '+(step?.focus||'an earlier place'));return {}}
@@ -951,9 +1029,36 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       }
       return {};
     },
-    async look(id,at,thing,into){
+    async look(id,at,thing,into,crop){
       const step=steps.find(s=>s.id===id),item=step?.things?.find(t=>t.id===thing);
       if(item){await answer({said:{viewerPointsAt:item.name,recordInTheLiveSource:item.id,language},at:id});return item.name}
+      // The region the viewer zoomed to is shown at once; its sentence follows.
+      const seen=into&&crop&&step?.photo&&!step.photo.logo&&!step.card&&!step.place&&regionOf(step,crop);
+      if(seen&&lives.has(step.id)){
+        const own=turn();if(own!==era)return;
+        const {marks,tour,part,core,door,...photo}=step.photo;
+        const detail=insert({focus:'',say:'',see:step.see,work:step.work,artist:step.artist,world:step.world,river:step.river,look:step.look,close:true,detail:true,source:step.source,photo:{...photo,crop:seen}});
+        details.set(step.id,detail.id);if(details.size>40)details.delete(details.keys().next().value);
+        const early=foreseen.get(step.id),ready=early&&overlap(early.crop,seen)>.35*Math.min(seen[2]*seen[3],early.crop[2]*early.crop[3])?early.said:known(step,seen);
+        foreseen.delete(step.id);
+        Promise.resolve(ready||describe(step,detail,whole(step,at))).then(near=>near||(ready?describe(step,detail,whole(step,at)):undefined)).then(near=>{
+          if(closed||own!==era)return;
+          if(near)change(detail,{focus:near.name,say:near.say});
+          note('zoomed into '+(near?.name||'a detail')+' in '+step.focus);
+          answer({said:{viewerZoomsInto:near?.name||'a detail of '+step.focus,language,meaning:'They look closely at this detail of the same picture. It is on the screen now'+(near?' with the sentence "'+near.say+'"':'')+'. Go on from what is seen there; do not say it again.'},at:detail.id},false).catch(()=>{});
+        });
+        return 'detail';
+      }
+      const near=into&&step?.photo&&!step.photo.logo&&!step.card&&!step.place&&await detailAt(step,at).catch(()=>null);
+      if(near&&lives.has(step.id)){
+        const own=turn();if(own!==era)return;
+        const {marks,tour,part,core,door,...photo}=step.photo;
+        const detail=insert({focus:near.name,say:near.say,see:step.see,work:step.work,artist:step.artist,world:step.world,river:step.river,look:step.look,close:true,detail:true,source:step.source,photo:{...photo,crop:near.crop}});
+        details.set(step.id,detail.id);if(details.size>40)details.delete(details.keys().next().value);
+        note('zoomed into '+near.name+' in '+step.focus);
+        answer({said:{viewerZoomsInto:near.name,language,meaning:'They look closely at this detail of the same picture. It is on the screen now with the sentence "'+near.say+'". Go on from what is seen there; do not say it again.'},at:detail.id},false).catch(()=>{});
+        return near.name;
+      }
       const name=step?.photo&&await nameAt(step,at);
       if(name){
         note((into?'zoomed into ':'pointed at ')+name+' in '+step.focus);
@@ -961,6 +1066,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       }
       return name;
     },
+    detailed:id=>details.has(id),
+    foresee(id,at,crop){foresee(steps.find(s=>s.id===id),at,crop)},
     air(id){
       if(!Number.isSafeInteger(id)||!steps.some(s=>s.id===id))return;
       air=Math.max(air,id);
@@ -986,7 +1093,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       untold=steps.map(s=>({by:'earlier',...brief(s)}));
     },
     snapshot:()=>({steps,air,era,look}),
-    close(){online=false;writing?.abort(Error('Closed'));for(const l of lives.values())l.abort();models.close()}
+    close(){online=false;closed=true;clearTimeout(retry);clearTimeout(rethink);writing?.abort(Error('Closed'));for(const l of lives.values())l.abort();models.close()}
   };
 }
 export {channel,figure,placeOf,cardOf,listOf};

@@ -101,7 +101,7 @@ function arrange(pictures,kind){
   const c=new OffscreenCanvas(W,H),x=c.getContext('2d'),spots=[];
   x.imageSmoothingQuality='high';
   pictures.forEach(({image,mask},i)=>{
-    const part=mask?cutWith(image,mask):soften(image),row=(i/cols)|0,inRow=place?cols:Math.min(cols,n-row*cols);
+    const part=pictures[i].part||(mask?cutWith(image,mask):soften(image)),row=(i/cols)|0,inRow=place?cols:Math.min(cols,n-row*cols);
     const left=(W-inRow*cell[0])/2+(i%cols)*cell[0];
     // Things are about equally present, whether they are tall or wide.
     const room=cell[1]*(place?.96-label:n===1||heap?.94:tall?.62:.76),k=Math.min(cell[0]*.9/part.w,room/part.h,Math.sqrt(cell[0]*room*.62/(part.w*part.h))),w=part.w*k,h=part.h*k;
@@ -111,3 +111,9 @@ function arrange(pictures,kind){
   });
   return {canvas:c,spots,cell:[cell[0]/W,cell[1]/H]};
 }
+// As a worker, it cuts things out away from the page's thread, one at a time,
+// so that a shop full of goods never stops the river.
+if(typeof window==='undefined'&&typeof importScripts==='function')onmessage=({data:{id,image,mask}})=>{
+  try{const p=mask?cutWith(image,mask):soften(image),bitmap=p.canvas.transferToImageBitmap();postMessage({id,part:{canvas:bitmap,x:p.x,y:p.y,w:p.w,h:p.h}},[bitmap])}
+  catch{postMessage({id,part:null})}
+};

@@ -17,7 +17,7 @@ while let line = readLine() {
     if parts.count == 3 {
       let v = parts[2].split(separator: ",").compactMap { Double($0) }
       guard v.count == 4 else { print("no"); return }
-      let mx = v[2] * 0.06, my = v[3] * 0.06
+      let mx = v[2] * 0.25, my = v[3] * 0.25
       area = CGRect(x: full.minX + (v[0] - mx) * full.width, y: full.minY + (1 - v[1] - v[3] - my) * full.height,
                     width: (v[2] + 2 * mx) * full.width, height: (v[3] + 2 * my) * full.height).intersection(full).integral
       guard area.width > 40, area.height > 40 else { print("no"); return }

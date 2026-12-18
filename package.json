@@ -9,7 +9,8 @@
     "stream",
     "webgl",
     "infographics",
-    "codex"
+    "codex",
+    "claude"
   ],
   "type": "module",
   "main": "src/main/js/server.js",

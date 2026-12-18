@@ -2,11 +2,11 @@
 // Splits a picture into layers, off the main thread: the thing in focus, with
 // its own volume, and everything behind it with the gap closed. Heights live in
 // the alpha of the front layer: 0 is not the thing, .15..1 is how far it swells.
-onmessage=({data:{id,image,mask,part,small,grounded}})=>{
-  try{const made=split(image,mask,part,small,grounded);postMessage({id,made},made?[made.front.data.buffer,made.back.data.buffer]:[])}
+onmessage=({data:{id,image,mask,part,small,grounded,area}})=>{
+  try{const made=split(image,mask,part,small,grounded,area);postMessage({id,made},made?[made.front.data.buffer,made.back.data.buffer]:[])}
   catch(error){postMessage({id,failed:String(error.message)})}
 };
-function split(image,mask,part,small,grounded){
+function split(image,mask,part,small,grounded,area){
   const k=small?Math.min(3.4,Math.max(1,1240/image.width)):Math.min(1,1500/image.width),W=Math.round(image.width*k),H=Math.round(image.height*k);
   const canvas=(w,h)=>{const c=new OffscreenCanvas(w,h),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';return x};
   const x=canvas(W,H);x.drawImage(image,0,0,W,H);const front=x.getImageData(0,0,W,H),p=front.data;
@@ -72,7 +72,7 @@ function split(image,mask,part,small,grounded){
   // What stands in a place grows out of it: its foot, and any side the frame
   // has cut, melts into what is behind.
   const bx=x0/w,by=y0/h,bw=(x1-x0+1)/w,bh=(y1-y0+1)/h,ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
-  const rooted=(u,v)=>{let f=1;if(small&&part){const [a,b,c,d]=part,x=c*.14,y=d*.14;f*=ease((u-a+c*.06)/x)*ease((a+c*1.06-u)/x)*ease((v-b+d*.06)/y)*ease((b+d*1.06-v)/y)}if(grounded)f*=1-.96*ease((v-(by+bh*.84))/(bh*.16));if(bx<.012)f*=ease(u/.07);if(bx+bw>.988)f*=ease((1-u)/.07);if(by<.012)f*=ease(v/.07);if(by+bh>.988)f*=ease((1-v)/.10);return f};
+  const rooted=(u,v)=>{let f=1;if((small||area)&&part){const [a,b,c,d]=part,x=c*.14,y=d*.14;f*=ease((u-a+c*.25)/x)*ease((a+c*1.25-u)/x)*ease((v-b+d*.25)/y)*ease((b+d*1.25-v)/y)}if(grounded)f*=1-.96*ease((v-(by+bh*.84))/(bh*.16));if(bx<.012)f*=ease(u/.07);if(bx+bw>.988)f*=ease((1-u)/.07);if(by<.012)f*=ease(v/.07);if(by+bh>.988)f*=ease((1-v)/.10);return f};
   for(let i=0;i<n;i++)shade[i]=wide[i];
   for(let pass=0;pass<5;pass++){for(let i=0;i<n;i++){const q=i%w;soft[i]=(shade[i]+shade[q?i-1:i]+shade[q<w-1?i+1:i]+shade[i>=w?i-w:i]+shade[i<n-w?i+w:i])/5}shade.set(soft)}
   for(let r=0;r<H;r++)for(let q=0;q<W;q++){

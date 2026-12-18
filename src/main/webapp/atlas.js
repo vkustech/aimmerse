@@ -146,16 +146,25 @@ const atlas=(()=>{
     // Above the snow line it is white whatever the map has drawn there.
     const snow=5600-75*Math.max(0,Math.abs(lat0)-25),perM=k/km/1000,want=Math.min(houses?1.6:14,Math.max(1,.36/Math.max(1e-6,(high-low)*perM))),raise=want<1.05?1:want<9.95?Math.round(want*10)/10:Math.round(want),up=h=>(Math.max(0,h)-low)*perM*raise,tower=perM*1.9;
     const cos=Math.cos(TILT),sin=Math.sin(TILT),set=(x,y,h)=>{const e=(x-cx)*k,n=-(y-cy)*k;return [e,n*cos+h*sin,-n*sin+h*cos]};
-    const edge=(x,y)=>(1-(Math.abs((x-cx)/hx)**3.2+Math.abs((y-cy)/hy)**3.2)**(1/3.2))*6.5;
+    // The land is cut almost square, softly: a sheet of the Earth, not an oval.
+    const edge=(x,y)=>(1-(Math.abs((x-cx)/hx)**7+Math.abs((y-cy)/hy)**7)**(1/7))*9;
+    // What the thought is about is lit; the rest of the land stays quiet.
+    // The map is centred on its subject: the middle is lit, the rest stays quiet.
+    const reach=(hx*.36)**2,near=(x,y)=>Math.exp(-((x-cx)**2+((y-cy)*hx/hy)**2)/reach);
+    const lit=(x,y,v)=>Math.min(.98,v*(.5+.85*near(x,y)));
+    const wet=(x,y)=>look(x,y)[2]>128||z<9&&height(x,y)<-3;
     const out=new Float32Array(TOTAL*4),mass=strokes.reduce((s,v)=>s+v.mass,0),travel=routes.length?Math.min(7000,routes.length*3500):0;
-    const lines=mass?Math.floor((TOTAL-travel)*Math.min(.46,.12+mass*k*.011)):0;let n=0;
+    const lines=mass?Math.floor((TOTAL-travel)*Math.min(.2,.08+mass*k*.004)):0;let n=0;
     // Ground, water and houses on an even scatter.
     const ground=TOTAL-travel-lines;
     for(let i=0;n<ground&&i<ground*5;i++){
       const x=cx+(((i*.7548776662466927)%1)-.5)*2*hx,y=cy+(((i*.5698402909980532)%1)-.5)*2*hy,[r,g,b]=look(x,y),h=height(x,y),r1=Math.random();
       const sea=b>128||h<-3&&z<9,rim=edge(x,y);
       if(Math.random()>rim)continue; // the land frays at its edges
-      if(sea&&r1>.30)continue;
+      // Where water meets land the shore is drawn; open water is quieter.
+      const e=hx*.009,shore=sea&&(!wet(x+e,y)||!wet(x-e,y)||!wet(x,y+e)||!wet(x,y-e));
+      if(shore){out.set([...set(x,y,up(0)+.004),kind(SEA,lit(x,y,.97))],n++*4);continue}
+      if(sea&&r1>.55)continue;
       if(r&&!b){
         // A house is its roof and, at the edge of it, its walls.
         const tall=(r-20)*tower,e=.0035/k,wall=!look(x+e,y)[0]||!look(x-e,y)[0]||!look(x,y+e)[0]||!look(x,y-e)[0];
@@ -163,24 +172,56 @@ const atlas=(()=>{
       }
       if(houses&&r1>.62)continue; // streets need quiet ground
       const slope=Math.min(1,Math.abs(h-height(x+.012,y+.012))*perM*raise*60);
-      out.set([...set(x,y,sea?up(0):up(h)),sea?kind(SEA,.3+.4*Math.max(0,1+Math.min(0,h)/5000)):g>170||h>snow?kind(ICE,.62+.3*Math.min(1,(h-low)/(high-low+1))):g>80||h>low+(high-low)*.55&&high-low>500?kind(HILL,.22+.4*slope+.32*(h-low)/(high-low+1)):g?kind(GREEN,.35+.3*slope):kind(LAND,.26+.5*slope)],n++*4);
+      out.set([...set(x,y,sea?up(0):up(h)),sea?kind(SEA,lit(x,y,.3+.4*Math.max(0,1+Math.min(0,h)/5000))):g>170||h>snow?kind(ICE,lit(x,y,.62+.3*Math.min(1,(h-low)/(high-low+1)))):g>80||h>low+(high-low)*.55&&high-low>500?kind(HILL,lit(x,y,.22+.4*slope+.32*(h-low)/(high-low+1))):g?kind(GREEN,lit(x,y,.35+.3*slope)):kind(LAND,lit(x,y,.26+.5*slope))],n++*4);
     }
-    const stop=n+lines;let carry=0;
-    for(const s of strokes){
-      carry+=s.mass/mass*lines;
-      while(carry>=1&&n<stop){
-        carry--;const u=Math.random(),x=s.x+s.u*u,y=s.y+s.w*u;
-        if(Math.random()>edge(x,y))continue;
-        const j=(s.type===ROAD?.0016:.0022)*s.weight/k,h=up(height(x,y))+.006;
-        out.set([...set(x+(Math.random()-.5)*j*2,y+(Math.random()-.5)*j*2,h),kind(s.type,.34+.2*s.weight)],n++*4);
+    // Lines are whole: points at even steps along every one of them. Borders,
+    // rivers and roads each have a share of their own, so no kind drowns another.
+    const stop=n+lines,byType=new Map();
+    for(const s of strokes){const l=Math.hypot(s.u,s.w)*(s.type===ROAD?s.weight:1);if(!l)continue;const t=byType.get(s.type)||{list:[],len:0};t.list.push(s);t.len+=l;byType.set(s.type,t)}
+    const share={[BORDER]:.32,[RIVER]:.32,[ROAD]:.36},whole=[...byType.keys()].reduce((a,t)=>a+(share[t]||.2),0);
+    for(const [type,t] of byType){
+      const budget=Math.floor(lines*(share[type]||.2)/whole),gap=t.len/Math.max(1,budget);let left=Math.random()*gap;
+      for(const s of t.list){
+        const l=Math.hypot(s.u,s.w)*(type===ROAD?s.weight:1);let d=left;
+        for(;d<l&&n<stop;d+=gap){
+          const u=d/l,x=s.x+s.u*u,y=s.y+s.w*u;if(Math.random()>edge(x,y))continue;
+          const j=(type===ROAD?.0012:type===BORDER?.0006:.0016)*s.weight/k,h=up(height(x,y))+(type===BORDER?.009:.006);
+          out.set([...set(x+(Math.random()-.5)*j,y+(Math.random()-.5)*j,h),kind(type,lit(x,y,type===BORDER?.9:.4+.2*s.weight))],n++*4);
+        }
+        left=d-l;
       }
     }
     const put=(lat,lon,extra=0)=>{const x=mercX(lon,z),y=mercY(lat,z);return set(x,y,up(height(x,y))+extra)};
+    // What makes a map readable is drawn as whole lines lying on the relief:
+    // borders, shores, rivers and the main roads, each a thread of light.
+    const COAST=10,P=64,strips=[],polys=[],tones={[BORDER]:[1.5,1.2,1.28],[COAST]:[.62,.95,1.25],[RIVER]:[.34,.66,1.25],[ROAD]:[.62,.42,.22]};
+    const art=(a,b,a0,b0)=>a<=.001&&a0<=.001||a>=.999&&a0>=.999||b<=.001&&b0<=.001||b>=.999&&b0>=.999;
+    for(const v of vectors){
+      if(!v)continue;const [i,j,layers]=v,at=l=>l.map(([a,b])=>[i+a,j+b]);
+      for(const {tags,lines} of layers.boundary||[])if(tags.admin_level<=(z<7?2:4)&&!tags.maritime)for(const l of lines)polys.push([BORDER,at(l)]);
+      for(const {kind:type,lines} of layers.water||[])if(type===3)for(const ring of lines){let cur=[];ring.forEach(([a,b],q)=>{if(q&&art(a,b,...ring[q-1])){if(cur.length>1)polys.push([COAST,cur]);cur=[]}cur.push([i+a,j+b])});if(cur.length>1)polys.push([COAST,cur])}
+      for(const {tags,lines} of layers.waterway||[])if(tags.class==='river'||z>=10&&tags.class==='canal')for(const l of lines)polys.push([RIVER,at(l)]);
+      for(const {tags,lines} of layers.transportation||[])if(tags.brunnel!=='tunnel'&&(tags.class==='motorway'||z>=7&&tags.class==='trunk'||z>=9&&tags.class==='primary'||z>=12&&tags.class==='secondary'))for(const l of lines)polys.push([ROAD,at(l)]);
+    }
+    const step=hx*2/260,within=(x,y)=>Math.abs(x-cx)<hx&&Math.abs(y-cy)<hy;
+    for(const [type,pts] of polys.sort((a,b)=>a[0]===BORDER?-1:b[0]===BORDER?1:0)){
+      let run=[];const flush=()=>{for(let s=0;s+1<run.length;s+=P-1){const piece=run.slice(s,s+P);if(piece.length>1)strips.push([type,piece])}run=[]};
+      for(let q=1;q<pts.length;q++){
+        const [x0,y0]=pts[q-1],[x1,y1]=pts[q],m=Math.max(1,Math.ceil(Math.hypot(x1-x0,y1-y0)/step));
+        for(let t=q===1?0:1;t<=m;t++){const x=x0+(x1-x0)*t/m,y=y0+(y1-y0)*t/m;if(within(x,y))run.push([x,y]);else if(run.length)flush()}
+      }
+      flush();if(strips.length>2600)break;
+    }
+    const W2=P+1,chart=new Float32Array(W2*strips.length*4);
+    strips.forEach(([type,piece],r)=>{
+      for(let q=0;q<P;q++){const [x,y]=piece[Math.min(q,piece.length-1)];chart.set([...set(x,y,up(height(x,y))+(type===BORDER?.016:.011)),Math.min(1,Math.max(0,edge(x,y)))],(r*W2+q)*4)}
+      chart.set([...tones[type],Math.random()],(r*W2+P)*4);
+    });
     n=drawRoutes(routes,out,n,travel,(lat,lon,u)=>put(lat,lon,.015+.10*Math.sin(Math.PI*u)));
     const inside=([lat,lon])=>Math.abs(mercX(lon,z)-cx)<hx*1.02&&Math.abs(mercY(lat,z)-cy)<hy*1.02;
     names.sort((a,b)=>a.rank-b.rank);const said=new Set(places.map(p=>p.label.toLowerCase())),unique=names.filter(v=>!said.has(v.label.toLowerCase())&&said.add(v.label.toLowerCase())).slice(0,9);
     return {points:out,at,span,places:places.filter(p=>inside(p.at)).map(p=>({...p,xyz:put(...p.at,.02)})),names:unique.map(v=>({label:v.label,big:v.big,xyz:set(v.x,v.y,up(height(v.x,v.y))+.012)})),
-      raise:raise>1?raise:0,credit:'© OpenStreetMap contributors, OpenFreeMap; Terrain Tiles',
+      raise:raise>1?raise:0,credit:'© OpenStreetMap contributors, OpenFreeMap; Terrain Tiles',lines:strips.length?{data:chart,n:strips.length,points:P}:undefined,
       aim:{cx,cy,hx,hy,k,z}};
   }
   // Which spot of the Earth a ray in local units meets.
@@ -204,7 +245,7 @@ const atlas=(()=>{
   const draw=(map,seen,language)=>(map.span>=FAR?globe:land)(map,seen,language);
   if(typeof document==='undefined'){
     onmessage=async({data:{id,map,language}})=>{
-      try{const made=await draw(map,bytes=>postMessage({id,bytes}),language);postMessage({id,made},[made.points.buffer])}
+      try{const made=await draw(map,bytes=>postMessage({id,bytes}),language);postMessage({id,made},[made.points.buffer,...(made.lines?[made.lines.data.buffer]:[])])}
       catch(error){postMessage({id,failed:String(error.message||error)})}
     };
     return {};

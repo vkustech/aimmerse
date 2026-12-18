@@ -78,10 +78,10 @@ test('Maps keep to the Earth and ask only for tiles that exist',async()=>{
   fs.rmSync(path.join(os.tmpdir(),'flow-test-'+process.pid),{recursive:true,force:true});
 });
 
-function studio({mind,hand,eye,pictures:more={}}){
-  const log={mind:[],hand:[],eye:[]},events=[];
+function studio({mind,hand,eye,closer,pictures:more={}}){
+  const log={mind:[],hand:[],eye:[],closer:[]},events=[];
   const models={close(){},role:({name})=>({warm(){},async ask(input,{signal,text=()=>{}}={}){
-    const act={mind,hand,eye}[name];
+    const act={mind,hand,eye,closer}[name];
     if(!act)return '{}';
     const said=typeof input==='string'?JSON.parse(input):input;log[name].push(said);
     const out=await act(said,signal);text(out);return out;
@@ -228,6 +228,31 @@ test('a stored machine is found by many names, and never another machine',()=>{
   for(const q of ['planetary gearbox','epicyclic gears turning'])assert.equal(name(q),'planetary gear',q);
   for(const q of ['angle grinder','flat burr coffee grinder','spur gear','gear','worm gearbox'])assert.equal(name(q),undefined,q);
   assert.equal(kit.ready().length,2);fs.rmSync(folder,{recursive:true});
+});
+test('Each scene may have its own composition and way in, within what the page shows well',async()=>{
+  const s=studio({hand:async r=>r.viewerSays?[row({frame:{text:'right',size:9,picture:'wide',other:1},move:'dive'}),row({frame:{text:'under',size:'big'},move:'fly'})].join(''):row(),mind:async()=>''}),c=s.open({});
+  c.connect('en');await tick(10);await c.say('an eye');await tick(20);
+  const [first,second]=c.snapshot().steps.slice(-2);
+  assert.deepEqual(first.frame,{text:'right',size:1.35,picture:'wide'});assert.equal(first.move,'dive');
+  assert.equal(second.frame,undefined,'nothing usable, nothing kept');assert.equal(second.move,undefined);c.close();
+});
+test('Zooming into a picture shows that region of it at once, sharp, and says what is there',async()=>{
+  const field={id:'p1',url:'https://x.example/p1.jpg',title:'Rye field',author:'A',license:'CC0'};
+  const s=studio({hand:async r=>r.viewerZoomsInto?'':row({see:'rye field'}),mind:async()=>'',eye:async()=>'{"pick":1,"core":[500,500],"true":"unclear"}',closer:async()=>'{"name":"Ears","say":"Each ear bends under its grains."}',
+    pictures:{search:async()=>[field],file:async()=>import.meta.filename,share:({url,...rest})=>rest,address:()=>field}});
+  const c=s.open({reserve:1,batch:1});c.connect('en');await tick(40);
+  const shown=c.snapshot().steps.find(x=>x.photo?.id==='p1');c.air(shown.id);
+  assert.equal(await c.look(shown.id,[.9,.9],undefined,true,[.85,.85,.02,.02]),'detail');
+  const detail=c.snapshot().steps.find(x=>x.detail);
+  assert.equal(detail.photo.id,'p1');const [x,y,w,h]=detail.photo.crop;
+  assert.ok(w>=.08&&h>=.08,'never smaller than the picture shows sharply');assert.ok(x>=0&&y>=0&&x+w<=1&&y+h<=1,'inside the picture: '+detail.photo.crop);
+  await tick(20);assert.equal(c.snapshot().steps.find(x=>x.detail).say,'Each ear bends under its grains.');
+  c.air(detail.id);assert.notEqual(await c.look(detail.id,[.5,.5],undefined,true,[.25,.25,.5,.5]),'detail','no closer than the picture can show');
+  const wide=c.snapshot().steps.find(x=>x.photo?.id==='p1'&&!x.detail);c.air(wide.id);await c.look(wide.id,[.3,.3],undefined,true,[0,0,.6,.6]);
+  const near=c.snapshot().steps.filter(x=>x.detail).at(-1),[x1,y1,w1,h1]=near.photo.crop;assert.ok(w1<=.5&&h1<=.5,'a closer look is closer: '+near.photo.crop);
+  c.air(near.id);await c.look(near.id,[.5,.5],undefined,true,[.25,.25,.5,.5]);
+  const deeper=c.snapshot().steps.filter(x=>x.detail).at(-1),[x2,y2,w2,h2]=deeper.photo.crop;
+  assert.ok(deeper!==near&&w2<w1&&x2>=x1&&y2>=y1&&x2+w2<=x1+w1+1e-9&&y2+h2<=y1+h1+1e-9,'deeper is closer, within what was seen: '+deeper.photo.crop);c.close();await tick(30);
 });
 test('Two scenes in a row never show the same picture',async()=>{
   const field={id:'p1',url:'https://x.example/p1.jpg',title:'Rye field',author:'A',license:'CC0'};
