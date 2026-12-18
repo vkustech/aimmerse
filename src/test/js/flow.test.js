@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {shape,parse,value} from '../../main/js/shape.js';
 import {rows} from '../../main/js/rows.js';
-import {channel,figure,placeOf} from '../../main/js/channel.js';
-import {things,digest,source} from '../../main/js/sources.js';
+import {channel,figure,placeOf,codeOf,graphOf} from '../../main/js/channel.js';
+import {things,digest,source,reads} from '../../main/js/sources.js';
 import {photo} from '../../main/js/pictures.js';
 import {model} from '../../main/js/model.js';
 import {mapOf,tiles} from '../../main/js/maps.js';
@@ -42,7 +42,45 @@ test('Real things are found in any answer, with pictures only from trusted hosts
     {id:8,name:'Stranger',images:['https://evil.example/x.jpg']}]}},ok);
   assert.deepEqual([...found.keys()],['7']);
   assert.equal(found.get('7').name,'Rye bread');assert.match(found.get('7').image,/l\.webp$/);assert.equal(found.get('7').price,99);
-  assert.ok(!digest({url:'https://a.b/c',text:'<b>hi</b>'}).includes('https'));
+});
+test('What a source says reaches the writers whole when it fits, and shortened evenly when it does not',()=>{
+  // A record with an id is asked for by its id: its address and pictures go. Without an id the page address is the way back.
+  assert.equal(digest({id:1,url:'https://a.b/c',text:'<b>hi</b>',image:'https://a.b/c.png'}),'{"id":1,"text":"hi"}');
+  assert.equal(digest({results:[{title:'Limits',url:'https://a.b/limits',thumbnail:'https://a.b/t.jpg'}]}),'{"results":[{"title":"Limits","url":"https://a.b/limits"}]}');
+  // A text answer keeps its lines and all its words.
+  const prose='# Pages\n\n'+Array.from({length:60},(_,i)=>'- '+(i+1)+' A chapter about part number '+i).join('\n');
+  assert.equal(digest(prose),prose);assert.equal(digest({result:prose}),JSON.stringify({result:prose}));
+  // Thirty short records all fit.
+  const regions=Array.from({length:30},(_,i)=>({region_id:'r-'+i,name:'Region '+i}));
+  assert.equal(JSON.parse(digest({regions})).regions.length,30);
+  // Too much: every text gives way a little, the records stay, and the room is kept.
+  const long=digest({results:Array.from({length:10},(_,i)=>({title:'Page '+i,content:'word '.repeat(700)}))},9000),read=JSON.parse(long);
+  assert.ok(long.length<=9000&&long.length>8000,'the room is used: '+long.length);assert.equal(read.results.length,10);assert.ok(read.results.every(r=>r.content.length>600));
+  assert.ok(digest('x'.repeat(20000),9000).length<=9001);
+});
+test('Only operations that plainly read are used on a source the viewer named',()=>{
+  const use=(name,annotations)=>reads({name,annotations});
+  for(const name of ['products_search','ask_wiki_question','fetch_generic_documentation','query-docs','getWeather','dataset_search','author_list','blog_posts_list','read_wiki_structure','match_library','get_price_history'])assert.ok(use(name),name);
+  for(const name of ['cart_link_create','orders_history','hf_whoami','discounts_personal','updateCart','send_message','run_query','delete_item','set_price','login'])assert.ok(!use(name),name);
+  assert.ok(use('execute',{readOnlyHint:true}),'the source says it only reads');assert.ok(!use('search_and_destroy',{destructiveHint:true}));assert.ok(!use('find_things',{readOnlyHint:false}));
+  assert.ok(!use('my_profile',{readOnlyHint:true}),'nothing about an account, whatever it says');
+});
+test('Code is kept as written, within what a screen holds',()=>{
+  assert.deepEqual(codeOf({lang:'JS',text:'```js\n    if (a) {\n\t\t\tgo()\n    }\n```'}),{lang:'js',text:'if (a) {\n  go()\n}'});
+  assert.equal(codeOf('npm i aimmerse').text,'npm i aimmerse');assert.equal(codeOf({text:'  '}),undefined);assert.equal(codeOf({lang:'x y',text:'a = 1'}).lang,undefined);
+  const long=codeOf({text:Array.from({length:30},(_,i)=>'line '+i+' '+'x'.repeat(100)).join('\n')}).text.split('\n');
+  assert.equal(long.length,15);assert.equal(long.at(-1),'…');assert.ok(long.every(l=>l.length<=76));
+});
+test('Parts and what leads from one to another are set out in order, at once',()=>{
+  const g=graphOf({nodes:[['in','Input'],['lanes','Lanes'],['sched','Scheduler'],['loop','Work loop'],['dom','Commit'],['in','Twice']],links:[['in','lanes'],['lanes','sched'],['sched','loop'],['loop','dom'],['dom','nowhere'],['in','in']]});
+  assert.equal(g.bodies.length,5);assert.equal(g.links.length,4);
+  const x=id=>g.bodies.find(b=>b.id===id).at[0][1];
+  assert.ok(x('in')<x('lanes')&&x('lanes')<x('sched')&&x('sched')<x('loop')&&x('loop')<x('dom'),'the order of the links is the order on the stage');
+  assert.equal(g.flashes[0][1],'in');assert.equal(g.flashes.at(-1)[1],'dom');
+  // A ring still stands, and parts without links stand in a circle.
+  assert.equal(graphOf({nodes:[['a','A'],['b','B'],['c','C']],links:[['a','b'],['b','c'],['c','a']]}).bodies.length,3);
+  assert.equal(graphOf({nodes:['Sun','Rain','Wind'],links:[]}).bodies.length,3);
+  assert.equal(graphOf({nodes:[['a','A'],['b','B']],links:[['a','b']]}),undefined,'two parts are a sentence, not a drawing');
 });
 test('A pasted address must be public and encrypted',()=>{
   for(const url of ['http://mcp.example.com/mcp','https://localhost/mcp','https://192.168.0.2/mcp','https://nas.local/mcp'])assert.throws(()=>source({url}),url);
@@ -271,11 +309,24 @@ test('A source address in the viewer\'s line is opened as a live source',{timeou
   assert.deepEqual(opened,['https://mcp.example.com/mcp']);
   assert.ok(s.log.hand.some(r=>r.liveSourceConnected==='mcp.example.com'),'the writer learns the source joined');c.close();
 });
-test('A bare host is tried at its usual MCP endpoint first',{timeout:5000},async()=>{
+test('Sources stay joined: an operation is carried out by the one that offers it',{timeout:5000},async()=>{
+  const calls=[],make=(host,tool)=>({url:'https://'+host+'/mcp',pictured:()=>true,open:async()=>({host,tools:[{name:tool,description:'reads',input:{properties:{q:{type:'string',description:'what to look for'}},required:['q']}}]}),
+    call:async name=>{calls.push(host+':'+name);return {text:'the answer of '+host}}});
+  // After the second source has joined, the writer asks the first one for something.
+  const s=studio({hand:async r=>r.liveSourceConnected==='b.example.com'?JSON.stringify({need:{tool:'a_find',args:{q:'x'}}})+'\n':row(),mind:async()=>''});
+  const c=s.open({openSource:({url})=>url.includes('a.example')?make('a.example.com','a_find'):make('b.example.com','b_ask')});
+  c.connect('en');await tick(10);await c.say('https://a.example.com/mcp show it');await tick(30);await c.say('https://b.example.com/mcp ask it');await tick(60);
+  assert.deepEqual(calls,['a.example.com:a_find'],'the first source still answers');
+  assert.ok(s.log.hand.some(r=>typeof r.sourceAnswered==='string'&&r.sourceAnswered.includes('the answer of a.example.com')));
+  // Naming the first again opens nothing anew: it only steps forward.
+  await c.say('https://a.example.com/mcp once more');await tick(30);
+  assert.ok(s.log.hand.filter(r=>r.liveSourceConnected==='a.example.com').length>=2);c.close();
+});
+test('A bare host is tried as written, then at its usual MCP endpoint',{timeout:5000},async()=>{
   const opened=[],s=studio({hand:async()=>row(),mind:async()=>''});
   const c=s.open({openSource:({url})=>{opened.push(url);return {url,pictured:()=>true,open:async()=>{if(!url.endsWith('/mcp'))throw Error('Source answered 401');return {host:'mcp.example.com',tools:[{name:'find',input:{properties:{}}}]}}}}});
   c.connect('en');await tick(10);await c.say('virtual shop mcp.example.com');await tick(20);
-  assert.deepEqual(opened,['https://mcp.example.com/mcp']);assert.ok(s.log.hand.some(r=>r.liveSourceConnected==='mcp.example.com'));c.close();
+  assert.deepEqual(opened,['https://mcp.example.com/','https://mcp.example.com/mcp']);assert.ok(s.log.hand.some(r=>r.liveSourceConnected==='mcp.example.com'));c.close();
 });
 test('What does not work for the viewer reaches the writers, briefly and once',{timeout:5000},async()=>{
   const s=studio({hand:async()=>row(),mind:async r=>Array.from({length:r.writeNext||1},()=>row()).join('')}),c=s.open({reserve:2,batch:2});

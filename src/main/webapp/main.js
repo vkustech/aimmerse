@@ -6,11 +6,19 @@
   // Every word of the page, in each language it speaks (tongues.js).
   const tongues=self.flowTongues;
   let tongue,words,number,line,cast;
+  // Stay here: the scene on the screen is not replaced until the viewer says so, by
+  // the same mark, the space bar or a new line. Everything in the scene goes on
+  // working: turning, zooming, pressing, opening.
+  let paused=false;
+  function stay(to){
+    paused=!!to;const mark=$('pause');if(!mark||!words)return;
+    mark.ariaPressed=String(paused);mark.ariaLabel=mark.title=paused?words.play:words.pause;
+  }
   // The page speaks the language of the last line.
   function speak(to){
     if(to===tongue)return;
     tongue=to;words=tongues[to];document.documentElement.lang=to;
-    input.ariaLabel=words.say;send.ariaLabel=words.send;
+    input.ariaLabel=words.say;send.ariaLabel=words.send;stay?.(paused);
     number=new Intl.NumberFormat(to,{maximumFractionDigits:2});line?.speak(words);cast?.redraw();
     try{localStorage.tongue=to}catch{}
   }
@@ -19,6 +27,7 @@
   const stage=makeStage($('stage'),window.SHAPE_HELPERS);
   if(!stage){$('air').textContent='WebGL 2 is needed to show the flow.';return}
   line=makeLine($('traffic'),$('doing'),$('ahead'),words);
+  $('pause').onclick=e=>{e.stopPropagation();stay(!paused)};stay(false);
   const post=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
   // What the viewer has gathered stays with them through the whole flow, and
@@ -63,7 +72,7 @@
   // The viewer goes somewhere by hand: forget what was waiting, go at once.
   function jump(done){
     queue=[];if(coming){stage.drop(coming.thing);coming=null}
-    impatient=true;paused=false;stage.hurry();
+    impatient=true;stage.hurry();
     done.then(r=>{if(r?.ok===false)impatient=false},()=>{impatient=false});
   }
   const openThing=(step,t)=>jump(act('open',{id:step.id,thing:t.id}));
@@ -109,18 +118,18 @@
   }
   const melt=makeMelt();
   const steps=new Map(),past=[];let queue=[],now=null,coming=null,impatient=false,spoken=null,typedAt=null,era=0;
-  const log=window.flowLog={steps:[],gaps:[],said:null,state:()=>({kept:steps.size,past:past.length,now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
+  const log=window.flowLog={steps:[],gaps:[],said:null,state:()=>({paused,kept:steps.size,past:past.length,now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
   // A short trail of what the server did to the queue, for whoever looks into the page.
   const trail=(...e)=>{(log.trail??=[]).push(e);if(log.trail.length>60)log.trail.shift()};
-  const held=()=>holding&&!holding.dragging&&performance.now()-holding.at>320||paused;
-  let holding=null,paused=false;
+  const held=()=>holding&&!holding.dragging&&performance.now()-holding.at>320;
+  let holding=null;
   const taking=gathering();
   cast=makeWords($('air'),stage,{format:v=>number.format(v),onDoor:()=>{impatient=true},onOffer:(step,i)=>{act('offer',{index:i,id:step.id}).catch(()=>{});impatient=true},money,
     onThing:openThing,onTake:taking,onView:view,onForm:(step,f)=>{step.shown={...step.shown,form:f};redraw(step);act('turned').catch(()=>{})},onUp:(step,n)=>openPart(step,step.chart.path.slice(0,n)),onOpen:(step,v)=>{if(step.mechanism){if(!!step.bare===!v)return;step.bare=!v;step.fresh=true}else{stage.open(v);wear()}step.linger=stage.rest+2;act('turned').catch(()=>{})},edited:step=>C.edited(C.imageFor(C.worn(look,step),{paper:face.paper})),sheet:step=>makeSheet(step,{say:words,money,number:v=>number.format(v),basket:taking,press,back,order}),say:new Proxy({},{get:(_,k)=>words[k]})});
 
   async function fetchPicture(id){
     const res=await fetch('photo/'+id);
-    if(!res.ok)throw Error(res.status);
+    if(!res.ok||res.status===204)throw Error(res.status);
     const blob=await res.blob();line.mark('data',blob.size);
     return createImageBitmap(blob);
   }
@@ -348,7 +357,7 @@
   }
   const visible=s=>!!(s.image||s.shape||s.fig||s.model||s.mechanism||s.atlas);
   // A story in time is watched to its end.
-  const reading=s=>(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000:s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000;
+  const reading=s=>(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000:s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000;
   const sizes={small:.76,near:1,wide:1.2};
   // A picture grows only where the sentence stands beside it, never under it.
   const sized=s=>{const k=sizes[s.frame?.picture]||1,side=(look.mine?.includes('textPlace')?null:s.frame?.text)||C.worn(look,s).textPlace;return k>1&&side!=='left'&&side!=='right'?1:k};
@@ -501,7 +510,7 @@
     if(!coming)return;
     const compiled=stage.prepare(coming.thing);stage.hint(coming.thing);
     // A place stays for as long as the viewer wants it. The river goes on.
-    if((late>0&&!now?.step?.place&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again?120:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
+    if((late>0&&!paused&&!now?.step?.place&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again?120:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
   }
   let shown=0,lastFrame=0;
   // Depth: the sentence floats in front of the picture, so it moves a little
@@ -519,7 +528,7 @@
     if(lastFrame&&t-lastFrame>34&&!document.hidden)(log.slow??=[]).push([Math.round(t),Math.round(t-lastFrame),stage.busy?'moving':'resting']);
     lastFrame=t;
     stage.slow(held()?.1:typedAt!==null&&input.value?.5:1);
-    line.hold(!!held());
+    line.hold(!!held()||paused);
     melt.step(t,Math.min(.1,(t-(frame.was||t))/1000));frame.was=t;
     stage.shadeText(cast.box());
     stage.draw(t);cast.follow();conduct(t);
@@ -580,7 +589,7 @@
     const text=input.value.trim();if(!text)return;
     speak(/\p{Script=Cyrillic}/u.test(text)?'ru':'en');
     // An address is long and says little. Its name is enough to show.
-    spoken={text:text.replace(/https?:\/\/([^\s/]+)\S*/g,'$1').slice(0,220)};stage.hurry();paused=false;
+    spoken={text:text.replace(/https?:\/\/([^\s/]+)\S*/g,'$1').slice(0,220)};stage.hurry();stay(false);
     log.said={at:performance.now(),text};
     queue=[];
     post('say',{input:text,at:typedAt??now?.step?.id}).then(r=>{if(!r.ok)throw Error(r.status)}).catch(()=>{input.value=text;fit();line.link(false)});
@@ -804,7 +813,7 @@
   for(const name of ['gesturestart','gesturechange'])addEventListener(name,e=>e.preventDefault());
   addEventListener('keydown',e=>{
     if(e.target===input){return}
-    if(e.key===' '){e.preventDefault();paused=!paused}
+    if(e.key===' '){e.preventDefault();stay(!paused)}
     else if(e.key==='ArrowRight')impatient=true;
     else if(e.key==='Escape')back();
     else if(e.key==='ArrowLeft'&&past.length){const s=past.pop();queue.unshift({...s,again:true});impatient=true}

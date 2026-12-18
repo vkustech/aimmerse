@@ -29,6 +29,12 @@ main{position:fixed;inset:0;pointer-events:none;overflow:hidden}
   letter-spacing:var(--tracking,-.021em);text-wrap:balance;transform-origin:30% 0;transition:transform 1.1s cubic-bezier(.5,0,.9,.5),opacity 1s ease-in}
 .leaf:not(.sheet){translate:var(--px,0px) var(--py,0px)}
 .leaf.listed{max-width:min(21em,84vw);font-size:calc(clamp(22px,min(2.5vw,4.4vh),40px)*var(--scale,1))}
+/* Code under its sentence: a quiet column in a fixed-width face, held by one thin rule. */
+.leaf.coded{max-width:min(40em,calc(100vw - 2*var(--side)));font-size:calc(clamp(20px,min(2.2vw,4vh),34px)*var(--scale,1))}
+.code{margin:.9em 0 0;padding:.1em 0 .1em .95em;border-left:var(--line,1px) solid var(--accent);font:400 clamp(13px,1.1vw,17px)/1.55 ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;letter-spacing:0;white-space:pre;overflow:hidden;tab-size:2;text-align:left;pointer-events:auto;user-select:text;-webkit-user-select:text}
+.code .ln{display:inline-block;min-width:100%;opacity:0;animation:show .45s calc(.55s + var(--i)*.08s) forwards}
+.code i{font-style:normal}.code .rem{color:var(--dim)}.code .str{color:var(--accent-text,var(--accent))}
+@media (max-width:600px){.code{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}}
 .list{list-style:none;counter-reset:n;margin:.9em 0 0;padding:0;font:400 clamp(15px,1.25vw,19px)/1.35 var(--text);letter-spacing:0;text-wrap:wrap;pointer-events:auto}
 .list li{display:grid;grid-template-columns:minmax(7em,auto) 1fr;gap:0 1.1em;padding:.34em 0;border-top:1px solid var(--rule);opacity:0;animation:show .5s calc(.5s + var(--i)*.11s) forwards}
 .list li>b{font-weight:600}.list li>b:only-child{grid-column:1/-1}.list li>span{color:var(--dim);color:color-mix(in srgb,var(--ink) 78%,transparent)}
@@ -101,6 +107,8 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 /* The name of a moving body rides on it. */
 .tag.body{font-size:calc(17px*var(--near,1));font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.55);transition:opacity .35s}
 .tag.body.dark{color:#15181d;text-shadow:0 0 3px rgba(255,255,255,.5)}
+/* A part of a graph is named in words: under it, in the ink of the page. */
+.tag.body.under{translate:0 calc(38px*var(--near,1) + 6px);font-weight:600;font-size:calc(16px*var(--near,1));color:var(--ink);text-shadow:0 0 8px var(--halo),0 0 3px var(--halo),0 1px 2px var(--halo)}
 .beat{min-height:1.35em;margin:.55em 0 0;font:500 calc(clamp(17px,1.45vw,23px)*var(--scale,1))/1.32 var(--text);letter-spacing:0;color:var(--accent);max-width:24em}
 .beat span{display:inline-block;animation:show .5s both}
 .tag small{display:block;font-size:clamp(15px,1.25vw,20px);font-weight:500;letter-spacing:0;line-height:1.3;margin-top:.35em;max-width:13em;white-space:normal}
@@ -187,6 +195,12 @@ textarea{flex:1;min-width:0;resize:none;border:0;outline:0;background:none;color
   text-shadow:0 0 10px color-mix(in srgb,var(--halo) 90%,transparent),0 1px 3px color-mix(in srgb,var(--halo) 80%,transparent)}
 #send{border:0;background:none;color:inherit;width:44px;height:44px;cursor:pointer}
 #send svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+/* Stay here: a small mark at the end of the line. While the flow waits it shows the way on. */
+#pause{border:0;background:none;color:var(--dim);width:36px;height:44px;cursor:pointer;flex:none;transition:color .3s}
+#pause:hover{color:var(--ink)}#pause[aria-pressed=true]{color:var(--accent)}
+#pause svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#pause .go{fill:currentColor;stroke-width:1.2}
+#pause[aria-pressed=false] .go,#pause[aria-pressed=true] .bars{display:none}
 :focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 textarea:focus-visible{outline:0}
 #traffic{width:var(--measure);height:20px;display:block}
@@ -195,6 +209,8 @@ textarea:focus-visible{outline:0}
 #state[data-trouble]{color:var(--trouble)}
 
 @media (min-aspect-ratio:5/4){.leaf:not(.quiet,.sheet){max-width:min(13em,45vw)}}
+/* Code needs its line: seventy-six characters stand beside the picture. */
+@media (min-aspect-ratio:5/4){.leaf.coded:not(.quiet,.sheet){max-width:min(48vw,700px)}}
 @media (max-width:700px),(max-aspect-ratio:4/5){
   :root{--side:20px}
   .leaf{max-width:calc(100vw - 40px);font-size:calc(clamp(25px,min(7.2vw,4.4vh),40px)*var(--scale,1))}

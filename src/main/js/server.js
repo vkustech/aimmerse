@@ -26,6 +26,14 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
   models??=(llm==='claude'?claude:codex)({debug});
   pictures??=gallery({also:config.mcp?.imageHosts,keys:config.keys});
   // A source that does not answer in time is left out; the flow goes on air without it.
+  // Sources the owner has prepared, with whatever access they need. When the
+  // viewer names one of them, it is opened as the owner set it up.
+  const prepared=[config.mcp,...(Array.isArray(config.sources)?config.sources:[])].filter(s=>s&&typeof s.url==='string');
+  const opened=asked=>{
+    let at;try{at=new URL(asked.url)}catch{return connect(asked)}
+    const own=prepared.find(k=>{try{const u=new URL(k.url);return u.href===at.href||u.hostname===at.hostname&&(at.pathname==='/'||at.pathname==='/mcp'&&u.pathname!=='/mcp')}catch{return false}});
+    return connect(own||asked);
+  };
   let source=config.mcp&&connect(config.mcp),info;
   if(source)info=await Promise.race([source.open(),new Promise(r=>setTimeout(r,6000).unref())]).catch(error=>{if(debug)console.log('source:',error.message)});
   if(!info?.tools.length)source=info=undefined;
@@ -43,7 +51,8 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
   const fileOf=f=>f==='kit.js'?join(import.meta.dirname,'mechanism.cjs'):join(webapp,f);
   const build=createHash('sha1').update(shared.map(f=>fs.readFileSync(fileOf(f))).join()).digest('hex').slice(0,12);
   let pulses=new Map(),flushing;
-  const write=(res,event,data)=>res.write('event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n');
+  // A viewer who has left is written to no more: a closed connection must never stop the channel.
+  const write=(res,event,data)=>{if(res.writableEnded||res.destroyed){clients.delete(res);return}try{res.write('event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n')}catch{clients.delete(res)}};
   function publish(event,data){
     if(event!=='pulse'){
       for(const c of clients)write(c,event,data);
@@ -59,7 +68,7 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
   // How the screen looks is the viewer's, and is kept beside the last steps.
   const looks=memory&&join(dirname(memory),'look.json');let look;
   try{look=looks&&JSON.parse(fs.readFileSync(looks,'utf8'))}catch{}
-  const flow=channel({models,pictures,publish,source,info,debug,names,look,references:config.references,openSource:connect});
+  const flow=channel({models,pictures,publish,source,info,debug,names,look,references:config.references,openSource:opened});
   // The next visit opens inside the last one instead of on an empty screen.
   function save(){
     if(!memory)return;
@@ -89,7 +98,7 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
     if(req.method==='GET'){
       if(path==='live'){
         res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8'});
-        clients.add(res);
+        clients.add(res);res.on('error',()=>{});
         res.on('close',()=>{clients.delete(res);if(!clients.size)flow.disconnect()});
         write(res,'hello',{...flow.snapshot(),build});
         if(clients.size===1)flow.connect(/^[a-z]{2}(-[A-Z]{2})?$/.test(url.searchParams.get('lang')||'')?url.searchParams.get('lang'):undefined);
@@ -106,7 +115,8 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
       if(photo){
         const v=(url.searchParams.get('part')||'').split(',').map(Number),area=v.length===4&&v.every(n=>n>=0&&n<=1)&&v[2]>.02&&v[3]>.02?v:undefined;
         const file=await (photo[2]==='/mask'?pictures.mask(photo[1],area):photo[2]==='/large'?pictures.large(photo[1]):pictures.get(photo[1]));
-        if(!file)return end(404);
+        // A picture without an outline of its own is an ordinary answer, not a failure.
+        if(!file)return end(photo[2]==='/mask'?204:404);
         return res.writeHead(200,{'Content-Type':file.type,'Content-Length':file.data.length,'Cache-Control':'private, max-age=3600'}).end(file.data);
       }
       const name=path||'index.html';

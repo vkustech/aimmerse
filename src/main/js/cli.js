@@ -20,7 +20,10 @@ Options:
                    (codex: gpt-6.1-terra, claude: claude-haiku-5-5)
   --port <n>       port on 127.0.0.1 (default 4319, or a free one if taken)
   --config <file>  JSON configuration: a live source, keys, references,
-                   models: {"mind":id,"hand":id,"eye":id}
+                   models: {"mind":id,"hand":id,"eye":id},
+                   sources: [{"url":"https://.../mcp","headers":{...}}] are
+                   MCP sources prepared with their access; the viewer opens
+                   one by naming its address
   --data <dir>     where it keeps what it learns
                    (default $AIMMERSE_HOME or ~/.cache/aimmerse)
   --fresh          start from an empty screen instead of the last steps

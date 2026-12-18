@@ -59,6 +59,14 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       });
       const gaps=await page.evaluate(()=>flowLog.gaps);
       assert.ok(gaps.every(g=>g<16000) /* a figure is read for 11 s, and the way to it takes up to 4 */,'a step stayed too long: '+gaps);ok(name+': the flow goes on by itself, '+gaps[0]+' ms between steps');
+      // Stay here: the scene is not replaced until the mark is pressed again; the view still answers the hand.
+      await page.waitForFunction(()=>!flowStage.busy);await page.locator('#pause').click();
+      const stayed=await page.evaluate(()=>({n:flowLog.steps.length,zoom:flowStage.zoom}));
+      await page.mouse.move(width/2,height*.4);await page.mouse.wheel(0,-240);await page.waitForTimeout(Math.max(9000,gaps[0]*2+2500));
+      const during=await page.evaluate(()=>({n:flowLog.steps.length,zoom:flowStage.zoom,paused:flowLog.state().paused,label:document.getElementById('pause').ariaPressed}));
+      assert.equal(during.n,stayed.n,'the scene was replaced while the viewer stayed');assert.ok(during.paused&&during.label==='true');assert.notEqual(during.zoom,stayed.zoom,'the view did not answer the hand while staying');
+      await page.mouse.wheel(0,240);await page.locator('#pause').click();
+      await page.waitForFunction(n=>flowLog.steps.length>n,stayed.n,{timeout:20000}).catch(()=>{throw Error('the flow did not go on after staying')});ok(name+': the flow stays on a scene at a press, lets it be zoomed, and goes on at the next');
       // Nothing on the fixed line may flicker.
       const flips=await page.evaluate(()=>new Promise(done=>{let n=0;const seen=new MutationObserver(l=>{n+=l.length});seen.observe(document.getElementById('state'),{attributes:true,subtree:true,childList:true,characterData:true});setTimeout(()=>{seen.disconnect();done(n)},4000)}));
       assert.ok(flips<=14,'the status line changed '+flips+' times in 4 s');ok(name+': the status line is calm, '+flips+' changes in 4 s');
@@ -74,7 +82,9 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       await page.waitForFunction(w=>flowLog.steps.some(s=>s.focus==='Closer: '+w),word.replace(/[.,]$/,''),{timeout:20000}).catch(()=>{throw Error('the offer was not carried out')});
       ok(name+': a double-click points the writer at a word, and its offer is carried out');
       // What does not work for the viewer reaches the writers: a press that changes nothing, an error on the page.
-      await page.evaluate(()=>document.activeElement?.blur());await page.keyboard.press(' ');await page.waitForTimeout(2500);
+      await page.evaluate(()=>document.activeElement?.blur());await page.keyboard.press(' ');
+      // Staying keeps the scene, which may still be completing itself: the press comes when it has.
+      await page.waitForFunction(()=>!flowStage.busy&&flowStage.rest>6,null,{timeout:20000});
       await page.evaluate(()=>{const b=document.createElement('button');b.id='dead';b.textContent='Nothing happens';b.style.cssText='position:fixed;left:40%;top:40%;z-index:9';document.body.append(b)});
       await page.click('#dead');
       const mended=await (async()=>{for(let t=0;t<90;t++){const h=heard.findLast(([w,r])=>w==='hand'&&r.viewerTrouble?.what==='Nothing happens');if(h)return h[1];await page.waitForTimeout(100)}})();

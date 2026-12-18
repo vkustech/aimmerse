@@ -99,6 +99,20 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       step.list.rows.forEach(([name,note],i)=>{const li=node('li','');li.style.setProperty('--i',i);li.append(node('b','',name));if(note)li.append(node('span','',note));all.append(li)});
       leaf.classList.add('listed');leaf.append(all);
     }
+    // Code as it is written: its own lines, every space kept; remarks and quoted text set apart.
+    if(step.code){
+      const all=node('pre','code');if(step.code.lang)all.dataset.lang=step.code.lang;
+      step.code.text.split('\n').forEach((text,i)=>{
+        const row=node('span','ln');row.style.setProperty('--i',i);
+        for(const part of text.split(/((?:^|(?<=\s))(?:\/\/|#(?!\{)|--\s).*$|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)/)){
+          if(!part)continue;
+          const kind=/^(\/\/|#|--\s)/.test(part)?'rem':/^["'`]/.test(part)?'str':'';
+          row.append(kind?node('i',kind,part):document.createTextNode(part));
+        }
+        all.append(row,document.createTextNode('\n'));
+      });
+      leaf.classList.add('coded');leaf.append(all);
+    }
     host.append(leaf);leaf.step=step;stand();
     // A number among the key words counts up to itself as it arrives.
     if(!still.matches)for(const w of leaf.querySelectorAll('.w.k')){
@@ -179,7 +193,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     else if(step.model){
       step.model.bodies.forEach((b,i)=>{
         if(!b.label)return;
-        const [r,g,bl]=b.color.slice(1).match(/../g).map(h=>parseInt(h,16)),n=node('span','tag body'+(r*.3+g*.55+bl*.15>150?' dark':''),b.label);
+        const [r,g,bl]=b.color.slice(1).match(/../g).map(h=>parseInt(h,16)),n=node('span','tag body'+(step.model.graph?' under':r*.3+g*.55+bl*.15>150?' dark':''),b.label);
         pin(n,()=>{const p=stage.onBody(i);if(!p)return null;n.style.setProperty('--near',Math.min(1.5,Math.max(.6,2.6/p[2])).toFixed(2));return [...place(p,-.5,-.5),p[2]]},400,{free:true});
       });
     }
@@ -253,7 +267,10 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       let ok=!!at&&now>p.due&&!stage.busy;
       if(at){
         let x=at[0],y=at[1];
-        if(size){x=Math.min(Math.max(x+size[0]*at[2],8),innerWidth-size[0]-8);y+=size[1]*at[3];if(ok&&!p.free)taken.push({left:x-6,right:x+size[0]+6,top:y-4,bottom:y+size[1]+4});
+        if(size){x=Math.min(Math.max(x+size[0]*at[2],8),innerWidth-size[0]-8);y+=size[1]*at[3];
+          // A name of a figure never stands on the sentence: there it gives way.
+          if(ok&&leaf&&p.node.classList.contains('fig')&&hits({left:x,right:x+size[0],top:y,bottom:y+size[1]},[taken[0]]))ok=false;
+          if(ok&&!p.free)taken.push({left:x-6,right:x+size[0]+6,top:y-4,bottom:y+size[1]+4});
           if(ok&&p.free){const box={left:x-2,right:x+size[0]+2,top:y-1,bottom:y+size[1]+1};if(hits(box,taken)||hits(box,near))ok=false;else near.push(box)}}
         else{
           const w=p.node.lastChild.offsetWidth;

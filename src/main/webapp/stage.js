@@ -479,9 +479,11 @@ void main(){
   vec2 g=clamp(uv,0.,.999)*2.,gf=fract(g);gf=gf*gf*(3.-2.*gf);int gi=int(g.x)+(int(g.y))*3;vec3 air=mix(mix(FIELD[gi],FIELD[gi+1],gf.x),mix(FIELD[gi+3],FIELD[gi+4],gf.x),gf.y);
   vec3 place=air*(1.15-.8*smoothstep(0.,.95,length(q))*(1.-.45*abs(TOPL)))*(1.+abs(TOPL)*(2.3*up*up-.62))+air*shaft*1.5*max(TOPL,0.);
   vec3 dark=c+place*(1.-cv)+WARM*.05*exp(-dot(q,q)*2.6)*(1.-cv);
-  dark*=1.-.68*shade;
+  // Under the words a picture may be no brighter than they can be read on: a dark one
+  // gives way a little, a white one a great deal.
+  dark*=mix(1.,min(.32,.085/max(dot(dark,vec3(.3,.55,.15)),.001)),shade);
   // Light blooms around points. A photograph keeps its own light and detail.
-  dark+=bloom*(1.-.82*clamp(cover*1.1-.25,0.,1.)*PIC)*(1.-.5*shade);
+  dark+=bloom*(1.-.82*clamp(cover*1.1-.25,0.,1.)*PIC)*(1.-.5*shade)*mix(1.,min(1.,.12/max(dot(bloom,vec3(.3,.55,.15)),.001)),shade);
   dark=film(dark);
   dark*=1.-.30*smoothstep(.45,1.15,length((uv-.5)*vec2(min(RATIO,1.5),1.1)));
   dark+=(grain(gl_FragCoord.xy)-.5)*.022;
