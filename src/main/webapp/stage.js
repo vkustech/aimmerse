@@ -238,9 +238,14 @@ float part(float m,float h){float e=clamp(m*1.75-h*.75,0.,1.);return e*e*(3.-2.*
 vec3 place(float a,float b,uint n,float h,out float c,out vec3 tint){
   // The order in which grains leave: at random, as a front, from the heart out.
   float first=WAY==1?fract(b*.9+h*.1):WAY==3?abs(b-.5)*1.7+h*.15:WAY==4?fract(a*.85+h*.15):h;
-  float e=part(M,clamp(first,0.,1.));
   float a0=FLOW0?fract(a+TIME*.011):a,a1=FLOW1?fract(a+TIME*.011):a;
-  vec4 f=e<1.?S0(a0,b,n):vec4(0.),g=e>0.?S1(a1,b,n):vec4(0.);
+  // A thing may form the way it is: built from the ground up, fallen from above,
+  // swept in from the side, opened from its heart. Then the grains arrive in
+  // the order of where they belong in it.
+  vec4 g=vec4(0.);
+  if(WAY>=5){g=S1(a1,b,n);first=(WAY==5?g.y*.5+.5:WAY==6?.5-g.y*.5:WAY==7?g.x*.38+.5:length(g.xy)*.6)*.84+h*.16;}
+  float e=part(M,clamp(first,0.,1.));
+  vec4 f=e<1.?S0(a0,b,n):vec4(0.);if(WAY<5&&e>0.)g=S1(a1,b,n);
   ${flatKind(F.kind)?'':'f.xyz=sag(f.xyz,vec2(2.4,1.7));'}${flatKind(G.kind)?'':'g.xyz=sag(g.xyz,vec2(2.4,1.7));'}
   vec3 l0=vec3(1.),l1=vec3(1.);
   if(FLOW0)l0=vec3(.5+.75*clamp(f.z*.75+.5,0.,1.));
@@ -255,6 +260,10 @@ vec3 place(float a,float b,uint n,float h,out float c,out vec3 tint){
   else if(WAY==2)p=mix(p,mid+swirl(vec3(e*9.+h*2.,h*7.,float(n%89u)*.05),TIME*.6)*(.28+.5*h),loose*.86);
   else if(WAY==3)p+=normalize(p-mid+1e-3)*loose*(.5+2.2*h*h);
   else if(WAY==4)p+=vec3(sin(e*9.+b*12.),cos(e*8.+b*9.)*1.2,sin(e*7.+a*9.))*loose*.75;
+  else if(WAY==5)p-=TURN1[1]*loose*(.45+.6*h);
+  else if(WAY==6)p+=TURN1[1]*loose*(.6+.8*h);
+  else if(WAY==7)p-=TURN1[0]*loose*(.7+.9*h);
+  else if(WAY==8)p=mix(p,AT1+TURN1[2]*.3,loose*(.45+.3*h));
   p+=swirl(p*.8+float(n%97u)*.02,TIME*.5)*loose*(.35+.9*h)*(WAY==0?1.:.4);
   c=mix(f.w*VEIL0,g.w*VEIL1,e);
   tint=mix(e<1.?C0(a0,b,f.w)*l0*VEIL0:vec3(0.),e>0.?C1(a1,b,g.w)*l1*VEIL1:vec3(0.),e)*(1.+loose*.9);
@@ -304,7 +313,7 @@ void main(){
   vec3 p=AT+TURN*sag(vec3((pane-.5)*BOX,(lum-.5)*BUMP*rim+up),BOX);
   gl_Position=see(p,away);
 }`;
-  const photoInk=common+`in vec2 uv;in vec2 pane;in float away;uniform sampler2D IMG;uniform float SHOW,TIME,VEIL,SOFT,RATIO,SHADOW,PAPER,GRAIN;uniform vec4 FX;uniform vec3 TINT,SHADE;uniform int EDGE;uniform bool CUTOUT,RAISED;uniform float SOLO,TIDY,DROP,SWELL;uniform int LAYER;uniform sampler2D MASK;uniform vec2 CORE;uniform vec3 WRAP;out vec4 color;
+  const photoInk=common+`in vec2 uv;in vec2 pane;in float away;uniform sampler2D IMG;uniform float SHOW,TIME,VEIL,SOFT,RATIO,SHADOW,PAPER,GRAIN;uniform vec4 FX;uniform vec3 TINT,SHADE;uniform int EDGE;uniform bool CUTOUT,RAISED;uniform float SOLO,TIDY,DROP,SWELL,HOLE;uniform vec2 DEEP;uniform int LAYER,ARRIVE;uniform sampler2D MASK;uniform vec2 CORE;uniform vec3 WRAP;out vec4 color;
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);uvec2 u=uvec2(ivec2(i)+4096);
   float a=hash(u.x*1619u+u.y*31337u),b=hash((u.x+1u)*1619u+u.y*31337u),c=hash(u.x*1619u+(u.y+1u)*31337u),d=hash((u.x+1u)*1619u+(u.y+1u)*31337u);
   return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
@@ -315,9 +324,19 @@ void main(){
   float edge=min(m.x,m.y);
   // The border: soft and wandering, torn, an inked line, or clean.
   float rim=EDGE==1||EDGE==2?smoothstep(0.,.025,edge-.03-n*.13):EDGE==3?smoothstep(0.,.03,edge-.006):smoothstep(0.,.26,edge-.015-n*.17);rim*=rim*(3.-2.*rim);
-  rim=mix(rim,smoothstep(0.,.03,edge-.002),TIDY);
+  // A photograph does not end in haze: at its edge it comes apart into the grains it is made of.
+  if(EDGE==0){
+    vec2 k=q*330.;uvec2 cell=uvec2(ivec2(floor(k))+4096);uint id=cell.x*1619u+cell.y*31337u;float g=hash(id),size=.30+.22*hash(id*7u+3u);
+    vec2 off=vec2(hash(id*3u+1u),hash(id*5u+2u))-.5;
+    // Round grains of different sizes, thinning out towards the edge; whole further in.
+    float grain=smoothstep(size,size-.16,length(fract(k)-.5-off*.3))*step(g,rim*1.15);
+    rim=max(smoothstep(.72,.97,rim),grain);
+  }
+  // A painting or a plate ends like a sheet cut by hand: a crisp, slightly uneven edge, no haze.
+  float jag=n2(q*46.)*.55+n2(q*130.)*.45;rim=mix(rim,smoothstep(0.,.0045,edge-.0025-jag*.0095),TIDY);
   if(CUTOUT||RAISED)rim=1.; // a thing has its own outline
-  float born=smoothstep(0.,.46,SHOW*1.74-distance(pane,vec2(CORE.x,1.-CORE.y))*.55-n*.55);
+  float reach=ARRIVE==5?pane.y*1.2:ARRIVE==6?(1.-pane.y)*1.2:ARRIVE==7?pane.x*1.2:distance(pane,vec2(CORE.x,1.-CORE.y));
+  float born=smoothstep(0.,.46,SHOW*1.74-reach*.55-n*.55);
   float a=rim*born*smoothstep(.5,1.7,away);
   if(a<.004)discard;
   vec3 c=textureLod(IMG,uv,SOFT).rgb;if(SOFT<.1)c=texture(IMG,uv).rgb;
@@ -326,7 +345,25 @@ void main(){
   if(CUTOUT){vec4 t=texture(IMG,uv);a=born*smoothstep(.5,1.7,away)*smoothstep(.02,.98,t.a);if(a<.004)discard;c=t.rgb/max(t.a,.02)*mix(.95,1.,PAPER);}
   // With an outline the picture has two depths: the subject, and all behind it.
   if(RAISED)a*=smoothstep(.0,.15,texture(IMG,uv).a);else if(LAYER==2)a*=smoothstep(.35,.75,texture(MASK,uv).r);
-  a*=SOLO;if(a<.004)discard;
+  // Where a figure was lifted out, the sheet is cut: a clean hole, no smear. The
+  // sheet has thickness (its cut edge is lit on one side, dark on the other) and
+  // shades what lies deeper, most right under its edge: three depths, not two.
+  // Under the first sheet lie two more, cut along the same contour a little
+  // further in, each darker and each shaded by the one above; the river shows
+  // only through the innermost opening. Seen from the side they part.
+  float pit=0.,bevel=0.,under=0.;vec3 deep=vec3(0.);
+  if(HOLE>0.){float h=texture(IMG,uv).a,hole=HOLE*smoothstep(.60,.66,h);
+    float h2=texture(IMG,uv-DEEP).a,h3=texture(IMG,uv-DEEP*2.1).a;
+    float s2=1.-smoothstep(.745,.785,h2),s3=1.-smoothstep(.865,.90,h3);
+    vec3 tone=textureLod(IMG,uv-DEEP,3.2).rgb;tone=treat(tone*tone,FX,TINT,SHADE,GRAIN,uv);
+    float lit2=dot(normalize(vec2(dFdx(h2),dFdy(h2))+1e-6),vec2(-.6,.8))*smoothstep(.70,.745,h2)*s2,lit3=dot(normalize(vec2(dFdx(h3),dFdy(h3))+1e-6),vec2(-.6,.8))*smoothstep(.83,.865,h3)*s3;
+    vec3 c2=tone*.46*(1.-.62*(1.-smoothstep(.66,.75,h)))*(1.-.5*max(-lit2,0.))+.07*max(lit2,0.);
+    vec3 c3=tone*.24*(1.-.62*(1.-smoothstep(.785,.87,h2)))*(1.-.5*max(-lit3,0.))+.04*max(lit3,0.);
+    deep=mix(c3,c2,s2);under=a*SOLO*hole*max(s2,s3);
+    pit=a*SOLO*hole*(1.-max(s2,s3))*(1.-smoothstep(.90,.985,h3))*.6;
+    bevel=HOLE*smoothstep(.50,.60,h)*(1.-smoothstep(.60,.66,h))*dot(normalize(vec2(dFdx(h),dFdy(h))+1e-6),vec2(-.6,.8));
+    a*=1.-hole;}
+  a*=SOLO;if(a+pit+under<.004)discard;
   c=treat(c*c,FX,TINT,SHADE,GRAIN,uv);
   if(DROP>0.)c*=1.-DROP*textureLod(IMG,uv-vec2(.012,.02),2.).a;
   if(RAISED&&SWELL>0.){
@@ -339,7 +376,9 @@ void main(){
   // A border that lights up suits the dark; on paper the picture only fades.
   float spark=(smoothstep(.0,.3,born)*(1.-smoothstep(.35,.95,born))+.5*(1.-smoothstep(.15,.8,rim)))*(1.-PAPER);
   c=mix(c,c*1.35+.01,spark*.4);
-  color=vec4(c*VEIL*a,a);
+  c=c*(1.-.6*max(-bevel,0.))+.20*max(bevel,0.);
+  float below=max(under,pit)*(1.-a);
+  color=vec4(c*VEIL*a+deep*VEIL*under*(1.-a),a+below);
 }`;
   // Spheres and rods drawn as exact surfaces: each pixel finds its own normal
   // and depth, so bodies pass behind and through each other as real ones do.
@@ -383,7 +422,7 @@ void main(){
   float grown=smoothstep(GROW*1.12,GROW*1.12-.12,t),run=pow(.5+.5*sin(t*7.-TIME*1.25+u*5.+h*1.2),12.);
   // On the picture itself nothing is drawn; at its edge the stroke goes on.
   // A frame runs whole round the picture; other strokes fade as they leave it.
-  float edge=smoothstep(-.001,.030,far),away=mix((1.-smoothstep(.45,1.,t))*(1.-.45*smoothstep(.3,1.3,far)),1.,ALONG);
+  float edge=smoothstep(-.001,.030,far),away=mix((1.-smoothstep(.45,1.,t))*(1.-.45*smoothstep(.3,1.3,far)),1.-smoothstep(.5,1.75,far),ALONG);
   vec3 c=mix(o.rgb,mix(TONE[1],TONE[2],.5),.22+.45*free);c=mix(c,AIR*1.7+.08,AIRY*(.10+.25*free));
   float v=edge*away*grown*SHOW*LIGHT*smoothstep(.4,1.2,depth);ink=vec4(c*(.24+.34*h*h+.95*run)*v,v*.3);
 }`;
@@ -632,7 +671,7 @@ void main(){
     m.core=thing.core||[.5,.5];
     if(m.kind==='marks'&&m.n&&thing.chart)grow(m,thing.chart.lines??=Lines.fromChart(thing.chart,thing.flow||'silk'));else if(m.kind==='photo'&&strokes0){grow(m,strokes0);if(round0)grow(m,round0,'around')}
     // With a sculpture or chart in front, the photograph becomes its air.
-    m.behind=!!m.photo&&m.kind!=='photo'&&m.kind!=='cut';m.flat=m.kind==='photo'||m.kind==='cut';
+    m.behind=!!m.photo&&m.kind!=='photo'&&m.kind!=='cut';m.plate=!!thing.plate&&m.behind;m.flat=m.kind==='photo'||m.kind==='cut';
     return m;
   }
   // ---- the look of the screen, set by the page and eased here
@@ -650,7 +689,7 @@ void main(){
     for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
   }
   // The picture foreseen behind the present one fades out when it is no longer coming; it never vanishes at once.
-  function drop(m){if(m&&m===memory?.thing)return;if(m&&m===foretold&&foreseen>.02){fade();return}if(m&&m===ghost?.thing)return;if(m&&m===foretold)foretold=null;if(m?.lines)gl.deleteTexture(m.lines);if(m?.around)gl.deleteTexture(m.around);if(m?.table)gl.deleteTexture(m.table);if(m?.lut)gl.deleteTexture(m.lut);m?.mech?.crowd?.drop();m?.mech?.drop();if(m?.mask)gl.deleteTexture(m.mask);if(m?.back)gl.deleteTexture(m.back);if(m?.photo)gl.deleteTexture(m.photo);if(m?.chart2)gl.deleteTexture(m.chart2);if(m?.cloud)gl.deleteTexture(m.cloud)}
+  function drop(m){if(m&&m===memory?.thing)return;if(m&&m===foretold&&foreseen>.02){fade();return}if(m&&m===ghost?.thing)return;if(m&&m===foretold)foretold=null;if(m?.lines)gl.deleteTexture(m.lines);if(m?.frame)gl.deleteTexture(m.frame);if(m?.around)gl.deleteTexture(m.around);if(m?.table)gl.deleteTexture(m.table);if(m?.lut)gl.deleteTexture(m.lut);m?.mech?.crowd?.drop();m?.mech?.drop();if(m?.mask)gl.deleteTexture(m.mask);if(m?.back)gl.deleteTexture(m.back);if(m?.photo)gl.deleteTexture(m.photo);if(m?.chart2)gl.deleteTexture(m.chart2);if(m?.cloud)gl.deleteTexture(m.cloud)}
   // ---- bodies in time
   const patterns=['silk','vortex','waves','lattice','rings','storm'],weights=[1,0,0,0,0,0];let style=0;
   const hexes=h=>h.slice(1).match(/../g).map(v=>parseInt(v,16)/255);
@@ -693,7 +732,7 @@ void main(){
   let course,tint=palette.map(p=>[...p]),shade=[0,0,0,0],shadeTo=[0,0,0,0];
   const spine=Array.from({length:SPINE},(_,i)=>[0,0,FOCUS+2*STEP-i*STEP]);
   let spineArc=-2*STEP;
-  const view=()=>({halfH:TAN*FOCUS,halfW:TAN*FOCUS*W/H});
+  const view=()=>({halfH:TAN*FOCUS,halfW:TAN*FOCUS*W/H}),ARRIVALS={rise:5,fall:6,sweep:7,bloom:8};
   // Where the sentence begins, as a share of the height. Things with names and
   // numbers stand above it; the viewer's slow approach is already counted in.
   let floor=.66,floorTo=.66;
@@ -716,18 +755,25 @@ void main(){
     if(m.kind==='map')return beside(m)?Math.min(1.9,halfW*APPROACH*(m.atlas.globe?.56:.60)/1.22,halfH*APPROACH*(m.atlas.globe?.92:1.25)):Math.min(1.35,halfW*APPROACH*(m.atlas.globe?1.02:.96)/1.22,room()/(m.atlas.globe?1.8:1.25));
     return beside(m)?Math.min(1.25,halfW*APPROACH*.50/1.25,halfH*2*APPROACH*.80/1.72):Math.min(1,halfW*APPROACH*.94/1.25,room()/1.72);
   }
-  const shift=m=>beside(m)?sideOf(m)*TAN*FOCUS*W/H*APPROACH*(m.kind==='map'&&!m.atlas.globe?.34:.42):0;
+  const roomy=m=>!!m.work&&!m.behind&&wide()&&sideOf(m)!==0&&paperNow<.5;
+  const shift=m=>beside(m)?sideOf(m)*TAN*FOCUS*W/H*APPROACH*(m.kind==='map'&&!m.atlas.globe?.34:.42):roomy(m)?sideOf(m)*TAN*FOCUS*W/H*APPROACH*.12:0;
+  // The real picture of a built thing may stand beside it as a small framed
+  // plate, clear and whole, instead of a soft backdrop: the source next to the model.
+  const plated=m=>!!m.plate&&m.behind&&beside(m);
   // A writer may want a picture smaller or wider than it would be.
   function boxOf(m){const b=boxRaw(m),k=(m.behind?1:m.size||1)*(m.carry?.g||1);return k===1?b:[b[0]*k,b[1]*k]}
   function boxRaw(m){
     const {halfW,halfH}=view();
+    if(plated(m)){const h=halfH*2*APPROACH*.31,w=Math.min(h*m.ratio,halfW*2*APPROACH*.27);return [w,w/m.ratio]}
     if(m.behind){const h=halfH*2*1.5,w=Math.max(h*m.ratio,halfW*2*1.5);return [w,w/m.ratio<h?h:w/m.ratio]}
     if(m.card&&m.kind==='cut'){
       if(wide()){const w=Math.min(halfW*2*APPROACH*.50,halfH*2*APPROACH*.80*m.ratio);return [w,w/m.ratio]}
       const h=room(m)*.94,w=Math.min(h*m.ratio,halfW*2*APPROACH*.92);return [w,w/m.ratio];
     }
     if(m.kind==='cut'){const h=room(m)-(m.place?.02:.17)*halfH,w=Math.min(h*m.ratio,halfW*2*APPROACH*.97);return [w,w/m.ratio]}
-    if(m.work){const h=room(m)*.98,w=Math.min(h*m.ratio,halfW*2*APPROACH*.96);return [w,w/m.ratio]}
+    // A painting is the scene: it is larger than the room above the sentence,
+    // and moves a little aside so that the sentence stays clear of it.
+    if(m.work){const h=room(m)*.98*(roomy(m)?1.12:1),w=Math.min(h*m.ratio,halfW*2*APPROACH*(roomy(m)?.60:.96));return [w,w/m.ratio]}
     if(W<H){const h=room()*1.04,w=Math.min(h*m.ratio,halfW*2*1.16);return [w,Math.min(h,w/m.ratio*1.7)]}
     const h=halfH*2*.9,w=Math.min(h*m.ratio,halfW*2*.86);
     return [w,Math.min(h,w/m.ratio*1.12)];
@@ -743,11 +789,11 @@ void main(){
   let field=null,fieldTo=null,airNow=[.02,.02,.03],airTo=[.02,.02,.03],topNow=0,topTo=0,airyNow=0,airyTo=0,driftKind=0,driftTo=0,driftNow=0,followNow=.7,followTo=.7,led=0,weaveNow=.5,weaveTo=.5,depthNow=1,depthTo=1,meltNow=0,meltTo=0;
   function layersOf(m,box,cut){
     const {halfW,halfH}=view(),R=smooth(m.rise||0),[px,py,pw,ph]=m.part,s=[pw/cut[2]*box[0],ph/cut[3]*box[1]],o=[((px+pw/2-cut[0])/cut[2]-.5)*box[0],(.5-(py+ph/2-cut[1])/cut[3])*box[1]];
-    const close=(1-.5*depthNow/FOCUS)/(1+.22*meltNow),aside=wide()&&sideOf(m),g=clamp(Math.min((aside?halfH*2*APPROACH*.98:room(m)*.97)/s[1],halfW*(aside?1.06:1.76)/s[0])*close,.6,aside?3.6:2.4),k=mix(1,g,R),goal=[aside?halfW*.30*aside:0,(aside?.04+.05*meltNow*halfH:middle(0))-lift(m)],cover=clamp(Math.max(halfW*2*1.16/box[0],halfH*2*1.1/box[1]),1.12,3);
+    const close=(1-.5*depthNow/FOCUS)/(1+.22*meltNow),aside=wide()&&sideOf(m),g=clamp(Math.min((aside?halfH*2*APPROACH*.98:room(m)*.97)/s[1],halfW*(aside?1.06:1.76)/s[0])*close,.6,aside?3.6:2.4),k=mix(1,g,R),goal=[aside?halfW*.30*aside:0,(aside?.04+.05*meltNow*halfH:middle(0))-lift(m)],cover=paperNow>.5&&m.work?1:clamp(Math.max(halfW*2*1.16/box[0],halfH*2*1.1/box[1]),1.12,3); // on paper a painting stays a sheet in its place: dark words would drown on it
     return {R,rear:[-lift(m)*R,mix(1,cover,R),-.8*R*depthNow,R],fore:[mix(o[0],goal[0],R),mix(o[1],goal[1],R),s[0]*k,s[1]*k],lift:[.42*R*depthNow,R*Math.min(1,depthNow)*m.thick/cut[3]*box[1]*k*.38]};
   }
   const sagged=(x,y,w,h)=>{if(meltNow<=.001)return y;const v=clamp(.5-y/h,0,1.2),u=x/w+.5,d=Math.pow(.5+.5*Math.sin(u*9.3+Math.sin(u*4.1+clock*.11)*2.2),3)*.8+Math.pow(.5+.5*Math.sin(u*23+clock*.07),6)*.4;return y-meltNow*h*(.03*v+.40*v*v*d)};
-  const lift=m=>m.work?middle(0,m):m.card&&wide()?.10:m.kind==='cut'?middle(m.place?0:.07,m):m.kind==='photo'&&W<H?middle(-.04):m.flat||m.kind==='words'||m.kind==='none'?(W<H?.30:.06):beside(m)?.12:middle(0);
+  const lift=m=>m.work?middle(0,m)-(roomy(m)?room(m)*.98*.06:0):m.card&&wide()?.10:m.kind==='cut'?middle(m.place?0:.07,m):m.kind==='photo'&&W<H?middle(-.04):m.flat||m.kind==='words'||m.kind==='none'?(W<H?.30:.06):beside(m)?.12:middle(0);
   function floatOf(m,spot,behind){
     // Never still: a slow breath, a slight turn, a drift.
     const t=clock+spot.pos[2]*.37,k=calm.matches?.25:1;
@@ -755,7 +801,8 @@ void main(){
     const {r,u,f}=spot,b=f.map(v=>-v);
     const x=unit(add(add(r,b,-yaw),u,roll)),z=unit(add(add(b,r,yaw),u,pitch)),y=cross(z,x);
     let at=add(add(spot.pos,u,(behind?.06:lift(m))+Math.sin(t*.31)*.028*k),r,(behind?0:shift(m))+Math.sin(t*.21)*.035*k);
-    if(behind)at=add(at,f,1.5);
+    if(behind&&plated(m)){const {halfW,halfH}=view();at=add(add(add(spot.pos,u,halfH*APPROACH*.60+Math.sin(t*.27)*.012*k),r,-sideOf(m)*halfW*APPROACH*.60+Math.sin(t*.19)*.014*k),f,.25)}
+    else if(behind)at=add(at,f,1.5);
     // A scene left by a dive or a pull is carried at the scale it was seen at.
     if(m.carry){const c=m.carry;at=add(c.o,sub(at,c.c),c.g)}
     return {at,turn:[...x,...y,...z]};
@@ -784,7 +831,10 @@ void main(){
   function prepare(m){
     // The crowd needs the parts before it can become them.
     const there=m.kind!=='mech'||!!m.mech?.model||performance.now()-m.asked>4000;
-    if(nextCrowd?.key[1]===m&&nextCrowd.key[0]===to.thing){if(nextCrowd.p.ready)warm(nextCrowd.p,m);return there&&nextCrowd.p.ready||!!nextCrowd.p.error}
+    if(nextCrowd?.key[1]===m&&nextCrowd.key[0]===to.thing){if(nextCrowd.p.ready)warm(nextCrowd.p,m);
+      // The driver finishes a new program a moment after its first draw, with a
+      // short hitch: the way starts only when that is over, while all is at rest.
+      return there&&nextCrowd.p.ready&&performance.now()-(nextCrowd.p.warmAt||0)>320||!!nextCrowd.p.error}
     nextCrowd?.p.drop();
     nextCrowd=program(to.thing,m);return false;
   }
@@ -792,7 +842,7 @@ void main(){
   // would cost a long frame at the start of the way. It draws once, unseen, as
   // soon as it is ready: one grain into one pixel of a target cleared each frame.
   function warm(p,m){
-    if(p.warm===m||!targets?.main)return;p.warm=m;
+    if(p.warmAt||!targets?.main)return;p.warmAt=performance.now(); // once for a program: the driver keeps what it has built
     gl.bindFramebuffer(gl.FRAMEBUFFER,targets.main.fbo);gl.viewport(0,0,1,1);gl.useProgram(p.program);
     for(const [i,t] of [[0,to.thing],[1,m]]){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t.cloud||t.photo||blank);gl.uniform1i(p.at('IMG'+i),i)}
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
@@ -801,7 +851,7 @@ void main(){
       gl.uniform1i(p.at('MODE'),0);gl.uniform1i(p.at('DOTS'),1);gl.drawArrays(gl.POINTS,0,1);
       gl.uniform1i(p.at('MODE'),1);gl.uniform1i(p.at('DOTS'),0);gl.drawArraysInstanced(gl.LINE_STRIP,0,2,1);
     }
-    gl.disable(gl.DEPTH_TEST);gl.viewport(0,0,W,H);
+    gl.disable(gl.DEPTH_TEST);gl.viewport(0,0,W,H);gl.flush();
   }
   // Leave for the next thing, through the door of the present one.
   // How the way leads in, as the writer chose it: onward along the river, into
@@ -830,10 +880,12 @@ void main(){
       spot=next;
     }else course=null;
     to={thing:m,spot};
+    // The same picture seen anew (another part of it steps out) keeps the frame it has.
+    if(m.frame&&from.thing.frameOf===m.frameOf){m.frameGrown=from.thing.frameGrown;m.kept=true}
     if(fading){fading.p.drop();fading=null}
     if(crowd&&nextCrowd.standIn)fading={p:crowd.p,node:{thing:from.thing,spot:from.spot}};else crowd?.p.drop();
     crowd=nextCrowd;nextCrowd=null;
-    style=stay?0:(style+1+Math.floor(Math.random()*4))%5;if(m.kind==='model'){m.born=clock;m.hold=stay?1.4:3.1/quick}
+    style=ARRIVALS[m.arrive]||(stay?0:(style%5+1+Math.floor(Math.random()*4))%5);if(m.kind==='model'){m.born=clock;m.hold=stay?1.4:3.1/quick}
     // The story begins with the part that is spoken about.
     if(m.kind==='mech'&&!m.met){m.met=true;const at=m.mech?.beats?.find(b=>b[2]===m.lead)?.[0]||0;m.born=clock+(stay?2.1:3.5)/(quick*lookPace)*.72-at}
     if((move==='dive'||move==='pull')&&!absorb){
@@ -924,7 +976,7 @@ void main(){
     const {halfW,halfH}=view(),pose=floatOf(node.thing,node.spot,true),t=pose.turn,h=halfH*2*1.22,wide=Math.min(h*ratio,halfW*2*1.15),drift=Math.sin(clock*.043)*.12*halfW;
     gl.useProgram(pane.program);lensOf(pane,basis);
     load(pane,'AT',sub(add(add(pose.at,t.slice(0,3),away*halfW*.62+drift),t.slice(3,6),halfH*.16),eye));load(pane,'TURN',t);load(pane,'BOX',[wide,wide/ratio]);load(pane,'CUT',[0,0,1,1]);load(pane,'CORE',[.5,.5]);load(pane,'TIME',clock*.5);load(pane,'SHOW',1);load(pane,'RATIO',ratio);load(pane,'BREATH',0);load(pane,'SOFT',1.1);load(pane,'VEIL',1);load(pane,'SOLO',amount);load(pane,'TIDY',0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,node.thing);
-    for(const k of ['CUTOUT','RAISED','LAYER','EDGE'])gl.uniform1i(pane.at(k),0);
+    for(const k of ['CUTOUT','RAISED','LAYER','ARRIVE'])gl.uniform1i(pane.at(k),0);gl.uniform1i(pane.at('EDGE'),4);load(pane,'HOLE',0); // an echo stays a haze
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,blank);gl.uniform1i(pane.at('MASK'),1);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(pane.at('IMG'),0);
     // Light on light: a trace never covers what it lies on.
     gl.blendFunc(gl.ONE,gl.ONE);gl.drawArrays(gl.TRIANGLES,0,72*54*6);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -934,7 +986,8 @@ void main(){
     const here=echoHere,age=memory?clock-memory.born:0;
     memoryAmount=smooth(age/3)*(1-.75*smooth((age-9)/10));
     if(memory&&memory.thing!==node.thing&&trace(memory.thing))drawEcho(trace(memory.thing),memory.thing.ratio,strength*.15*here*memoryAmount,memory.side,node,basis);
-    if(lastMemory&&travel<1&&lastMemory.thing!==node.thing&&trace(lastMemory.thing))drawEcho(trace(lastMemory.thing),lastMemory.thing.ratio,strength*.15*here*lastMemory.amount,lastMemory.side,node,basis);
+    // The trace of the scene before fades where it hung, beside the scene that is left; it does not leap to the new one.
+    if(lastMemory&&travel<1&&lastMemory.thing!==node.thing&&lastMemory.thing!==from.thing&&trace(lastMemory.thing))drawEcho(trace(lastMemory.thing),lastMemory.thing.ratio,strength*.15*lastMemory.amount*(1-smooth(travel/.4)),lastMemory.side,from.spot===to.spot?node:from,basis);
     const f=foretold,key=trace(f);
     if(key&&f!==node.thing)drawEcho(key,f.ratio,strength*.17*smooth(foreseen)*here,memory?-memory.side:side?-side:1,node,basis);
     if(ghost&&ghost.thing!==node.thing&&trace(ghost.thing))drawEcho(trace(ghost.thing),ghost.thing.ratio,strength*.17*smooth(Math.max(0,ghost.amount))*here,ghost.side,node,basis);
@@ -949,11 +1002,13 @@ void main(){
     load(pane,'CORE',core);load(pane,'TIME',clock);load(pane,'SHOW',show);load(pane,'RATIO',box[0]/box[1]);
     const age=node===to&&travel>=1?clock-arrived:node===from?9:0;
     load(pane,'BREATH',m.kind==='cut'?0:.02+.07*(1-Math.exp(-age/11))+.012*Math.sin(clock*.27));
-    gl.uniform1i(pane.at('CUTOUT'),m.kind==='cut'?1:0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,m);gl.uniform1i(pane.at('EDGE'),Math.max(0,edge));load(pane,'VEIL',m.behind?m.kind==='mech'||m.kind==='marks'?.20:.30:1.06);load(pane,'SOFT',m.behind?2.6:0);
+    const plate=plated(m);
+    gl.uniform1i(pane.at('CUTOUT'),m.kind==='cut'?1:0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,m);gl.uniform1i(pane.at('EDGE'),Math.max(0,edge));load(pane,'VEIL',plate?1.02:m.behind?m.kind==='mech'||m.kind==='marks'?.20:.30:1.06);load(pane,'SOFT',plate?0:m.behind?2.6:0);
+    gl.uniform1i(pane.at('ARRIVE'),node===to&&travel<1?ARRIVALS[m.arrive]||0:0);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,m.photo);gl.uniform1i(pane.at('IMG'),0);
     gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1i(pane.at('RAISED'),0);load(pane,'SOLO',1);load(pane,'TIDY',m.work&&m.kind==='photo'?1:0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'BUMP',.24);load(pane,'MELT',meltNow);load(pane,'DRIFT',clock);
-    if(m.work)load(pane,'BREATH',0);
+    gl.uniform1i(pane.at('RAISED'),0);load(pane,'SOLO',1);load(pane,'TIDY',m.work&&m.kind==='photo'||plate?1:0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'BUMP',.24);load(pane,'MELT',meltNow);load(pane,'DRIFT',clock);
+    if(m.work||plate)load(pane,'BREATH',0);
     if(m.part&&m.kind==='photo')return drawLayers(m,pose,box,cut,node,show,basis);
     const deep=m.mask&&m.kind==='photo';
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,m.mask||blank);gl.uniform1i(pane.at('MASK'),1);
@@ -976,9 +1031,11 @@ void main(){
   function drawLayers(m,pose,box,cut,node,show,basis){
     const l=layersOf(m,box,cut),t=pose.turn,n=t.slice(6,9),mesh=()=>gl.drawArrays(gl.TRIANGLES,0,72*54*6),tex=v=>{gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,v)};
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,blank);gl.uniform1i(pane.at('MASK'),1);gl.uniform1i(pane.at('LAYER'),0);load(pane,'BUMP',0);load(pane,'BREATH',0);
-    load(pane,'AT',sub(add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),eye));load(pane,'BOX',box.map(v=>v*l.rear[1]));load(pane,'TIDY',m.work?1-l.R:0);
+    load(pane,'AT',sub(add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),eye));load(pane,'BOX',box.map(v=>v*l.rear[1]));load(pane,'TIDY',m.work?1:0);
     // A studio backdrop dissolves as the figure steps out; a real place stays behind it, softened.
-    if(l.R>0&&!(m.plain&&l.R>.98)){tex(m.back);load(pane,'VEIL',mix(1.06,.74,l.R));load(pane,'SOFT',l.R*(m.work?.9:1.6));load(pane,'DROP',.55*l.R);const gone=Math.max(m.plain?1:0,m.work?0:.94*paperNow);if(gone)load(pane,'SOLO',1-gone*l.R);mesh();load(pane,'DROP',0);load(pane,'SOLO',1)}
+    if(l.R>0&&!(m.plain&&l.R>.98)){tex(m.back);load(pane,'VEIL',mix(1.06,.74,l.R));load(pane,'SOFT',l.R*.35);load(pane,'DROP',.55*l.R);load(pane,'HOLE',smooth(l.R*1.6));
+      {const at0=add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),v=sub(eye,at0),far=Math.max(.2,v[0]*n[0]+v[1]*n[1]+v[2]*n[2]),px=(v[0]*t[0]+v[1]*t[1]+v[2]*t[2])/far,py=(v[0]*t[3]+v[1]*t[4]+v[2]*t[5])/far,d=.085*l.R;
+        load(pane,'DEEP',[px*d/(box[0]*l.rear[1])*cut[2],-py*d/(box[1]*l.rear[1])*cut[3]])}const gone=Math.max(m.plain?1:0,m.work?0:.94*paperNow);if(gone)load(pane,'SOLO',1-gone*l.R);mesh();load(pane,'DROP',0);load(pane,'HOLE',0);load(pane,'SOLO',1)}
     if(node===to&&l.R>.02){echoes(node,basis,l.R);gl.uniform1i(pane.at('EDGE'),Math.max(0,edge));load(pane,'TURN',pose.turn);load(pane,'AT',sub(add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),eye));load(pane,'BOX',box.map(v=>v*l.rear[1]));load(pane,'CUT',cut);load(pane,'SHOW',show);load(pane,'TIME',clock);load(pane,'RATIO',box[0]/box[1]);load(pane,'SOLO',1);treated(pane,m)}
     load(pane,'WRAP',airNow);
     tex(m.photo);load(pane,'SOFT',0);load(pane,'VEIL',1.06);
@@ -1017,7 +1074,8 @@ void main(){
     if(round){
       const box=boxOf(m),{fore,lift}=layersOf(m,box,cutOf(m,box));
       at=add(add(add(at,t.slice(0,3),fore[0]),t.slice(3,6),fore[1]),t.slice(6,9),lift[0]*.8);load(strokeP,'SCALE',[fore[3],-fore[3]]);load(strokeP,'OFF',[0,0]);
-    }else if(m.kind==='photo'){
+    }else if(m.kind==='photo'||plated(m)){
+      if(m.behind)at=floatOf(m,node.spot,true).at;
       const box=boxOf(m),cut=cutOf(m,box);let k=1,up=0,back=0;
       if(m.part){const r=layersOf(m,box,cut).rear;up=r[0];k=r[1];back=r[2]}
       at=add(add(at,t.slice(3,6),up),t.slice(6,9),back);
@@ -1144,7 +1202,7 @@ void main(){
     // One weather ends before another begins.
     if(driftKind!==driftTo){driftNow-=raw*.8;if(driftNow<=0){driftNow=0;driftKind=driftTo}}else driftNow=Math.min(driftKind?1:0,driftNow+raw*.45);
     // While curves leave a picture, the river itself steps back a little.
-    led+=((to.thing.lines&&travel>=1?followNow*Math.min(1,to.thing.grown||0):0)-led)*Math.min(1,raw*1.1);if(to.thing.lines&&travel>=1)to.thing.grown=Math.min(1,(to.thing.grown||0)+raw/2.3);if(to.thing.frame&&travel>.6)to.thing.frameGrown=Math.min(1,(to.thing.frameGrown||0)+raw/3.4);
+    led+=((to.thing.lines&&travel>=1?followNow*Math.min(1,to.thing.grown||0):0)-led)*Math.min(1,raw*1.1);if(to.thing.lines&&travel>=1)to.thing.grown=Math.min(1,(to.thing.grown||0)+raw/2.3);if(to.thing.frame&&travel>.03)to.thing.frameGrown=Math.min(1,(to.thing.frameGrown||0)+raw/1.5);
     // The river leads from scene to scene. Once one has arrived it only supports
     // it: dimmer, slower and thinner, until the way goes on. What is made of the
     // river's own grains keeps them.
@@ -1170,14 +1228,16 @@ void main(){
     gl.uniform1i(river.at('MODE'),1);gl.uniform1i(river.at('DOTS'),0);gl.drawArraysInstanced(gl.LINE_STRIP,0,140,52*Math.round(clamp(7*density,2,7)));
     const rise=smooth((travel-(moving?.36:.22))/(moving?.64:.78)),fall=1-smooth(travel/(moving?.7:.74));
     if(!(to.thing.part&&to.thing.kind==='photo'))echoes(to,basis);
-    if(travel<1&&to.thing.behind)drawPhoto(to,rise,basis);
+    // A framed picture: the frame is drawn first, then the picture comes into it.
+    const framed=to.thing.frame&&!to.thing.kept?Math.min(smooth((travel-.5)/.5),smooth(((to.thing.frameGrown||0)-.6)/.4)):rise;
+    if(travel<1&&to.thing.behind)drawPhoto(to,framed,basis);
     if(travel<1&&from.thing!==to.thing&&parting){const k=trace(parting.thing);if(k)drawEcho(k,parting.thing.ratio,.17*smooth(parting.amount)*(1-smooth(travel/.55)),parting.side,from,basis)}
     if(travel<1&&from.thing!==to.thing)drawPhoto(from,fall,basis);
-    if(travel>=1||!to.thing.behind)drawPhoto(to,rise,basis);
+    if(travel>=1||!to.thing.behind)drawPhoto(to,framed,basis);
     if(travel<1&&from.thing!==to.thing)drawStrokes(from,1-smooth(travel/.5),basis);
     drawStrokes(to,1-.4*settled,basis);
-    if(travel<1&&from.thing!==to.thing)drawFrame(from,fall,basis);
-    drawFrame(to,rise,basis);
+    if(travel<1&&from.thing!==to.thing&&!to.thing.kept)drawFrame(from,fall,basis);
+    drawFrame(to,to.thing.kept?1:smooth(travel/.18),basis);
     const strength=quality<.72?.6:1;
     if(travel<1&&from.thing!==to.thing)drawSolid(from,1-smooth(travel/.35),basis);
     drawSolid(to,smooth((travel-.72)/.28),basis);

@@ -230,11 +230,11 @@ test('a stored machine is found by many names, and never another machine',()=>{
   assert.equal(kit.ready().length,2);fs.rmSync(folder,{recursive:true});
 });
 test('Each scene may have its own composition and way in, within what the page shows well',async()=>{
-  const s=studio({hand:async r=>r.viewerSays?[row({frame:{text:'right',size:9,picture:'wide',other:1},move:'dive'}),row({frame:{text:'under',size:'big'},move:'fly'})].join(''):row(),mind:async()=>''}),c=s.open({});
+  const s=studio({hand:async r=>r.viewerSays?[row({say:'The temple was never built.',frame:{text:'right',size:9,picture:'wide',photo:'plate',other:1},move:'dive',arrive:'rise',key:'never built'}),row({say:'A dome over terraces.',frame:{text:'under',size:'big',photo:'wall'},move:'fly',arrive:'jump',key:'a tower'})].join(''):row(),mind:async()=>''}),c=s.open({});
   c.connect('en');await tick(10);await c.say('an eye');await tick(20);
   const [first,second]=c.snapshot().steps.slice(-2);
-  assert.deepEqual(first.frame,{text:'right',size:1.35,picture:'wide'});assert.equal(first.move,'dive');
-  assert.equal(second.frame,undefined,'nothing usable, nothing kept');assert.equal(second.move,undefined);c.close();
+  assert.deepEqual(first.frame,{text:'right',size:1.35,picture:'wide',photo:'plate'});assert.equal(first.move,'dive');assert.equal(first.arrive,'rise');assert.equal(first.key,'never built');
+  assert.equal(second.frame,undefined,'nothing usable, nothing kept');assert.equal(second.move,undefined);assert.equal(second.arrive,undefined);assert.equal(second.key,undefined,'key words must stand in the sentence');c.close();
 });
 test('Zooming into a picture shows that region of it at once, sharp, and says what is there',async()=>{
   const field={id:'p1',url:'https://x.example/p1.jpg',title:'Rye field',author:'A',license:'CC0'};

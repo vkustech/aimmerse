@@ -69,6 +69,26 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 .door:after{background:var(--accent);top:7px;height:20px}
 .door b{color:var(--accent-text,var(--accent));padding:0 14px 14px 0}
 @keyframes call{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 16%,transparent)}}
+/* The sign of the way onward says how it will lead: inward, outward, around, or by fading. */
+.door[data-move=dive]:before{animation:inward 2.2s ease-in infinite}
+.door[data-move=pull]:before{animation:outward 2.4s ease-out infinite}
+.door[data-move=turn]:before{border-right-color:transparent;border-bottom-color:transparent;animation:around 2.8s linear infinite}
+.door[data-move=dissolve]:before{border-style:dotted;animation:waver 3s ease-in-out infinite}
+@keyframes inward{0%{transform:scale(1.9);opacity:0}35%{opacity:1}100%{transform:scale(.35);opacity:.9}}
+@keyframes outward{0%{transform:scale(.4);opacity:1}100%{transform:scale(2);opacity:0}}
+@keyframes around{to{transform:rotate(360deg)}}
+@keyframes waver{50%{opacity:.25;transform:scale(1.25)}}
+/* Key words of a sentence. */
+.leaf .w.k{color:var(--accent-text,var(--accent));animation:arrive .78s cubic-bezier(.16,.8,.3,1) forwards,glint 1.6s ease-out forwards;animation-delay:calc(var(--i)*52ms + 60ms),calc(var(--i)*52ms + 500ms)}
+@keyframes glint{0%{text-shadow:0 0 .5em color-mix(in srgb,var(--accent) 80%,transparent)}100%{text-shadow:0 0 0 transparent}}
+/* The word that leads on. */
+.leaf .w.lead{cursor:pointer;background:linear-gradient(var(--accent),var(--accent)) 0 100%/0 1.5px no-repeat;animation:arrive .78s cubic-bezier(.16,.8,.3,1) forwards,thread 1.1s .1s cubic-bezier(.3,0,.2,1) forwards;animation-delay:calc(var(--i)*52ms + 60ms),.1s;padding-bottom:.04em}
+.leaf .w.lead.k{animation:arrive .78s cubic-bezier(.16,.8,.3,1) forwards,thread 1.1s .1s cubic-bezier(.3,0,.2,1) forwards}
+@keyframes thread{to{background-size:100% 1.5px}}
+/* The sentence forms the way its scene does. */
+.leaf[data-arrive=fall] .w{transform:translateY(-.5em) scale(.97)}
+.leaf[data-arrive=sweep] .w{transform:translateX(-.7em);animation-delay:calc(var(--i)*74ms + 60ms)}
+.leaf[data-arrive=bloom] .w{transform:scale(.72)}
 .ring{position:absolute;width:10px;height:10px;margin:-5px;border-radius:50%;border:1.5px solid var(--ink);animation:ring 1.5s ease-out forwards}
 @keyframes ring{to{transform:scale(13);opacity:0}}
 

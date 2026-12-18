@@ -522,8 +522,12 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(['left','right','top','center'].includes(f.text))frame.text=f.text;
     if(Number.isFinite(f.size))frame.size=Math.round(Math.min(1.35,Math.max(.8,f.size))*100)/100;
     if(['small','near','wide'].includes(f.picture))frame.picture=f.picture;
+    if(f.photo==='plate'||f.photo==='behind')frame.photo=f.photo;
     if(Object.keys(frame).length)step.frame=frame;
     if(['travel','dive','pull','turn','dissolve'].includes(raw.move))step.move=raw.move;
+    if(['rise','fall','sweep','bloom'].includes(raw.arrive))step.arrive=raw.arrive;
+    // The words of the sentence that carry it: a number, a name, the point. Its own words only.
+    const key=text(raw.key,36);if(key&&step.say.includes(key)&&key.length<=step.say.length*.5&&key.split(/\s+/).length<=4)step.key=key;
     step.mech=text(raw.mechanism,600);if(raw.close===true)step.close=true;if(step.mech)step.part=text(raw.part,60);
     const science=/\b(atoms?|molecules?|molecular|reactions?|bonds?|crystals?|ions?|electrons?|protons?|neutrons?|nucle\w*|orbits?|planets?|moons?|stars?|galax\w*|solar system|comets?|asteroids?|chemical|isotopes?)\b/i,device=/\b(gears?|grinders?|burrs?|engines?|pistons?|locks?|keys?|bearings?|escapement|cranks?|shafts?|valves?|pumps?|motors?|machines?|clocks?|watch|levers?|springs?|turbines?|mechanism|tools?|bicycles?|cams?)\b/i;
     if(step.build&&!step.mech&&(device.test(step.build)||!science.test(step.build))){step.mech=step.build;delete step.build}

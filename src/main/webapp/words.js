@@ -86,8 +86,12 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     leave();
     if(step.card){card=sheet(step);leaf=card.box;host.append(leaf);leaf.step=step;offers(step);return}
     leaf=node('section','leaf'+(step.place?' quiet':''));
+    // The words that carry the sentence are told apart: by colour, and by coming last.
+    const at=step.key?step.say.indexOf(step.key):-1,end=at+(step.key||'').length;let from=0,keys=0;
+    if(step.arrive)leaf.dataset.arrive=step.arrive;
     step.say.split(/\s+/).forEach((word,i,all)=>{
-      const w=node('span','w',word+(i<all.length-1?' ':''));w.style.setProperty('--i',i);leaf.append(w);
+      const start=step.say.indexOf(word,from);from=start+word.length;
+      const key=at>=0&&start<end&&from>at,w=node('span','w'+(key?' k':''),word+(i<all.length-1?' ':''));w.style.setProperty('--i',key?all.length+2+keys++:i);leaf.append(w);
     });
     // Names with a word about each, under the sentence that sums them up.
     if(step.list){
@@ -96,6 +100,17 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       leaf.classList.add('listed');leaf.append(all);
     }
     host.append(leaf);leaf.step=step;stand();
+    // A number among the key words counts up to itself as it arrives.
+    if(!still.matches)for(const w of leaf.querySelectorAll('.w.k')){
+      const m=/^(\D*?)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)([.,]\d+)?(.*)$/s.exec(w.textContent);if(!m)continue;
+      const whole=m[2].replace(/\D/g,''),to=Number(whole+(m[3]?'.'+m[3].slice(1):'')),places=m[3]?m[3].length-1:0;if(!Number.isFinite(to)||whole.length>9)continue;
+      // A year is not an amount: it runs up from a few decades before.
+      const year=!places&&whole.length===4&&to>=1000&&to<=2100&&!/[ \u00a0\u202f]/.test(m[2]),from=year?to-40:0,sep=/[ \u00a0\u202f]/.exec(m[2])?.[0];
+      const show=v=>{let s=v.toFixed(places),[a,b]=s.split('.');if(sep)a=a.replace(/\B(?=(\d{3})+$)/g,sep);else a=a.padStart(m[2].length>1&&m[2][0]==='0'?m[2].length:0,'0');return m[1]+a+(b?m[3][0]+b:'')+m[4]};
+      const wait=(Number(w.style.getPropertyValue('--i'))||0)*52+120,t0=performance.now()+wait,span=900,final=w.textContent;w.style.minWidth=w.offsetWidth+'px';
+      const tick=t=>{if(!w.isConnected)return;const u=Math.min(1,Math.max(0,(t-t0)/span)),e=1-(1-u)**3;w.textContent=u<1?show(from+(to-from)*e):final;if(u<1)requestAnimationFrame(tick);else w.style.minWidth=''};
+      w.textContent=show(from);requestAnimationFrame(tick);
+    }
   }
   // Credits, names and numbers belong to the picture and come with it. They
   // are redrawn if the picture becomes a better one.
@@ -181,9 +196,25 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     }
   }
   // The next subject, named where it already gathers in the present one.
+  // If the sentence already names what comes next, that word shows the way: a
+  // thread is drawn under it, and pressing it goes there.
+  const stem=w=>w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  function lead(next){
+    if(!leaf||card||leaf.ledFor===next.id)return;leaf.ledFor=next.id;
+    for(const w of leaf.querySelectorAll('.w.lead'))w.classList.remove('lead');
+    const keys=String(next.focus||'').split(/\s+/).map(stem).filter(k=>k.length>=4);
+    for(const w of leaf.querySelectorAll('.w')){
+      const s=stem(w.textContent);if(s.length<4)continue;
+      if(!keys.some(k=>{let n=0;while(n<k.length&&n<s.length&&k[n]===s[n])n++;return n>=Math.max(4,Math.min(k.length,s.length)-2)}))continue;
+      // The thread lies under the word only, not under the space after it.
+      if(!w.classList.contains('k')&&/\s$/.test(w.textContent)){w.textContent=w.textContent.replace(/\s+$/,'');w.after(document.createTextNode(' '))}
+      w.classList.add('lead');w.onclick=e=>{e.stopPropagation();onDoor()};
+    }
+  }
   function door(next){
+    lead(next);
     if(pins.some(p=>p.door))return;
-    const n=node('button','mark door '+(leaf?.step?.photo?.door?over(leaf.step,leaf.step.photo.door):''));n.type='button';n.append(node('b','',next.focus));
+    const n=node('button','mark door '+(leaf?.step?.photo?.door?over(leaf.step,leaf.step.photo.door):''));n.type='button';n.append(node('b','',next.focus));if(next.move)n.dataset.move=next.move;
     n.onclick=e=>{e.stopPropagation();onDoor()};
     stage.call();pin(n,()=>place(stage.door),900);pins.at(-1).door=true;
   }
