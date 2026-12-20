@@ -10,13 +10,14 @@ import {model} from './model.js';
 import {mapOf} from './maps.js';
 import * as voices from './voices.js';
 import * as sources from './sources.js';
-import {things,digest} from './sources.js';
+import {things,named,digest} from './sources.js';
 import * as looks from './look.js';
 import * as study from './study.js';
 import * as webTools from './web.js';
 import * as tongues from './tongues.js';
 import {home} from './home.js';
 import kit from './mechanism.cjs';
+import {questionOf} from './journey.js';
 const text=(v,max)=>typeof v==='string'&&v.trim()?v.replace(/[\u0000-\u001f‪-‮⁦-⁩]/g,' ').replace(/\s+/g,' ').trim().slice(0,max):undefined;
 const point=v=>Array.isArray(v)&&v.length===2&&v.every(n=>Number.isFinite(n)&&n>=0&&n<=1000)?v.map(n=>n/1000):undefined;
 function figure(raw){
@@ -85,7 +86,14 @@ function placeOf(raw,info){
   const args=v=>Object.fromEntries(Object.entries(v&&typeof v==='object'&&!Array.isArray(v)?v:{}).filter(([k,v])=>known.has(k)&&v!==''&&v!==null));
   const choices=(list,n)=>(Array.isArray(list)?list:[]).filter(c=>Array.isArray(c)&&text(c[0],26)).slice(0,n).map(([label,a])=>({label:text(label,26),args:args(a)}));
   const tabs=choices(raw.tabs,7);
-  return {tool:tool.name,args:args(raw.args),tabs:tabs.length?tabs:[{label:'',args:{}}],sorts:choices(raw.sorts,4),basket:raw.basket===true,pages:known.has('page')};
+  return {tool:tool.name,args:args(raw.args),tabs:tabs.length?tabs:[{label:'',args:{}}],sorts:choices(raw.sorts,4),basket:raw.basket===true,pages:known.has('page'),
+    // What the records leave unsaid about their prices: the money they are in, and what one price is for.
+    ...(/^[A-Z]{3}$/.test(raw.currency||'')?{currency:raw.currency}:{}),...(text(raw.per,12)?{per:text(raw.per,12)}:{})};
+}
+// A place made of pages: each tab is a page that lists goods for programs.
+function pagePlace(raw,allowed){
+  const tabs=(Array.isArray(raw?.pages)?raw.pages:[]).slice(0,7).map(p=>{const [label,url]=Array.isArray(p)?p:['',p];try{return {label:text(String(label||''),26)||'',args:{},page:allowed(String(url))}}catch{}}).filter(Boolean);
+  if(tabs.length)return {web:true,tabs,sorts:[],basket:raw.basket===true,pages:false};
 }
 // What Hand adds to something the viewer has opened.
 function cardOf(raw){
@@ -99,7 +107,7 @@ function cardOf(raw){
 function graphOf(raw){
   const seen=new Set(),nodes=[];
   for(const n of (Array.isArray(raw?.nodes)?raw.nodes:[]).slice(0,9)){
-    const id=text(String((Array.isArray(n)?n[0]:n)??''),12),label=text(String((Array.isArray(n)?n[1]??n[0]:n)??''),18);
+    const id=text(String((Array.isArray(n)?n[0]:n)??''),12),label=text(String((Array.isArray(n)?n[1]??n[0]:n)??''),26);
     if(id&&label&&!seen.has(id)){seen.add(id);nodes.push({id,label})}
   }
   if(nodes.length<3)return;
@@ -141,7 +149,13 @@ function listOf(raw){
   const rows=raw.rows.map(r=>Array.isArray(r)?[text(String(r[0]??''),56),text(String(r[1]??''),72)]:typeof r==='string'?[text(r,90)]:[]).filter(r=>r[0]).slice(0,8);
   if(rows.length>1)return {...(text(raw.title,60)?{title:text(raw.title,60)}:{}),ordered:raw.ordered===true,rows};
 }
-function channel({models,pictures,publish,source,info,debug=false,reserve=5,batch=5,names={},look:saved,references,brands=looks.brandOf,openSource=sources.source}){
+function channel({models,pictures,publish,source,info,debug=false,reserve=5,batch=5,names={},look:saved,references,brands=looks.brandOf,openSource=sources.source,register=webTools.register}){
+  const openIt='Open this source for them. If it lists things to look through, choose among or gather (goods, rooms, options, services, with or without pictures), build a place from it first. If it holds documents, knowledge or numbers, ask it now for what they want with a need line and answer from what it says.';
+  // Everyone who works here, so that all can be given another model at once.
+  const seen=[],heardIn=new Map();let showing=null;
+  // What the viewer typed, by the era it began: a saved journey shows each question with its first answer.
+  const questions=new Map(),question=(at,text)=>{questions.set(at,questionOf(text));if(questions.size>40)questions.delete(questions.keys().next().value)};
+  const hired=new Set(),hire=spec=>{const r=models.role(spec);hired.add(r);return r};
   let mind,hand;
   // Sources stay joined once they are opened. The one named last stands in front;
   // an operation is carried out by whichever of them offers it.
@@ -152,19 +166,21 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   let speaking=null; // the source whose answer the steps being written rest on
   function cast(){
     const more=info?voices.live(info,[...joined.values()].map(j=>j.info).filter(i=>i!==info)):'';
-    mind=models.role({name:'mind',model:names.mind||'gpt-6.2-sol',system:voices.mind+more,effort:'medium',lasting:true,prime:true});
-    hand=models.role({name:'hand',model:names.hand||'gpt-6.2-sol',system:voices.hand+more,lasting:true,prime:true,limit:8});
+    mind=hire({name:'mind',model:()=>names.mind||'gpt-6.2-sol',system:voices.mind+more,effort:'medium',lasting:true,prime:true});
+    hand=hire({name:'hand',model:()=>names.hand||'gpt-6.2-sol',system:voices.hand+more,lasting:true,prime:true,limit:8});
   }
   cast();
-  const sculptor=models.role({name:'shape',model:names.hand||'gpt-6.2-sol',system:voices.sculptor,spare:2});
-  const builder=models.role({name:'build',model:names.hand||'gpt-6.2-sol',system:voices.builder});
+  const sculptor=hire({name:'shape',model:()=>names.hand||'gpt-6.2-sol',system:voices.sculptor,spare:2});
+  const builder=hire({name:'build',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder});
   // Devices and machines are built from real parts after a look at references;
   // approved ones are kept and come back at once.
   const workshop=study.studio({models,pictures,names,debug});
-  const eye=models.role({name:'eye',model:names.eye||'gpt-6.1-terra',system:voices.eye,spare:3});
+  const eye=hire({name:'eye',model:()=>names.eye||'gpt-6.1-terra',system:voices.eye,spare:3});
   // The open web: what was read is kept here, and models name it by short ids.
-  const scout=models.role({name:'scout',model:names.eye||'gpt-6.1-terra',system:voices.scout,web:true,spare:1});
+  const scout=hire({name:'scout',model:()=>names.eye||'gpt-6.1-terra',system:voices.scout,web:true,spare:1});
   const net=webTools.web(),numbers=new Map(),media=new Map(),links=new Set(),offered=new WeakMap();let ids=0;
+  // Sources the public register has named in this run. Only these may be joined on a writer's word, and only when the viewer asked or pressed.
+  const findable=new Set();let wanted=null;
   const keepId=(map,letter,value)=>{const id=letter+(++ids);map.set(id,value);if(map.size>160)map.delete(map.keys().next().value);return id};
   function offer(p){
     if(offered.has(p))return offered.get(p);
@@ -173,7 +189,9 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const sets=(p.numbers||[]).map(n=>{const items=nodes(n.items);if(items.length<2)return;const all=items.reduce((s,i)=>s+i.v,0);
       return {data:keepId(numbers,'d',{...n,items,source,base:/^files/.test(n.title)?p.base:undefined}),what:n.title,unit:n.unit,total:Math.round(all*100)/100,...(n.files?{files:n.files}:{}),largest:[...items].sort((a,b)=>b.v-a.v).slice(0,9).map(i=>i.n+(i.c?'/':'')+' '+Math.round(i.v*100)/100)}}).filter(Boolean);
     const pics=(p.pictures||[]).map(([alt,url,opens,own])=>{if(opens)links.add(opens);return {picture:keepId(media,'m',{id:pictures.name(url),url,title:alt||p.title,author:host,license:'',href:p.url,guest:true,...(own?{own:true}:{}),opens:opens!==p.url?opens:undefined}),shows:alt||'(no description)',...(opens&&opens!==p.url?{itsPage:opens}:{})}});
-    const out={page:p.url,title:p.title,...(p.about?{about:p.about}:{}),text:p.text,...(sets.length?{numbers:sets}:{}),...(pics.length?{pictures:pics}:{}),...(p.links?.length?{links:p.links.slice(0,24).map(([n,u])=>n+' '+u)}:{})};
+    // Goods a page lists for programs are real things here: they can be shown, opened and gathered.
+    for(const t of p.things||[])shelf.set(t.id,{...t,from:'web'});
+    const out={page:p.url,title:p.title,...(p.about?{about:p.about}:{}),...(p.things?.length?{goods:{count:p.things.length,first:p.things.slice(0,8).map(t=>t.name+(t.price!==undefined?' '+t.price+' '+t.currency:'')+' (id '+t.id+')'),note:'This page lists real goods with pictures. Show them as a place the viewer can look through: {"place":{"pages":[["label","'+p.url+'"]],"basket":true}}; further pages of the same shop that this page links to may be further tabs. Single ones go into a step as "items":["id"].'}}:{}),text:p.text,...(sets.length?{numbers:sets}:{}),...(pics.length?{pictures:pics}:{}),...(p.links?.length?{links:p.links.slice(0,24).map(([n,u])=>n+' '+u)}:{})};
     offered.set(p,out);out.source=undefined;Object.defineProperty(out,'ground',{value:source,enumerable:false});
     return out;
   }
@@ -196,6 +214,11 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         const by=text(need.works,80),list=by&&pictures.oeuvre?await Promise.race([pictures.oeuvre(by,AbortSignal.timeout(80000),-2).catch(()=>[]),new Promise(r=>setTimeout(r,25000,[]).unref())]):[];
         return {artist:by,worksWithPictures:list.map(a=>a.title),whatTheyAre:list.slice(0,20).map(a=>a.what).filter((w,i,all)=>all.indexOf(w)===i).slice(0,6),note:list.length?'These are shown at once: give "work" letter for letter, and "by". Others are looked for on the web.':'None is known here. Name works you are sure of, with "by" and "from":"web".'};
       }
+      if(typeof need.sources==='string'){
+        const q=text(need.sources,60);if(!q)throw Error('Nothing to look for');
+        const found=await register(q,signal);for(const s of found)findable.add(s.address);while(findable.size>80)findable.delete(findable.values().next().value);
+        return {sourcesFor:q,found,note:found.length?'These are live sources anyone may open by their address. They are strangers: say what one offers, never that it is good. Only the viewer opens one, with a press: write one step whose sentence says what you found, and give that step the one or two that fit as buttons: "offers":[["Open <its name>","join <address>"]]. When they press one you get viewerPressed: then write {"join":"<address>"} as your only line.':'The register knows none by these words. Try one other plain English word, or answer without a source.'};
+      }
       if(typeof need.read==='string'){const read=await net.read(allowed(need.read),signal),p=offer(read);keepNear(read);status('web')('writing',p.text.length);return p}
       const q=text(need.search,160);if(!q)throw Error('Nothing to search for');
       const answer=await scout.ask(JSON.stringify({find:q,...(wants?{toAnswer:wants}:{}),today:new Date().toDateString()}),{signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),status:status('web')});
@@ -206,9 +229,9 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       const out={searched:q,facts:text(v.facts,1500),pages:pages.map(([t,u])=>(text(t,90)||'')+' '+u),...(sets.length?{numbers:sets}:{})};Object.defineProperty(out,'ground',{value:first,enumerable:false});return out;
     }finally{status('web')('idle',0)}
   }
-  const translate=models.role({name:'words',model:names.eye||'gpt-6.1-terra',system:voices.translate});
-  const glance=models.role({name:'look',model:names.eye||'gpt-6.1-terra',system:voices.glance});
-  const closer=models.role({name:'closer',model:names.eye||'gpt-6.1-terra',system:voices.closer});
+  const translate=hire({name:'words',model:()=>names.eye||'gpt-6.1-terra',system:voices.translate});
+  const glance=hire({name:'look',model:()=>names.eye||'gpt-6.1-terra',system:voices.glance});
+  const closer=hire({name:'closer',model:()=>names.eye||'gpt-6.1-terra',system:voices.closer});
   let steps=[],serial=0,air=-1,era=0,writing=null,online=false,language='en',untold=[],misses=0,retry;
   const shelf=new Map(); // real things the source has shown, by id
   let did=[],basket=[],rethink; // what the viewer does is part of every thought
@@ -458,9 +481,9 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // No photograph shows it: Hand sculpts the subject itself.
   function bare(step){
     change(step,{photo:null});
-    if(step.see&&!unseen.includes(step.see)){unseen.push(step.see);if(unseen.length>12)unseen.shift()}
+    if(step.see&&!step.abstract&&!unseen.includes(step.see)){unseen.push(step.see);if(unseen.length>12)unseen.shift()}
     if(step.form||step.build||step.mech||step.fig||!lives.has(step.id)){lend(step);return Promise.resolve()}
-    step.form=step.see+(step.door?', with '+step.door:'');
+    step.form=step.abstract?step.focus+'. It illustrates: '+step.say:step.see+(step.door?', with '+step.door:'');
     publish('patch',{id:step.id,patch:{form:step.form}});lend(step);
     return sculpt(step,AbortSignal.any([lives.get(step.id).signal,AbortSignal.timeout(60000)])).catch(()=>change(step,{form:null}));
   }
@@ -559,12 +582,14 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     step.world=worldOf(raw.world)||(raw.place||raw.items?undefined:steps.findLast(s=>s.era===own&&!s.place&&!s.card)?.world);
     if(numbers.get(raw.fig?.data)?.source)step.source=numbers.get(raw.fig.data).source;
     if(media.has(raw.picture)){step.guest=raw.picture;step.see||=media.get(raw.picture).title}
-    const shop=raw.place&&offering(raw.place.tool),place=shop?placeOf(raw.place,shop.info):undefined;
-    if(place){place.from=keyOf(shop.source);step.place=place;step.things=[];delete step.form;delete step.fig;step.source={title:hostOf(shop.info),live:true}}
+    const shop=raw.place&&offering(raw.place.tool),place=shop?placeOf(raw.place,shop.info):raw.place?.pages?pagePlace(raw.place,allowed):undefined;
+    if(place){place.from=shop?keyOf(shop.source):'web';step.place=place;step.things=[];delete step.form;delete step.fig;step.source=shop?{title:hostOf(shop.info),live:true}:{title:new URL(place.tabs[0].page).hostname.replace(/^www\./,''),href:place.tabs[0].page,live:true}}
     const items=place?[]:(Array.isArray(raw.items)?raw.items:[]).map(id=>shelf.get(String(id))).filter(Boolean).slice(0,5);
     if(items.length)step.things=shown(items);
     // The same request may rightly bring the same place again. A thought may not repeat.
-    if(!step.focus||!step.say||!step.see&&!step.work&&!step.things&&!step.fig&&!step.map&&!step.list&&!step.code&&!graphOf(raw.graph)||!place&&steps.some(s=>s.say===step.say))return;
+    if(!step.focus||!step.say||!place&&steps.some(s=>s.say===step.say)){if(debug)console.log(from,'step left out:',!step.focus||!step.say?'no focus or sentence':'said before','|',JSON.stringify(raw).slice(0,200));return}
+    // A sentence that names nothing to show is never thrown away: the points sculpt what it is about.
+    if(!step.see&&!step.work&&!step.things&&!step.fig&&!step.map&&!step.list&&!step.code&&!graphOf(raw.graph)){step.see=step.focus;step.abstract=true;if(debug)console.log(from,'names nothing to show, it will be sculpted:',step.focus)}
     const twin=!place&&!step.things&&saidAlready(step.say);
     if(twin){if(debug)console.log(from,'says it again, left out:',step.say,'=',twin.say);return}
     if(raw.fromSource===true&&info&&!raw.fromWeb)step.source={title:hostOf(speaking||info),href:items.length===1?items[0].href:undefined,live:true};
@@ -581,6 +606,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(['rise','fall','sweep','bloom'].includes(raw.arrive))step.arrive=raw.arrive;
     // The words of the sentence that carry it: a number, a name, the point. Its own words only.
     const key=text(raw.key,36);if(key&&step.say.includes(key)&&key.length<=step.say.length*.5&&key.split(/\s+/).length<=4)step.key=key;
+    // Ways on that belong to this very step: it carries their buttons from the start.
+    {const own=(Array.isArray(raw.offers)?raw.offers:[]).filter(o=>Array.isArray(o)&&text(o[0],32)&&text(o[1],240)).slice(0,2).map(o=>({label:text(o[0],32),means:text(o[1],240)}));if(own.length)step.offers=own}
     step.mech=text(raw.mechanism,600);if(raw.close===true)step.close=true;if(step.mech)step.part=text(raw.part,60);
     const science=/\b(atoms?|molecules?|molecular|reactions?|bonds?|crystals?|ions?|electrons?|protons?|neutrons?|nucle\w*|orbits?|planets?|moons?|stars?|galax\w*|solar system|comets?|asteroids?|chemical|isotopes?)\b/i,device=/\b(gears?|grinders?|burrs?|engines?|pistons?|locks?|keys?|bearings?|escapement|cranks?|shafts?|valves?|pumps?|motors?|machines?|clocks?|watch|levers?|springs?|turbines?|mechanism|tools?|bicycles?|cams?)\b/i;
     if(step.build&&!step.mech&&(device.test(step.build)||!science.test(step.build))){step.mech=step.build;delete step.build}
@@ -611,7 +638,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         }
         steps=steps.filter(s=>s!==step);publish('drop',{id:step.id});
         // The writers hear why, and answer another way: nobody is left before an empty screen.
-        troubles.push({kind:'a place did not open',what:step.focus,detail:'"'+step.place.tool+'" gave nothing to put on a shelf ('+why.slice(0,80)+'). A place needs records with an id, a name and a picture each. Ask this source with a need line and answer in ordinary steps instead.'});
+        troubles.push({kind:'a place did not open',what:step.focus,detail:'"'+step.place.tool+'" gave nothing to put on a shelf ('+why.slice(0,80)+'). A place needs a list of records that each have a name and a price, a picture or a line about themselves. Ask this source with a need line and answer in ordinary steps instead.'});
         if(troubles.length>5)troubles.shift();feed({viewer:'asked for something that a place could not show'});
       })();
       return step;
@@ -631,7 +658,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     // A work of art may wait its turn for the encyclopedia: shown late is better than not at all.
     const signal=AbortSignal.any([life.signal,AbortSignal.timeout(step.work?100000:60000)]);
     // The viewer may want fewer photographs: then the subject is sculpted instead.
-    const sculpted=!step.work&&look.photos==='never'||!step.work&&look.photos==='rarely'&&step.id%3;
+    const sculpted=!!step.abstract||!step.work&&look.photos==='never'||!step.work&&look.photos==='rarely'&&step.id%3;
     const seek=()=>illustrate(step,search,signal).catch(error=>{
       if(debug&&!signal.aborted)console.log('picture:',step.see,error.message);
       if(step.work)return without(step);
@@ -662,11 +689,14 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     Promise.all(work).then(()=>{change(step,{done:true})});
     return step;
   }
-  const shown=list=>list.map(({image,...rest})=>({...rest,picture:pictures.adopt({id:pictures.name(image),url:image})}));
+  // What goes to the page: a thing with its picture, or without one as it is; never the whole record.
+  const shown=list=>list.map(({image,record,guest,...rest})=>image?{...rest,picture:pictures.adopt({id:pictures.name(image),url:image,...(guest?{guest:true,title:rest.name,author:'',license:'',href:rest.href}:{})})}:rest);
+  // Real things in an answer: those with pictures of their own, or else the named records it lists.
+  const thingsOf=(result,of,place)=>{let found=[...things(result,of.source.pictured).values()];if(!found.length)found=[...named(result).values()].map(t=>t.price!==undefined?{...t,currency:t.currency||place?.currency,unit:t.unit||place?.per}:t).map(t=>t.price!==undefined&&!t.currency?(({price,unit,...rest})=>rest)(t):t);return found.map(t=>({...t,from:keyOf(of.source)}))};
   // The viewer works in a place. No model takes part, so it answers at once.
   async function browse(id,{tab=0,sort=0,page=1}){
     const step=steps.find(s=>s.id===id),place=step?.place;
-    const of=place&&(joined.get(place.from)||(source&&{source,info}));
+    const of=place&&(place.web?{web:true}:joined.get(place.from)||(source&&{source,info}));
     if(!of)throw Error('No such place');
     if(page>1)note('asked for more of "'+(place.tabs[tab]?.label||step.focus)+'"');
     else if(step.done&&(step.seenTab??0)!==tab)note('went to "'+place.tabs[tab]?.label+'" in '+step.focus);
@@ -675,8 +705,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     status('source')('asked',0);
     try{
       const args={...place.args,...place.tabs[tab]?.args,...place.sorts[sort]?.args,...(place.pages&&page>1?{page}:{})};
-      const result=await of.source.call(place.tool,args,AbortSignal.timeout(12000));
-      const found=[...things(result,of.source.pictured).values()].map(t=>({...t,from:keyOf(of.source)}));
+      // A place of pages reads the page of the tab; a place of a source asks the source.
+      const found=of.web?((await net.read(place.tabs[tab].page,AbortSignal.timeout(14000))).things||[]).map(t=>({...t,from:'web'})):thingsOf(await of.source.call(place.tool,args,AbortSignal.timeout(12000)),of,place);
       for(const t of found)shelf.set(t.id,t);
       if(debug)console.log('place',place.tool,JSON.stringify(args).slice(0,180),'->',found.length,'things');
       if(!found.length)throw Error('Nothing to show');
@@ -798,7 +828,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // broken control no more often than every twenty seconds.
   const troubles=[],heard=new Map();let mended=0;
   const broken=kind=>/^(dead press|repeated presses)$/.test(kind);
-  const doings=()=>({...(did.length?{viewerDidLately:did.slice(-8)}:{}),...(basket.length?{viewerHasGathered:basket.map(i=>i.name+(i.count>1?' x '+i.count:''))}:{})});
+  const doings=()=>({...(did.length?{viewerDidLately:did.slice(-8)}:{}),...(basket.length?{viewerHasGathered:basket.map(i=>i.name+' (id '+i.id+')'+(i.count>1?' x '+i.count:''))}:{})});
   // A step that comes from the viewer's own hand needs no model to appear.
   function insert(base){
     const step={id:++serial,era,from:'viewer',made:Date.now(),photo:null,done:true,...base};
@@ -817,6 +847,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // The full record, if the source has an operation that reads one by its id.
   async function recordOf(id){
     // The source the thing came from knows it; otherwise the one in front is asked.
+    if(shelf.get(String(id))?.from==='web')return;
     const of=joined.get(shelf.get(String(id))?.from)||(source&&{source,info});
     const tool=of?.info.tools.find(t=>/(detail|info|item|product|get)/i.test(t.name)&&!/(analog|similar|search|list|discount)/i.test(t.name)&&t.input?.properties?.id&&(t.input.required||['id']).join()==='id');
     if(!tool)return;
@@ -829,7 +860,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(!item)return false;
     const own=turn(),card=insert({focus:item.name,say:item.name,things:[item],card:{of:item.id,item,facts:[],actions:[]},...(brand&&{brand}),source:info&&{title:info.host.replace(/^(www|mcp)\./,''),href:item.href,live:true}});
     note('opened "'+item.name+'"');
-    const record=await recordOf(item.id);
+    const record=await recordOf(item.id)||shelf.get(String(item.id))?.record;
     if(own===era)enrich(card,own,{viewerOpened:{id:item.id,name:item.name},fullRecord:record?digest(record,7000):'not available'});
     return true;
   }
@@ -838,11 +869,11 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const own=turn(),step=insert({focus:'basket',say:'',things:basket.slice(0,9),card:{basket:true,orders:[...joined.values()].some(j=>j.info.orders)||!!info?.orders,facts:[],actions:[]},...(brand&&{brand})});
     note('opened the basket');
     // Things gathered in an earlier run have lost their pictures. Find them again.
-    const lost=step.things.filter(t=>!t.picture||!pictures.address(t.picture));
+    const lost=step.things.filter(t=>!t.plain&&(!t.picture||!pictures.address(t.picture)));
     if(lost.length)Promise.all(lost.map(async t=>{
       const found=shelf.get(t.id)||things(await recordOf(t.id),source?.pictured||(()=>false)).get(t.id);
       if(found)t.picture=shown([found])[0].picture;
-    })).then(()=>change(step,{things:step.things.filter(t=>t.picture&&pictures.address(t.picture))}),()=>{});
+    })).then(()=>change(step,{things:step.things.filter(t=>t.plain||t.picture&&pictures.address(t.picture))}),()=>{});
     enrich(step,own,{viewerOpenedBasket:basket.map(i=>({id:i.id,name:i.name,price:i.price,count:i.count}))});
     return true;
   }
@@ -859,7 +890,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     rethink.unref?.();
   }
   async function write(role,who,request,own,signal,target){
-    let search,count=0,need,ground=request.pageRead?.ground,opening=false;
+    let search,count=0,need,ground=request.pageRead?.ground,opening=false,mustSpeak=false,put=null;wanted=null;
     const reader=rows({
       row(raw){
         if(own!==era)return;
@@ -879,7 +910,9 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         }
         // The viewer asked for what they have gathered: the basket itself opens.
         if(raw.open==='basket'&&!raw.focus){if(who==='hand'&&basket.length)opening=true;return}
-        if(raw.need){if(source&&typeof raw.need.tool==='string'||typeof raw.need.read==='string'||typeof raw.need.search==='string'||typeof raw.need.works==='string')need=raw.need;return}
+        // A source from the register joins only at the viewer's own press on the offer that named it.
+        if(typeof raw.join==='string'&&!raw.focus){if(who==='hand'&&findable.has(raw.join)&&request.viewerPressed&&String(request.youMeantByIt||'').includes(raw.join))wanted=raw.join;else if(debug)console.log('join refused:',String(raw.join).slice(0,90));return}
+        if(raw.need){if(source&&typeof raw.need.tool==='string'||typeof raw.need.read==='string'||typeof raw.need.search==='string'||typeof raw.need.works==='string'||typeof raw.need.sources==='string'){if(mustSpeak&&!count)put=raw.need;else need=raw.need}return}
         // What the viewer wants, put into words once and kept for everybody.
         if(typeof raw.wants==='string'&&!raw.focus){if(who==='hand'){wants=text(raw.wants,320);if(debug)console.log('understood:',wants);
           // The answer takes a while; its picture need not wait for it.
@@ -907,7 +940,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
           status('source')('asked',0);
           const of=offering(asked.tool);if(!of)throw Error('No joined source offers "'+String(asked.tool).slice(0,60)+'"');
           const result=await of.source.call(asked.tool,asked.args,signal);speaking=of.info;
-          for(const [id,thing] of things(result,of.source.pictured))shelf.set(id,{...thing,from:keyOf(of.source)});
+          for(const thing of thingsOf(result,of))shelf.set(thing.id,thing);
           while(shelf.size>200)shelf.delete(shelf.keys().next().value);
           answer=digest(result);ground=undefined;
           status('source')('writing',answer.length);
@@ -915,7 +948,19 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         if(debug)console.log('need',JSON.stringify(asked).slice(0,170),'->',JSON.stringify(answer).length,'characters');
       }catch(error){answer='This did not work: '+error.message+'. Try another way or continue without it.';if(debug)console.log('need',JSON.stringify(asked).slice(0,170),'|',error.message)}
       finally{if(asked.tool)status('source')('idle',0)}
-      if(own===era)await role.ask(JSON.stringify({[asked.tool?'sourceAnswered':'webAnswered']:answer,language,writeNext:who==='hand'?3:4,...(hop===2?{note:'No further needs now.'}:{})}),{signal,text:reader.write,status:status(who)});
+      // Whoever asked is looking at a screen that says nothing yet. Once something
+      // has come back, it is spoken before anything more is looked up: a further
+      // need is taken only after a step.
+      mustSpeak=!count&&who==='hand'&&!!request.viewerSays&&!asked.sources&&typeof answer!=='string';put=null;
+      if(own===era)await role.ask(JSON.stringify({[asked.tool?'sourceAnswered':'webAnswered']:answer,language,writeNext:who==='hand'?3:4,
+        ...(hop===2?{note:'No further needs now.'}:mustSpeak?{note:'Nothing has been said to the viewer yet. Write the first step now from this answer, as far as it goes; a need line is taken only after a step.'}:{})}),{signal,text:reader.write,status:status(who)});
+      if(own===era&&mustSpeak&&!count&&put){
+        if(debug)console.log(who,'looked further without a word: asked to speak first');
+        put=null;await role.ask(JSON.stringify({note:'You wrote no step. Write one step now from what you have already read, then put your need line again.',language,writeNext:2}),{signal,text:reader.write,status:status(who)});
+        // Whoever still will not speak is not kept from looking: silence must not last for ever either.
+        if(!count&&put)need=put;
+      }
+      mustSpeak=false;
     }
     return count;
   }
@@ -963,6 +1008,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   async function answer(request,fresh=true){
     if(closed)return;
     const own=fresh?turn(true):era,life=writing=new AbortController();
+    if(request.typed)question(own,request.typed);
     const at=steps.find(s=>s.id===(request.at??air));
     const words=request.said.viewerSays||request.said.viewerPressed&&'(pressed "'+request.said.viewerPressed+'")'||request.said.viewerPointsAt&&'(pointed at '+request.said.viewerPointsAt+')';
     const before=context(hand);heardFrom(words);
@@ -971,6 +1017,14 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     try{made=await write(hand,'hand',{...before,...ask,screenNow:screen(),machinesReady:workshop.ready(),...branded(),writeNext:2},own,AbortSignal.any([life.signal,AbortSignal.timeout(75000)]))}
     catch(error){if(debug&&own===era)console.log('hand:',error.message)}
     if(own!==era)return;
+    // Hand wants a source from the register opened: it joins, shows itself, and Hand goes on with it.
+    if(wanted){
+      const url=wanted,again={viewerPressed:request.said.viewerPressed,theyAskedBefore:wants||undefined,language};wanted=null;
+      turn();questions.delete(own);
+      try{again.liveSourceConnected=await connect(url);again.ask=openIt;try{reveal(/\p{Script=Cyrillic}/u.test(language))}catch(error){if(debug)console.log('reveal:',error.message)}}
+      catch(error){if(debug)console.log('join:',error.message);again.note='The source at '+url.slice(0,90)+' did not open: '+error.message+'. Say so in a few words, then help in another way.'}
+      return answer({said:again,at:air,typed:request.typed},!again.liveSourceConnected);
+    }
     writing=null;
     // Only the screen changed: the step that was showing comes back, and with
     // it everything prepared after it. Mind is not given the line as a subject.
@@ -995,7 +1049,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
           said.viewerSays=input.replace(address,'').trim()||'Show me what is there.';
           try{
             const known=joined.has(new URL(address).href)||joined.has(new URL('/mcp',address).href);
-            said.liveSourceConnected=await connect(address);said.ask='Open this source for them. If it is a catalogue of things with pictures and they want to look around or gather, build a place from it first. If it holds documents, knowledge or numbers, ask it now for what they want with a need line and answer from what it says.';
+            said.liveSourceConnected=await connect(address);said.ask=openIt;
             if(!known)try{reveal(/\p{Script=Cyrillic}/u.test(input)||/^ru/.test(language));revealed=true}catch(error){if(debug)console.log('reveal:',error.message)}
           }
           catch(error){
@@ -1009,7 +1063,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
           catch(error){if(debug)console.log('page:',error.message);said.note='The address '+address.slice(0,120)+' could not be read: '+error.message+'. Say so in a few words, then help in another way, for example with a search.'}
         }
         language='the one the viewer wrote in: "'+said.viewerSays.slice(0,60)+'"';
-        await answer({said,at},!revealed);
+        await answer({said,at,typed:input},!revealed);
       }catch{}
     },
     browse,
@@ -1036,7 +1090,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     async act({kind,id,thing,index,basket:held,what,around,where,point:at}){
       if(Array.isArray(held))basket=held.slice(0,40).filter(i=>i&&text(String(i.id??''),40)&&text(i.name,90)).map(i=>({id:String(i.id),name:text(i.name,90),
         count:Math.min(99,Math.max(1,Math.round(Number(i.count))||1)),...(Number.isFinite(i.price)&&/^[A-Z]{3}$/.test(i.currency||'')?{price:i.price,currency:i.currency}:{}),
-        ...(typeof i.picture==='string'&&/^[\w-]{6,60}$/.test(i.picture)?{picture:i.picture}:{}),...(/^https:\/\//.test(i.href||'')?{href:i.href}:{})}));
+        ...(typeof i.picture==='string'&&/^[\w-]{6,60}$/.test(i.picture)?{picture:i.picture}:{}),...(/^https:\/\//.test(i.href||'')?{href:i.href}:{}),...(i.plain===true?{plain:true}:{}),...(text(i.unit,12)&&Number.isFinite(i.price)?{unit:text(i.unit,12)}:{})}));
       const step=steps.find(s=>s.id===id),name=basket.find(i=>i.id===thing)?.name||step?.things?.find(t=>t.id===thing)?.name||shelf.get(String(thing))?.name;
       if(kind==='hello')return {};
       if(kind==='took'||kind==='removed'){note(kind+' "'+(name||thing)+'"');gathered();return {}}
@@ -1147,8 +1201,12 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     },
     detailed:id=>details.has(id),
     foresee(id,at,crop){foresee(steps.find(s=>s.id===id),at,crop)},
-    air(id){
+    air(id,tongue){
       if(!Number.isSafeInteger(id)||!steps.some(s=>s.id===id))return;
+      // A scene is remembered in the language it was seen in.
+      if(tongues.known(tongue)){heardIn.set(id,tongue);if(heardIn.size>100)heardIn.delete(heardIn.keys().next().value)}
+      // What has been on the screen is remembered as it stood when it left, in order: a journey can be saved from it.
+      if(id!==showing){const was=steps.find(s=>s.id===showing);if(was&&!was.card)seen.push({...JSON.parse(JSON.stringify(was)),...(heardIn.has(was.id)?{tongue:heardIn.get(was.id)}:{})});while(seen.length>60)seen.shift();showing=id}
       air=Math.max(air,id);
       // Keep a short past for the way back; release the rest. Whoever walks in
       // and out of a place must find it alive, however much was opened there.
@@ -1172,7 +1230,15 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       untold=steps.map(s=>({by:'earlier',...brief(s)}));
     },
     snapshot:()=>({steps,air,era,look}),
+    // Everything seen so far in this run, oldest first, the scene on the screen included.
+    journey(){
+      const now=steps.find(s=>s.id===showing),told=new Set();
+      return [...seen,...(now&&!now.card?[{...JSON.parse(JSON.stringify(now)),...(heardIn.has(now.id)?{tongue:heardIn.get(now.id)}:{})}]:[])].map(s=>{if(told.has(s.era)||!questions.get(s.era))return s;told.add(s.era);return {...s,question:questions.get(s.era)}});
+    },
+    // The owner's own settings: how the screen looks, and who writes.
+    relook(raw){const patch=looks.lookOf(raw);if(patch)relook(patch,'viewer');return look},
+    retune(){for(const r of hired)r.retune?.();hired.delete(mind);hired.delete(hand);cast();mind.warm?.();hand.warm?.();if(debug)console.log('models:',names.mind||names.hand||'default','/',names.eye||'default')},
     close(){online=false;closed=true;clearTimeout(retry);clearTimeout(rethink);writing?.abort(Error('Closed'));for(const l of lives.values())l.abort();models.close()}
   };
 }
-export {channel,figure,placeOf,codeOf,graphOf,cardOf,listOf};
+export {channel,figure,placeOf,pagePlace,codeOf,graphOf,cardOf,listOf};

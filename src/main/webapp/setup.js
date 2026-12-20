@@ -1,0 +1,85 @@
+'use strict';
+// The owner's settings, behind three dots in the corner: how the screen looks,
+// who writes, what this run has cost, what is kept on this computer. They are
+// written on a sheet that the stage itself lays over the scene from the right
+// (stage.sheet): this file only sets the words on it. Everything about the flow
+// itself is said in the line.
+function makeSetup(dots,panel,{say,tongue,onShown=()=>{},tiles=()=>({})}){
+  const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
+  const button=(cls,text,press)=>{const b=node('button',cls,text);b.type='button';b.onclick=e=>{e.stopPropagation();press(b)};return b};
+  let state=null,timer=null,asking=null,saved=null,saving=false,failed=false;
+  const send=body=>fetch('setup',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(s=>{state=s;draw();return s}).catch(()=>{});
+  const many=n=>new Intl.NumberFormat(tongue(),{notation:'compact',maximumFractionDigits:1}).format(n);
+  const size=b=>b<1e6?many(Math.round(b/1e3))+' '+say().kb:new Intl.NumberFormat(tongue(),{maximumFractionDigits:b<1e8?1:0}).format(b/1e6)+' '+say().mb;
+  function draw(){
+    if(!state||panel.hidden)return;
+    // What the owner is typing or about to confirm is not redrawn under their hands.
+    if(panel.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'||asking)return;
+    const w=say(),parts=[];
+    const head=node('header','');head.append(node('h2','',w.setup),button('shut','× '+w.close,close));parts.push(head);
+    // One row of the sheet: its name, and beside it what belongs to it.
+    const group=(title,...rows)=>{const g=node('section',''),body=node('div','');body.append(...rows.filter(Boolean));g.append(node('h3','',title),body);parts.push(g)};
+    // A thin line that fills as far as a share goes.
+    const meter=share=>{const m=node('i','meter');m.style.setProperty('--v',Math.max(0,Math.min(1,share)).toFixed(3));return m};
+    // The screen: dark or light, and how large its words are.
+    const tones=node('p','pick');for(const t of ['dark','light']){const b=button('',w[t],()=>send({theme:t}));b.ariaPressed=String(state.look.theme===t);tones.append(b)}
+    const text=node('p','row size');text.append(node('span','',w.textSize),button('step','−',()=>send({textSize:Math.round((state.look.textSize-.1)*10)/10})),node('b','',Math.round(state.look.textSize*100)+' %'),button('step','+',()=>send({textSize:Math.round((state.look.textSize+.1)*10)/10})));
+    text.children[1].ariaLabel=w.smaller;text.children[3].ariaLabel=w.larger;
+    group(w.screen,tones,text);
+    // Who writes and who looks: any model the owner's account offers, by its id.
+    const model=(label,key,now,list)=>{
+      const row=node('label','row model '+key),field=node('input','');field.value=now;field.spellcheck=false;field.autocomplete='off';field.setAttribute('list','setup-'+key);
+      const known=node('datalist','');known.id='setup-'+key;for(const id of list)known.append(Object.assign(node('option',''),{value:id}));
+      field.onchange=()=>{const v=field.value.trim(),was=state.models[key];if(v&&v!==was)send({[key]:v});else field.value=was};
+      field.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')field.blur();if(e.key==='Escape'){field.value=state.models[key];field.blur()}};
+      row.append(node('span','',label),field,known);return row;
+    };
+    group(w.modelsTitle+', '+state.llm,model(w.writes,'writer',state.models.writer,state.models.writers),model(w.looks,'eye',state.models.eye,state.models.eyes));
+    // What this run has asked of the models so far: three numbers, and how the words divide between who writes and who looks.
+    if(state.usage){
+      const u=state.usage,mins=Math.max(1,Math.round((Date.now()-u.since)/60000)),stats=node('p','stats');
+      for(const [value,label] of [[many(u.calls),w.asked],[many(u.input),w.tokensIn],[many(u.output),w.tokensOut]]){const cell=node('span','');cell.append(node('b','',value),node('small','',label));stats.append(cell)}
+      const all=u.input+u.output,mine=u.writers.input+u.writers.output,share=all?mine/all:0;
+      const legend=node('p','legend');legend.append(node('span','writer',w.writes.toLowerCase()+' '+Math.round(share*100)+' %'),node('span','eye',w.looks.toLowerCase()+' '+Math.round((all?1-share:0)*100)+' %'));
+      group(w.run+', '+w.minutes(mins),stats,all?meter(share):null,all?legend:null);
+    }
+    // What is kept here so that nothing is fetched twice, against the room it may take. Emptying asks once more.
+    const most=Math.max(5e8,state.cache.pictures.bytes,state.cache.maps.bytes),kept=(label,key,c)=>{
+      const row=node('p','row');row.append(node('span','',label),node('b','',c.files?size(c.bytes):w.nothing));
+      if(c.files)row.append(button('empty',w.empty,b=>{
+        if(asking!==key){asking=key;b.textContent=w.sure;b.classList.add('sure');setTimeout(()=>{if(asking===key){asking=null;draw()}},4000);return}
+        asking=null;send({clear:key});
+      }));
+      return [row,meter(c.bytes/most)];
+    };
+    group(w.kept,...kept(w.picturesKept,'pictures',state.cache.pictures),...kept(w.mapsKept,'maps',state.cache.maps));
+    // What has been seen in this run can be kept as a page that plays by itself, to send to someone.
+    {
+      const row=node('p','row keep');
+      if(saved)row.append(node('span','',w.journeySaved(saved.scenes,size(saved.bytes))),Object.assign(node('a','empty',w.journeyOpen),{href:'journey/'+saved.name,target:'_blank',rel:'noreferrer'}),
+        // The same page as a file of the viewer's own, wherever their browser keeps what it downloads.
+        Object.assign(node('a','empty down',w.journeyDownload),{href:'journey/'+saved.name+'?download',download:saved.name}));
+      else row.append(node('span','',w.journeyAbout),button('empty',saving?w.journeySaving:w.journeySave,()=>{
+        if(saving)return;saving=true;draw();
+        fetch('journey',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:tongue(),tiles:tiles()})}).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(s=>{saved=s},()=>{failed=true}).finally(()=>{saving=false;draw()});
+      }));
+      group(w.journey,row,saved?node('p','fact dim',saved.file):failed?node('p','fact dim',w.journeyNone):null);
+    }
+    const foot=node('footer','');foot.append(node('span','','aimmerse '+state.version),node('span','',state.cache.folder));parts.push(foot);
+    parts.forEach((p,i)=>p.style.setProperty('--i',i));
+    panel.replaceChildren(...parts);
+  }
+  function open(){
+    panel.hidden=false;dots.ariaExpanded='true';document.body.classList.add('setting');saved=null;failed=false;
+    // Its parts arrive once, when it opens; what is refreshed later simply stands.
+    panel.classList.add('fresh');clearTimeout(open.settled);open.settled=setTimeout(()=>panel.classList.remove('fresh'),1600);send();onShown(true);
+    clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)send()},5000);
+  }
+  function close(){if(panel.hidden)return;panel.hidden=true;dots.ariaExpanded='false';document.body.classList.remove('setting');clearInterval(timer);timer=null;asking=null;onShown(false)}
+  dots.onclick=e=>{e.stopPropagation();panel.hidden?open():close()};
+  for(const name of ['pointerdown','click','dblclick','wheel'])panel.addEventListener(name,e=>e.stopPropagation());
+  // A press anywhere on the scene beside the sheet puts it away, and so does Escape.
+  addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&e.target!==dots&&!dots.contains(e.target))close()},true);
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden&&document.activeElement?.tagName!=='INPUT'){e.stopPropagation();close()}},true);
+  return {open,close,speak(){dots.ariaLabel=dots.title=say().setup;draw()},get shown(){return !panel.hidden},get state(){return state}};
+}

@@ -385,19 +385,31 @@ void main(){
   // Spheres and rods drawn as exact surfaces: each pixel finds its own normal
   // and depth, so bodies pass behind and through each other as real ones do.
   const solidSource=common+lens+`uniform bool ROD;uniform vec4 A[60],B[60];uniform vec3 CA[60],CB[60];
-out vec2 q;out vec3 mid,axis,across;out float rad,span;flat out vec3 ca,cb;flat out float alive;
+out vec2 q;out vec3 mid,axis,across;out float rad,span;flat out vec3 ca,cb;flat out float alive,seed;
 void main(){
   vec2 o=vec2(gl_VertexID==1||gl_VertexID==2||gl_VertexID==4?1.:-1.,gl_VertexID==2||gl_VertexID==4||gl_VertexID==5?1.:-1.);
-  int i=gl_InstanceID;vec3 a=A[i].xyz*VIEW,v;float d;ca=CA[i];cb=CB[i];rad=A[i].w;alive=B[i].w;
+  int i=gl_InstanceID;vec3 a=A[i].xyz*VIEW,v;float d;ca=CA[i];cb=CB[i];rad=A[i].w;alive=B[i].w;seed=fract(float(i)*.618);
   if(ROD){vec3 b=B[i].xyz*VIEW;axis=b-a;span=length(axis);axis/=max(span,1e-4);mid=(a+b)*.5;across=normalize(cross(axis,normalize(mid)));
     v=mid+axis*o.y*span*.5+across*o.x*rad;q=vec2(o.x,o.y*.5+.5);}
   else{mid=a;axis=vec3(0.);across=vec3(0.);span=0.;vec3 f=normalize(a),x=normalize(cross(vec3(0.,1.,0.),f)),y=cross(f,x);v=a+(x*o.x+y*o.y)*rad*1.06-f*rad*.2;q=o*1.06;}
   gl_Position=vec4(v.xy*LENS,(v.z-.05)*1.002-.05,v.z);
 }`;
   const solidInk=`#version 300 es
-precision highp float;in vec2 q;in vec3 mid,axis,across;in float rad,span;flat in vec3 ca,cb;flat in float alive;
-uniform bool ROD;uniform float SHOW,HEAT,PAPER;uniform vec3 GLOW;out vec4 color;
+precision highp float;in vec2 q;in vec3 mid,axis,across;in float rad,span;flat in vec3 ca,cb;flat in float alive,seed;
+uniform bool ROD;uniform float SHOW,HEAT,PAPER,FINE,TIME;uniform vec3 GLOW;out vec4 color;
 void main(){
+  // A graph is not a thing with weight: its links are threads of light with a spark running the way they lead,
+  // its parts are fine rings round a small light. Nothing is shaded, nothing hides anything.
+  if(FINE>.5){
+    float a,white;vec3 c;
+    if(ROD){float x=abs(q.x),core=smoothstep(.2,.04,x),halo=exp(-x*x*7.)*.22,run=exp(-pow((q.y-fract(TIME*.14+seed))/.06,2.));
+      c=mix(ca,cb,smoothstep(.1,.9,q.y));a=core*(.5+1.3*run)+halo*(.5+2.4*run);white=.18+.6*run*core;}
+    else{float d=length(q),ring=smoothstep(.055,.0,abs(d-.92))*.62,core=smoothstep(.3,.1,d),glow=exp(-d*d*4.5)*.34;
+      c=ca;a=ring+core+glow*(1.+HEAT*2.2);white=core*.72+HEAT*.25;}
+    // On the dark stage it is light, brightest at the core; on paper the same drawing is ink, darkest at the core.
+    a=min(1.,a*mix(1.,1.6,PAPER))*alive*SHOW;if(a<.012)discard;
+    color=vec4(mix(mix(c,vec3(1.),white),mix(c*c*.5,vec3(.05,.06,.08),min(1.,white+.2)),PAPER)*a,a*mix(.22,1.,PAPER));gl_FragDepth=gl_FragCoord.z;return;
+  }
   vec3 n,at,base;float edge;
   if(ROD){float x=clamp(q.x,-1.,1.),z=sqrt(max(0.,1.-x*x));vec3 front=normalize(cross(across,axis));if(front.z>0.)front=-front;n=across*x+front*z;at=mid+axis*(q.y-.5)*span+n*rad;
     base=mix(ca,cb,smoothstep(.47,.53,q.y));edge=smoothstep(1.,.86,abs(q.x));}
@@ -459,8 +471,16 @@ precision highp float;in vec2 uv;out vec4 color;uniform sampler2D IMG;uniform ve
 void main(){vec3 s=vec3(0.);float w[5]=float[](.227,.194,.121,.054,.016);
   for(int i=-4;i<=4;i++){vec4 t=texture(IMG,uv+D*float(i)*1.4);s+=max(t.rgb*(1.-MATTE*clamp(t.a*1.6,0.,1.))-CUTOFF,0.)*w[abs(i)];}color=vec4(s,1.);}`;
   const finalSource=`#version 300 es
-precision highp float;in vec2 uv;out vec4 color;uniform sampler2D IMG,GLOW,WIDE;uniform float TIME,RUSH,RATIO,PIC,PAPER,GLOWK,TOPL,SLOW;uniform vec3 FIELD[9],GROUND,WARM,PAPERC,INKC;uniform vec4 TEXT,SPOTS[12];uniform vec2 AIM;
+precision highp float;in vec2 uv;out vec4 color;uniform sampler2D IMG,GLOW,WIDE;uniform float TIME,RUSH,RATIO,PIC,PAPER,GLOWK,TOPL,SLOW,BACK,WAVE;uniform vec4 SHEET;uniform vec3 FIELD[9],GROUND,WARM,PAPERC,INKC;uniform vec4 TEXT,SPOTS[12];uniform vec2 AIM;
 float grain(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233))+TIME*7.)*43758.5453);}
+// A sheet laid over the scene from the right: where its edge runs at a height.
+// The edge is never straight: it sways like something soft held at both ends,
+// flexes while it moves, and leans towards the hand.
+float sheetEdge(float y){
+  float sway=.030*sin(y*2.6+WAVE*.37)+.014*sin(y*6.1-WAVE*.53+1.7)+.006*sin(y*13.+WAVE*.71);
+  float belly=.052*sin(y*3.14159);
+  return SHEET.x-belly*(.55+SHEET.y)-sway*(.5+SHEET.y*1.6)-SHEET.w*.045*exp(-pow((y-SHEET.z)/.2,2.));
+}
 vec3 film(vec3 c){c=c*(1.+c*.12)/(1.+c*.62);c=pow(max(c,0.),vec3(.4545));return mix(c,c*c*(3.-2.*c),.28);}
 void main(){
   vec2 d=uv-AIM;vec3 c;
@@ -478,12 +498,14 @@ void main(){
   float up=TOPL>0.?uv.y:1.-uv.y,an=atan(uv.x-.5+.06*sin(SLOW*.05),1.28-up),shaft=pow(.5+.5*sin(an*21.+1.7*sin(SLOW*.11))*sin(an*9.-SLOW*.07),3.)*smoothstep(.15,1.,up);
   vec2 g=clamp(uv,0.,.999)*2.,gf=fract(g);gf=gf*gf*(3.-2.*gf);int gi=int(g.x)+(int(g.y))*3;vec3 air=mix(mix(FIELD[gi],FIELD[gi+1],gf.x),mix(FIELD[gi+3],FIELD[gi+4],gf.x),gf.y);
   vec3 place=air*(1.15-.8*smoothstep(0.,.95,length(q))*(1.-.45*abs(TOPL)))*(1.+abs(TOPL)*(2.3*up*up-.62))+air*shaft*1.5*max(TOPL,0.);
+  // The whole scene can step back, for something that stands in front of all of it.
+  c*=1.-.8*BACK;
   vec3 dark=c+place*(1.-cv)+WARM*.05*exp(-dot(q,q)*2.6)*(1.-cv);
   // Under the words a picture may be no brighter than they can be read on: a dark one
   // gives way a little, a white one a great deal.
   dark*=mix(1.,min(.32,.085/max(dot(dark,vec3(.3,.55,.15)),.001)),shade);
   // Light blooms around points. A photograph keeps its own light and detail.
-  dark+=bloom*(1.-.82*clamp(cover*1.1-.25,0.,1.)*PIC)*(1.-.5*shade)*mix(1.,min(1.,.12/max(dot(bloom,vec3(.3,.55,.15)),.001)),shade);
+  dark+=bloom*(1.-.8*BACK)*(1.-.82*clamp(cover*1.1-.25,0.,1.)*PIC)*(1.-.5*shade)*mix(1.,min(1.,.12/max(dot(bloom,vec3(.3,.55,.15)),.001)),shade);
   dark=film(dark);
   dark*=1.-.30*smoothstep(.45,1.15,length((uv-.5)*vec2(min(RATIO,1.5),1.1)));
   dark+=(grain(gl_FragCoord.xy)-.5)*.022;
@@ -501,11 +523,32 @@ void main(){
     lined=mix(lined,paper,.82*shade);
     float w=smoothstep(.06,.8,cv);
     light=w*film(c/max(cv,.06))+(1.-w)*lined;
-    light=mix(light,paper,.55*shade*cv);
+    light=mix(light,paper,max(.55*shade*cv,.84*BACK));
     light*=1.-.05*smoothstep(.55,1.2,length((uv-.5)*vec2(min(RATIO,1.5),1.1)));
     light+=(grain(gl_FragCoord.xy)-.5)*.006;
   }
-  color=vec4(mix(dark,light,PAPER),1.);
+  vec3 seen=mix(dark,light,PAPER);
+  if(SHEET.x<1.3){
+    float e=sheetEdge(uv.y),d=(uv.x-e)*RATIO,lean=(sheetEdge(uv.y+.006)-sheetEdge(uv.y-.006))/.012*RATIO;
+    vec2 out2=normalize(vec2(-1.,lean));
+    // What lies under its edge is shaded by it, most right beneath: the sheet has a height above the scene.
+    float under=step(d,0.)*(.62*exp(d*30.)+.26*exp(d*7.));
+    seen*=1.-under*mix(1.,.55,PAPER);
+    // The sheet itself, in the air of the place, darker than the scene; the river still shows in it, faintly, as if pressed into it.
+    vec3 body=mix(air*.10+vec3(.011,.012,.014)+c*.045,PAPERC*.945-c*.03,PAPER);
+    // Far from its edge it lies flat and falls into shade.
+    body*=mix(1.16-.42*smoothstep(0.,.95,d),1.01-.05*smoothstep(0.,.95,d),PAPER);
+    // It curls up towards its edge and takes the light there, more where it bulges out.
+    float curl=exp(-max(d,0.)*5.2),lit=.5+.5*dot(out2,normalize(vec2(-.55,.84)));
+    body*=1.+curl*(.7+2.6*lit)*mix(1.,-.09,PAPER);
+    body+=mix(air*.75+.06,vec3(-.06),PAPER)*curl*curl*(.25+lit);
+    // Its cut edge: a thin bright line, as on every sheet cut in this place.
+    float rim=smoothstep(.0052,.0006,d)*step(0.,d);
+    body=mix(body,mix(air*1.9+vec3(.34),PAPERC*.62,PAPER),rim*(.45+.55*lit));
+    body+=(grain(gl_FragCoord.xy*1.3)-.5)*mix(.016,.008,PAPER);
+    seen=mix(seen,body,smoothstep(-.0009,.0009,d));
+  }
+  color=vec4(seen,1.);
 }`;
   // A model's own shape may fail quietly; the stage itself may not.
   function build(vertex,fragment,loud=false){
@@ -733,7 +776,7 @@ void main(){
     return [dot(q,r),dot(q,u)];
   }
   const letGo=()=>{zoomTo=0;panTo=[0,0];orbitTo=[0,0]};
-  let course,tint=palette.map(p=>[...p]),shade=[0,0,0,0],shadeTo=[0,0,0,0];
+  let course,tint=palette.map(p=>[...p]),shade=[0,0,0,0],shadeTo=[0,0,0,0],back=0,backTo=0,sheetAt=1.4,sheetTo=1.4,sheetSpeed=0,sheetHand=[.5,0],wave=0;
   const spine=Array.from({length:SPINE},(_,i)=>[0,0,FOCUS+2*STEP-i*STEP]);
   let spineArc=-2*STEP;
   const view=()=>({halfH:TAN*FOCUS,halfW:TAN*FOCUS*W/H}),ARRIVALS={rise:5,fall:6,sweep:7,bloom:8};
@@ -750,7 +793,8 @@ void main(){
   // counted stands beside it at full height.
   // Each scene keeps the side it was composed for: when the next one puts its
   // sentence elsewhere, the one leaving does not jump across.
-  const sideOf=m=>m.side??side;
+  // Which side a thing stands on. When that changes while it is on the stage, it glides over; it never jumps.
+  const sideOf=m=>m.sideNow??m.side??side;
   const wide=()=>W/H>1.25,beside=m=>wide()&&sideOf(m)!==0&&(m.card||!m.flat&&m.kind!=='words'&&m.kind!=='none');
   function fit(m=to.thing){
     const {halfW,halfH}=view();
@@ -1117,22 +1161,24 @@ void main(){
     const now3=pose3d(thing),m=thing.model,pose=floatOf(thing,node.spot,false),k=fit(thing),t=pose.turn,world=v=>sub(add(add(add(pose.at,t.slice(0,3),v[0]*k),t.slice(3,6),v[1]*k),t.slice(6,9),v[2]*k),eye);
     const spots=now3.list.map(world),A=new Float32Array(240),B=new Float32Array(240),CA=new Float32Array(180),CB=new Float32Array(180),colour=m.bodies.map(b=>hexes(b.color));
     const index=new Map(m.bodies.map((b,i)=>[b.id,i]));
-    gl.useProgram(solid.program);lensOf(solid,basis);load(solid,'SHOW',show*(1-now3.seam));load(solid,'HEAT',now3.flash[3]);load(solid,'PAPER',paperNow);load(solid,'GLOW',tint[2].map(v=>Math.min(1,v)));
-    gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    const fine=!!m.graph;
+    gl.useProgram(solid.program);lensOf(solid,basis);load(solid,'SHOW',show*(1-now3.seam));load(solid,'HEAT',now3.flash[3]);load(solid,'PAPER',paperNow);load(solid,'GLOW',tint[2].map(v=>Math.min(1,v)));load(solid,'FINE',fine?1:0);load(solid,'TIME',clock);
+    // Light does not hide light: a graph is drawn without depth, bodies with it.
+    if(fine)gl.disable(gl.DEPTH_TEST);else gl.enable(gl.DEPTH_TEST);gl.depthMask(!fine);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
     let n=0;
     for(const l of m.links){
       const alive=clamp((now3.t-l.from)/.4)*clamp((l.to-now3.t)/.4);if(alive<=0||l.from>0&&now3.t<l.from||l.to<m.loop&&now3.t>l.to)continue;
       const i=index.get(l.a),j=index.get(l.b),p=spots[i],q=spots[j],r=Math.min(now3.list[i][3],now3.list[j][3])*k,axis=unit(sub(q,p)),side=unit(cross(axis,unit(p)));
       for(let o=0;o<l.order&&n<60;o++,n++){
-        const off=(o-(l.order-1)/2)*r*.62,w=r*(l.order>1?.17:.27)*(.35+.65*alive);
+        const off=(o-(l.order-1)/2)*r*.62,w=fine?k*.03:r*(l.order>1?.17:.27)*(.35+.65*alive);
         A.set([...add(p,side,off),w],n*4);B.set([...add(q,side,off),l.from<=0&&now3.t<.5?1:l.to>=m.loop?Math.max(alive,now3.t>l.from+.4?1:0):alive],n*4);CA.set(colour[i],n*3);CB.set(colour[j],n*3);
       }
     }
     const send=()=>{gl.uniform4fv(solid.at('A[0]'),A);gl.uniform4fv(solid.at('B[0]'),B);gl.uniform3fv(solid.at('CA[0]'),CA);gl.uniform3fv(solid.at('CB[0]'),CB)};
     if(n){gl.uniform1i(solid.at('ROD'),1);send();gl.drawArraysInstanced(gl.TRIANGLES,0,6,n)}
-    spots.forEach((p,i)=>{A.set([...p,now3.list[i][3]*k],i*4);B[i*4+3]=1;CA.set(colour[i],i*3);CB.set(colour[i],i*3)});
+    spots.forEach((p,i)=>{A.set([...p,now3.list[i][3]*k*(fine?.5:1)],i*4);B[i*4+3]=1;CA.set(colour[i],i*3);CB.set(colour[i],i*3)});
     gl.uniform1i(solid.at('ROD'),0);send();gl.drawArraysInstanced(gl.TRIANGLES,0,6,spots.length);
-    gl.depthMask(false);
+    gl.depthMask(false);if(fine)gl.enable(gl.DEPTH_TEST);
   }
   function drawCrowd(basis,count){
     const p=crowd?.p;if(!p?.ready)return;
@@ -1150,7 +1196,7 @@ void main(){
       const cut=m.photo?cutOf(m,box):[0,0,1,1],deep=m.part&&m.kind==='photo';load(p,'BOX'+i,box);load(p,'CUT'+i,cut);
       if(m.kind==='photo'){gl.uniform1i(p.at('DEEP'+i),deep?1:0);if(deep){const l=layersOf(m,box,cut);load(p,'PART'+i,m.part);load(p,'FORE'+i,l.fore);load(p,'REAR'+i,l.rear);load(p,'LIFT'+i,l.lift)}}
       const settled=m.flat||m.kind==='model'||m.kind==='mech'||m.kind==='marks'?i?smooth((travel-.62)/.38):1-smooth(travel/.25):0;
-      load(p,'VEIL'+i,veil[i]*(m.kind==='cut'?1-settled:m.flat?1-.93*settled:m.kind==='model'?1-.74*settled:m.kind==='mech'?1-.56*settled:m.kind==='marks'?1-.62*settled:1));
+      load(p,'VEIL'+i,veil[i]*(m.kind==='cut'?1-settled:m.flat?1-.93*settled:m.kind==='model'?1-(m.model?.graph?1:.74)*settled:m.kind==='mech'?1-.56*settled:m.kind==='marks'?1-.62*settled:1));
       gl.uniform3fv(p.at('TONE'+i+'[0]'),(m.worn||m.tones).flat());gl.uniform4fv(p.at('DATA'+i+'[0]'),m.data);
       gl.uniform1i(p.at('FLOW'+i),m.kind==='form'?1:0);treated(p,m,i);
       if(m.kind==='marks'){
@@ -1164,7 +1210,8 @@ void main(){
       }
       if(m.kind==='model'){
         const now3=pose3d(m),balls=new Float32Array(112),hues=new Float32Array(84);
-        now3.list.forEach((b,j)=>{balls.set(b,j*4);hues.set(hexes(m.model.bodies[j].color).map(v=>v*v*1.1+.02),j*3)});
+        // The grains bring a graph in and take it away; at rest it is only its threads and rings.
+        now3.list.forEach((b,j)=>{balls.set(b,j*4);if(m.model.graph)balls[j*4+3]*=.5;hues.set(hexes(m.model.bodies[j].color).map(v=>v*v*1.1+.02),j*3)});
         gl.uniform4fv(p.at('BALLS'+i+'[0]'),balls);gl.uniform3fv(p.at('HUES'+i+'[0]'),hues);load(p,'FLASH'+i,now3.flash);load(p,'LOOSE'+i,now3.seam*now3.seam);
       }
       gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,m.cloud||m.photo||blank);gl.uniform1i(p.at('IMG'+i),i);
@@ -1212,6 +1259,7 @@ void main(){
     // The river leads from scene to scene. Once one has arrived it only supports
     // it: dimmer, slower and thinner, until the way goes on. What is made of the
     // river's own grains keeps them.
+    {const m=to.thing,want=m.side??side;m.sideNow??=want;if(m.sideNow!==want){m.sideNow+=(want-m.sideNow)*Math.min(1,raw*2.6);if(Math.abs(want-m.sideNow)<.002)m.sideNow=want}}
     {const m=to.thing,own=m.kind==='words'||m.kind==='form',goal=travel<.82?0:own?.4:1;settled+=(goal-settled)*Math.min(1,raw*(goal>settled?.9:3));grains=own?1:1-.5*settled;drifted+=dt*(1-.55*settled);echoHere+=((travel>=1?1:smooth((travel-.45)/.55))-echoHere)*Math.min(1,raw*4);if(lastMemory&&travel<1&&echoHere<.01){release(lastMemory.thing);lastMemory=null}if(ghost){ghost.amount-=raw/.7;if(ghost.amount<=0){const g=ghost.thing;ghost=null;release(g)}}foreseen=foretold&&foretold!==to.thing&&travel>=1?Math.min(1,foreseen+raw/2.4):Math.max(0,foreseen-raw/.5)}
     // A layered picture is first seen whole; then its thing steps out of it.
     if(to.thing.part){const m=to.thing,goal=travel<1?0:m.want===false?0:m.want||clock-arrived>(m.work?1.7:.7)?1:0;m.rise=clamp((m.rise||0)+Math.sign(goal-(m.rise||0))*Math.min(Math.abs(goal-(m.rise||0)),raw/2.1))}
@@ -1219,7 +1267,9 @@ void main(){
     const want=to.thing.worn;
     tint=tint.map((c,i)=>mix3(c,want[i],Math.min(1,raw*1.1)));
     floor+=(floorTo-floor)*Math.min(1,raw*1.6);ceil+=(ceilTo-ceil)*Math.min(1,raw*1.6);
-    shade=shade.map((v,i)=>v+(shadeTo[i]-v)*Math.min(1,raw*5));
+    shade=shade.map((v,i)=>v+(shadeTo[i]-v)*Math.min(1,raw*5));back+=(backTo-back)*Math.min(1,raw*3.2);
+    // The sheet comes and goes like something with weight: it swings a little past its place and settles; while it moves, its edge flexes.
+    {const dt=Math.min(.05,raw);sheetSpeed+=((sheetTo-sheetAt)*46-sheetSpeed*9.2)*dt;sheetAt+=sheetSpeed*dt;if(Math.abs(sheetTo-sheetAt)<.0004&&Math.abs(sheetSpeed)<.002){sheetAt=sheetTo;sheetSpeed=0}wave+=dt*(1+Math.min(6,Math.abs(sheetSpeed)*9))}
     const r=unit(cross(look,[0,1,0])),u=cross(r,look);
     basis=[...r,...u,...look];
     if(!river.ready||!pane.ready||!blur.ready||!last.ready)return;
@@ -1264,7 +1314,7 @@ void main(){
     soft(main,a,[1/a.w,0],.22);soft(a,b,[0,1/a.h],0);soft(b,c,[1/c.w,0],0);soft(c,d,[0,1/c.h],0);
     pass(last,null,()=>{
       bind(last,'IMG',main.tex,0);bind(last,'GLOW',b.tex,1);bind(last,'WIDE',d.tex,2);
-      load(last,'TIME',clock%97);load(last,'RUSH',rush);picture+=((to.thing.flat&&travel>.5?1:0)-picture)*Math.min(1,raw*2.2);load(last,'PIC',picture);load(last,'RATIO',W/H);load(last,'GROUND',tint[0]);gl.uniform3fv(last.at('FIELD[0]'),field||new Float32Array(27));load(last,'WARM',tint[1]);load(last,'TEXT',shade);gl.uniform4fv(last.at('SPOTS[0]'),spots);load(last,'PAPER',paperNow);load(last,'PAPERC',paperC);load(last,'INKC',inkC);load(last,'GLOWK',glowNow);load(last,'TOPL',topNow);load(last,'SLOW',clock);
+      load(last,'TIME',clock%97);load(last,'RUSH',rush);load(last,'BACK',back);load(last,'WAVE',wave);load(last,'SHEET',[sheetAt,Math.min(1.6,Math.abs(sheetSpeed)*2.2),sheetHand[0],sheetHand[1]]);picture+=((to.thing.flat&&travel>.5?1:0)-picture)*Math.min(1,raw*2.2);load(last,'PIC',picture);load(last,'RATIO',W/H);load(last,'GROUND',tint[0]);gl.uniform3fv(last.at('FIELD[0]'),field||new Float32Array(27));load(last,'WARM',tint[1]);load(last,'TEXT',shade);gl.uniform4fv(last.at('SPOTS[0]'),spots);load(last,'PAPER',paperNow);load(last,'PAPERC',paperC);load(last,'INKC',inkC);load(last,'GLOWK',glowNow);load(last,'TOPL',topNow);load(last,'SLOW',clock);
       const p=screenOf(add(eye,heading,6));load(last,'AIM',p?[clamp(p[0]/canvas.clientWidth,.2,.8),clamp(1-p[1]/canvas.clientHeight,.2,.8)]:[.5,.5]);
     });
     // Keep the motion smooth first; give up resolution only if it is not.
@@ -1381,6 +1431,13 @@ void main(){
     hurry(){if(travel<1)paceTo=Math.max(paceTo,2.6)},
     point(x,y){pointer=[clamp(x*2-1,-1,1),clamp(1-y*2,-1,1)]},
     slow(v){tempoTo=v},
+    // 0..1: how far the whole scene steps back behind what stands in front of it.
+    recede(v){backTo=clamp(v,0,1)},
+    // A sheet over the scene from the right: where its edge comes to rest as a share of the width (more than 1.3: away),
+    // and the hand: its height from the bottom, and how strongly the edge leans towards it.
+    sheet(at,hand){sheetTo=at;if(hand)sheetHand=hand},
+    // Where the edge of the sheet runs now at a height, as a share of the width: for words that stand on it.
+    get sheetAt(){return sheetAt},
     shadeSpots(list){spots.fill(0);list.slice(0,12).forEach((b,i)=>spots.set(b,i*4))},
     shadeText(box){
       shadeTo=box;if(!(box[2]>0))return;

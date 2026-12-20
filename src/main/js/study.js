@@ -59,11 +59,11 @@ function one(text){let v;rows({row(x){v??=x}}).write(String(text||''));return v}
 // models: from models.js. pictures: {search(phrase)} from pictures.js, polite and cached.
 // render(text,shots): draws the mechanism off screen and gives the path of a picture.
 function studio({models,pictures,render,folder=home('mechanisms'),names={},debug=false,rounds=2,ask:asked}={}){
-  const look=models.role({name:'study',model:names.eye||'gpt-6.1-terra',system:voices.study});
-  const judge=models.role({name:'judge',model:names.eye||'gpt-6.1-terra',system:voices.compare});
-  const builder=models.role({name:'build',model:names.hand||'gpt-6.2-sol',system:voices.builder,effort:'medium'});
+  const look=models.role({name:'study',model:()=>names.eye||'gpt-6.1-terra',system:voices.study});
+  const judge=models.role({name:'judge',model:()=>names.eye||'gpt-6.1-terra',system:voices.compare});
+  const builder=models.role({name:'build',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder,effort:'medium'});
   // Corrections are smaller decisions: answered sooner, with less thought.
-  const fixer=models.role({name:'fix',model:names.hand||'gpt-6.2-sol',system:voices.builder});
+  const fixer=models.role({name:'fix',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder});
   const ask=asked||wikipedia(folder),files=join(folder,'refs');
   const log=(...a)=>{if(debug)console.log('study:',...a)};
   async function keep(p){

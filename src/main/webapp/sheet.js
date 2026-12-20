@@ -31,12 +31,12 @@ function makeSheet(step,{say,money,number,basket,press,back,order}){
       const list=node('ul','held');
       for(const i of items){
         const row=node('li'),name=button('name',i.name,()=>press.open(step,i));
-        row.append(name,amount(i),node('b','',i.price!==undefined?money(i.price*i.count,i.currency):''));list.append(row);
+        row.append(name,amount(i),node('b','',i.price!==undefined?money(i.price*i.count,i.currency)+(i.unit&&i.plain?' / '+i.unit:''):''));list.append(row);
       }
       parts.push(items.length?list:node('p','says',say.emptied));
       if(!items.length&&basket.last?.length){const r=node('div','actions');r.append(button('',say.undo,()=>basket.undo()));parts.push(r)}
       const priced=items.filter(i=>i.price!==undefined);
-      if(priced.length){const sum=node('p','sum');sum.append(node('span','',say.total),button('clear',say.clear,()=>basket.clear()),node('b','',money(priced.reduce((s,i)=>s+i.price*i.count,0),priced[0].currency)));parts.push(sum)}
+      if(priced.length){const sum=node('p','sum');sum.append(node('span','',say.total),button('clear',say.clear,()=>basket.clear()),node('b','',money(priced.reduce((s,i)=>s+i.price*i.count,0),priced[0].currency)+(priced.every(i=>i.plain&&i.unit&&i.unit===priced[0].unit)?' / '+priced[0].unit:'')));parts.push(sum)}
     }else{
       const item=items[0];
       parts.push(node('h2','',item?.name||step.focus));

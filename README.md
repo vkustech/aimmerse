@@ -1,21 +1,21 @@
 # aimmerse
 
-With Codex:
+An endless, AI-written visual channel in your browser.
+
+## Run
 
 ```bash
-codex login
-npx aimmerse
-
-# with a picked model
-npx aimmerse --model gpt-6.2-sol --eye-model gpt-6.1-terra
+npx aimmerse how does a sextant work
 ```
 
-With Claude:
+Needs Node.js 22.12+ and a signed-in Codex CLI (`codex login`).
+With Claude instead: `ant auth login`, then `npx aimmerse --llm claude`.
+All options: `npx aimmerse --help`.
 
-```bash
-ant auth login   # or export ANTHROPIC_API_KEY=...
-npx aimmerse --llm claude
+## Share
 
-# with a picked model
-npx aimmerse --llm claude --model claude-opus-5-5 --eye-model claude-haiku-5-5
-```
+Three dots in the corner → **This journey** → **Save** → **Download**.
+
+You get one HTML file with everything you saw inside it: scenes, pictures,
+maps and the player. It plays by itself, with no server, no models and no
+network. Send the file or put it on any web host.

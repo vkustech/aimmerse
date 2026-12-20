@@ -415,6 +415,8 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
     // One that a page brought along is fetched by the rules of the open web.
     adopt(p){const u=new URL(p.url);if(p.guest){webTools.address(p.url);entry(p);return p.id}if(u.protocol!=='https:'||!trusted.has(u.hostname)&&!pictured(u.hostname))throw Error('Untrusted picture host');entry(p);return p.id},
     trust(test){pictured=test},
+    // Whether this computer can lift a subject off its background by itself.
+    cuts:()=>lift.build(),
     name:url=>createHash('sha1').update(url).digest('hex').slice(0,24),
     get:id=>known.has(id)?load(known.get(id).p):null,
     // A copy for looking closely: twice the usual width where the library keeps

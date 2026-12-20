@@ -17,15 +17,17 @@ const content=input=>typeof input==='string'?input:input.map(part=>part.type==='
 
 function models({debug=false}={}){
   let client,closed=false;
+  const spent={calls:0,input:0,output:0,roles:{}};
+  const count=(name,usage)=>{const r=spent.roles[name]??={calls:0,input:0,output:0},i=(usage?.input_tokens||0)+(usage?.cache_read_input_tokens||0)+(usage?.cache_creation_input_tokens||0),o=usage?.output_tokens||0;r.calls++;r.input+=i;r.output+=o;spent.calls++;spent.input+=i;spent.output+=o};
   // The SDK is loaded only when Claude is the writer.
   const connect=async()=>client??=new (await import('@anthropic-ai/sdk')).default();
-  function role({name,model,effort='low',system,lasting=false,limit=14,web=false}){
-    const id=chosen(name,model),opus=/^claude-opus-/.test(id);
+  function role({name,model:named,effort='low',system,lasting=false,limit=14,web=false}){
+    const which=()=>chosen(name,typeof named==='function'?named():named);
     let history=[],used=0;
     async function ask(input,{signal,text=()=>{},status=()=>{}}={}){
       if(closed)throw Error('Channel closed');
       signal?.throwIfAborted();
-      const api=await connect(),started=performance.now();
+      const api=await connect(),started=performance.now(),id=which(),opus=/^claude-opus-/.test(id);
       if(!lasting||used>=limit){history=[];used=0}
       const messages=[...history,{role:'user',content:content(input)}];
       let out='',first,usage,container;
@@ -59,15 +61,15 @@ function models({debug=false}={}){
         if(signal?.aborted)throw signal.reason;
         throw error;
       }finally{
-        status('idle',0);
+        status('idle',0);count(name,usage);
         if(debug)console.log(name.padEnd(5),'first',Math.round(first??-1),'total',Math.round(performance.now()-started),
           'ms, out',usage?.output_tokens??'?','tokens',signal?.aborted?'(interrupted)':'');
       }
     }
-    return {ask,warm(){},forget(){history=[];used=0},get fresh(){return !lasting||!history.length||used>=limit},get thread(){return history.length?id:null}};
+    return {ask,warm(){},forget(){history=[];used=0},retune(){history=[];used=0},get fresh(){return !lasting||!history.length||used>=limit},get thread(){return history.length?which():null}};
   }
   // Signed in or not: one free question to the API before anything is written.
   async function check(){await (await connect()).models.retrieve('claude-opus-5-5',{timeout:10000,maxRetries:0})}
-  return {role,check,boot:connect,close(){closed=true}};
+  return {role,check,boot:connect,usage:()=>structuredClone(spent),close(){closed=true}};
 }
 export {models,chosen};

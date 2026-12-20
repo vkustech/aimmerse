@@ -45,9 +45,9 @@ const atlas=(()=>{
   }
   const get=async(kind,z,x,y,seen)=>{
     const n=2**z;if(y<0||y>=n)return null;
-    const res=await fetch(`tile/${kind}/${z}/${(x%n+n)%n}/${y}`);
+    const path=`tile/${kind}/${z}/${(x%n+n)%n}/${y}`,res=await fetch(path);
     if(!res.ok)throw Error('No map tile');
-    const blob=await res.blob();seen?.(blob.size);
+    const blob=await res.blob();seen?.(blob.size,path);
     return blob.size?blob:null;
   };
   // Heights in metres over a block of tiles, read back as numbers.
@@ -245,16 +245,17 @@ const atlas=(()=>{
   const draw=(map,seen,language)=>(map.span>=FAR?globe:land)(map,seen,language);
   if(typeof document==='undefined'){
     onmessage=async({data:{id,map,language}})=>{
-      try{const made=await draw(map,bytes=>postMessage({id,bytes}),language);postMessage({id,made},[made.points.buffer,...(made.lines?[made.lines.data.buffer]:[])])}
+      // The tiles one map was built from go back with it: a saved journey carries exactly these.
+      try{const tiles=new Set(),made=await draw(map,(bytes,path)=>{if(path)tiles.add(path);postMessage({id,bytes})},language);postMessage({id,made,tiles:[...tiles]},[made.points.buffer,...(made.lines?[made.lines.data.buffer]:[])])}
       catch(error){postMessage({id,failed:String(error.message||error)})}
     };
     return {};
   }
   const worker=new Worker('atlas.js'),waiting=new Map(),known=new Map();let serial=0;
-  worker.onmessage=({data:{id,made,bytes,failed}})=>{
+  worker.onmessage=({data:{id,made,bytes,failed,tiles}})=>{
     const w=waiting.get(id);if(!w)return;
     if(bytes!==undefined){w.seen?.(bytes);return}
-    waiting.delete(id);failed?w.reject(Error(failed)):w.resolve({...made,hit:hitOf(made)});
+    waiting.delete(id);failed?w.reject(Error(failed)):w.resolve({...made,tiles,hit:hitOf(made)});
   };
   worker.onerror=()=>{for(const w of waiting.values())w.reject(Error('The atlas stopped'));waiting.clear()};
   return {build(map,{seen,language='en'}={}){

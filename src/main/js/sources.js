@@ -59,8 +59,15 @@ function source({url,allow,imageHosts,headers}){
     await rpc('notifications/initialized',{},undefined,true);
     const {tools}=await rpc('tools/list',{});
     order=tools.find(prepares);
+    // A source may ship screens of its own for other programs (MCP Apps). An
+    // operation that only opens such a screen has nothing to say here. One meant
+    // for those screens alone may still be asked, if it only reads: this page is
+    // then the screen.
+    const screen=t=>!!(t._meta?.ui?.resourceUri||t._meta?.['ui/resourceUri']||t._meta?.['openai/outputTemplate']),inner=t=>Array.isArray(t._meta?.ui?.visibility)&&!t._meta.ui.visibility.includes('model');
+    const says=String(info.instructions||'').replace(/\s+/g,' ').trim().slice(0,600);
     return {name:String(info.serverInfo?.name||address.hostname).slice(0,60),host:address.hostname,orders:!!order&&!!orderArgs(order.inputSchema,[{id:'1',count:1}]),
-      tools:tools.filter(t=>allowed?allowed.has(t.name):reads(t)).slice(0,24).map(t=>({name:t.name,description:String(t.description||'').slice(0,500),input:t.inputSchema}))};
+      ...(says?{says}:{}),screens:tools.filter(screen).length,
+      tools:tools.filter(t=>!screen(t)&&(allowed?allowed.has(t.name):reads(t))).slice(0,24).map(t=>({name:t.name,description:String(t.description||'').slice(0,500),input:t.inputSchema,...(inner(t)?{inner:true}:{})}))};
   })().catch(error=>{ready=undefined;throw error});
   return {open,pictured,url:address.href,
     get orderOperation(){return order},
@@ -125,6 +132,35 @@ function things(result,pictured){
   })(result,0);
   return out;
 }
+// Things that have no picture of their own: rooms, services, documents, models,
+// tariffs. The longest list of records that each have a name and something to
+// say for themselves (a price, or a line of words) is taken; a list of bare
+// names, such as the choices of a filter, is not.
+const nameKey=/^(name|title|label|headline)$/i,placeKey=/^(address|street|location)$/i,noteKeys=['description','summary','subtitle','tagline','about','snippet','excerpt','text','content','note','notes','details','detail','task','address','city'],priceKey=/(price|cost|fee|amount|rate|tariff)/i;
+function named(result){
+  let best=[];
+  (function walk(x,depth){
+    if(!x||typeof x!=='object'||depth>6)return;
+    if(Array.isArray(x)){
+      const rows=x.filter(i=>i&&typeof i==='object'&&!Array.isArray(i)).slice(0,30).map((r,at)=>{
+        // Its name; a place without one is known by where it is.
+        const keys=Object.keys(r),word=k=>typeof r[k]==='string'&&r[k].trim(),nk=keys.find(k=>nameKey.test(k)&&word(k))||keys.find(k=>/(_name|Name)$/.test(k)&&word(k))||keys.find(k=>placeKey.test(k)&&word(k));
+        if(!nk)return;
+        const ik=keys.find(k=>k==='id')||keys.find(k=>/(_id|Id|^slug|^code|^key|^sku)$/.test(k)&&['string','number'].includes(typeof r[k])),id=ik?String(r[ik]).slice(0,40):'n'+(at+1)+' '+plain(r[nk]).slice(0,30);
+        const pk=keys.find(k=>priceKey.test(k)&&(typeof r[k]==='number'||r[k]&&typeof r[k]==='object'&&Number.isFinite(Number(r[k].current??r[k].value??r[k].amount)))),p=pk?r[pk]:undefined,amount=typeof p==='number'?p:Number(p?.current??p?.value??p?.amount??NaN);
+        const say=k=>typeof r[k]==='string'&&k!==nk&&k!==ik&&!/^https?:/.test(r[k])&&plain(r[k]).length>=8,tk=noteKeys.find(k=>k in r&&say(k))||keys.find(k=>say(k)&&plain(r[k]).length>=14),lead=plain(r[nk]),told=tk?plain(String(r[tk]).replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1')).replace(/^(#+\s*)+/,''):'',note=(told.startsWith(lead)?told.slice(lead.length).replace(/^[\s:.,;-]+/,''):told).slice(0,96);
+        if(!id.trim()||!Number.isFinite(amount)&&!note)return;
+        const currency=[p?.currency,r.currency].find(c=>/^[A-Z]{3}$/.test(c||'')),per=/per[_ ]?(night|day|hour|week|month|year|person|unit|kg|km)/i.exec(pk||'')?.[1]?.toLowerCase()||(typeof r.unit==='string'?r.unit.slice(0,12):undefined);
+        let href;try{const u=new URL(r.url||r.html_url||r.link||r.contentUrl);if(u.protocol==='https:')href=u.href}catch{}
+        return {id,name:plain(r[nk]).slice(0,90),plain:true,...(note?{note}:{}),href,...(Number.isFinite(amount)&&amount>=0?{price:amount,...(currency?{currency}:{}),...(per?{unit:per}:{})}:{}),record:digest(r,1400)};
+      }).filter(Boolean);
+      if(rows.length>1&&rows.length>=x.length*.8&&new Set(rows.map(r=>r.id)).size===rows.length&&rows.length>best.length)best=rows;
+      return x.slice(0,40).forEach(i=>walk(i,depth+1));
+    }
+    for(const v of Object.values(x))walk(v,depth+1);
+  })(result,0);
+  return new Map(best.map(t=>[t.id,t]));
+}
 // A short version for the models: what the source says stays, pictures and
 // markup go. All its words share one room: a single long text gets nearly all
 // of it, thirty short records all fit, and only when there is too much are
@@ -165,4 +201,4 @@ function digest(result,max=9000){
   text=JSON.stringify(cut(whole,120,6));
   return text.length>max?text.slice(0,max)+'…':text;
 }
-export {source,things,digest,orderArgs,reads};
+export {source,things,named,digest,orderArgs,reads};

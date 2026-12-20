@@ -24,7 +24,7 @@ function model(raw){
     const [id,label,r,color,way]=b,key=name(String(id??''),12);
     if(!key||ids.has(key))throw Error('Body ids must be unique');
     if(!num(r,.02,.9))throw Error('Radius of '+key+' must be 0.02..0.9');
-    const body={id:key,label:name(String(label??''),18)||'',r,color:hex(color)||'#9fb4c8'};
+    const body={id:key,label:name(String(label??''),26)||'',r,color:hex(color)||'#9fb4c8'};
     if(way&&!Array.isArray(way)){
       if(!name(way.around,12)||!num(way.r,.02,3)||!num(way.period,.3,60))throw Error('Orbit of '+key+' needs around, r and period');
       body.orbit={around:name(way.around,12),r:way.r,period:way.period,tilt:num(way.tilt,-3.2,3.2)?way.tilt:.3,phase:num(way.phase,-7,7)?way.phase:0};

@@ -5,7 +5,7 @@
   const $=id=>document.getElementById(id),input=$('line'),form=$('form'),send=$('send');
   // Every word of the page, in each language it speaks (tongues.js).
   const tongues=self.flowTongues;
-  let tongue,words,number,line,cast;
+  let tongue,words,number,line,cast,setup;
   // Stay here: the scene on the screen is not replaced until the viewer says so, by
   // the same mark, the space bar or a new line. Everything in the scene goes on
   // working: turning, zooming, pressing, opening.
@@ -18,16 +18,22 @@
   function speak(to){
     if(to===tongue)return;
     tongue=to;words=tongues[to];document.documentElement.lang=to;
-    input.ariaLabel=words.say;send.ariaLabel=words.send;stay?.(paused);
+    input.ariaLabel=words.say;send.ariaLabel=words.send;stay?.(paused);setup?.speak();
     number=new Intl.NumberFormat(to,{maximumFractionDigits:2});line?.speak(words);cast?.redraw();
     try{localStorage.tongue=to}catch{}
   }
+  // A saved journey switches the page's language the same way, scene by scene.
+  if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.speak=to=>{if(Object.hasOwn(tongues,to))speak(to)};
   let before;try{before=localStorage.tongue}catch{}
   speak(Object.hasOwn(tongues,before||'')?before:/^ru/i.test(navigator.language)?'ru':'en');
   const stage=makeStage($('stage'),window.SHAPE_HELPERS);
   if(!stage){$('air').textContent='WebGL 2 is needed to show the flow.';return}
   line=makeLine($('traffic'),$('doing'),$('ahead'),words);
   $('pause').onclick=e=>{e.stopPropagation();stay(!paused)};stay(false);
+  // A mark pressed with the pointer does not keep the focus: otherwise the next key (space, an arrow)
+  // would draw the keyboard's frame round it and leave it there. Reached with Tab, a mark keeps its frame.
+  addEventListener('click',e=>{if(e.detail>0){const b=e.target.closest?.('button,a');if(b&&document.activeElement===b)b.blur()}},true);
+  setup=makeSetup($('more'),$('setup'),{say:()=>words,tongue:()=>tongue,onShown:()=>wear(),tiles:()=>Object.fromEntries(charted)});setup.speak();
   const post=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
   // What the viewer has gathered stays with them through the whole flow, and
@@ -43,7 +49,7 @@
     };
     function draw(){
       corner.hidden=!held.length||!!now?.step?.card?.basket;document.body.classList.toggle('carrying',!corner.hidden);
-      const priced=held.filter(i=>i.price!==undefined),text=words.basket+': '+held.reduce((s,i)=>s+i.count,0)+(priced.length?' · '+money(priced.reduce((s,i)=>s+i.price*i.count,0),priced[0].currency):'');
+      const priced=held.filter(i=>i.price!==undefined),text=words.basket+': '+held.reduce((s,i)=>s+i.count,0)+(priced.length?' · '+money(priced.reduce((s,i)=>s+i.price*i.count,0),priced[0].currency)+(priced.every(i=>i.plain&&i.unit&&i.unit===priced[0].unit)?' / '+priced[0].unit:''):'');
       if(corner.textContent!==text)corner.textContent=text;
     }
     const find=t=>held.find(i=>i.id===t.id);
@@ -58,7 +64,7 @@
       dot.animate([{transform:'translateY(0) scale(1)',opacity:1},{transform:`translateY(${Math.min(dy/2,0)-lift}px) scale(1.25)`,opacity:1,offset:.45},{transform:`translateY(${dy}px) scale(.5)`,opacity:.9}],{duration:ms,easing:'cubic-bezier(.3,0,.6,1)',fill:'forwards'}).onfinish=()=>{
         outer.remove();corner.classList.remove('got');void corner.offsetWidth;corner.classList.add('got')};
     }
-    const take=t=>{const same=find(t);if(same)same.count++;else held.push({id:t.id,name:t.name,price:t.price,currency:t.currency,href:t.href,picture:t.picture,count:1});changed('took',t);fly()};
+    const take=t=>{const same=find(t);if(same)same.count++;else held.push({id:t.id,name:t.name,price:t.price,currency:t.currency,href:t.href,picture:t.picture,...(t.plain?{plain:true}:{}),...(t.unit?{unit:t.unit}:{}),count:1});changed('took',t);fly()};
     take.less=t=>{const same=find(t);if(!same)return;if(!--same.count)held=held.filter(i=>i!==same);changed('removed',t)};
     // Emptying can be taken back until something else is gathered.
     take.clear=()=>{take.last=held;held=[];changed('removed',{id:'everything'})};
@@ -118,7 +124,7 @@
   }
   const melt=makeMelt();
   const steps=new Map(),past=[];let queue=[],now=null,coming=null,impatient=false,spoken=null,typedAt=null,era=0;
-  const log=window.flowLog={steps:[],gaps:[],said:null,state:()=>({paused,kept:steps.size,past:past.length,now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
+  const log=window.flowLog={steps:[],gaps:[],said:null,state:()=>({paused,cut:cutMode,kept:steps.size,past:past.length,now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
   // A short trail of what the server did to the queue, for whoever looks into the page.
   const trail=(...e)=>{(log.trail??=[]).push(e);if(log.trail.length>60)log.trail.shift()};
   const held=()=>holding&&!holding.dragging&&performance.now()-holding.at>320;
@@ -133,6 +139,19 @@
     const blob=await res.blob();line.mark('data',blob.size);
     return createImageBitmap(blob);
   }
+  // The darkroom (things.js): a photograph is measured and printed well before it is shown.
+  // The measure of a picture is kept, so that a closer copy of it is printed the same way.
+  // `localStorage.flowPlain='1'` shows pictures as they came, to compare.
+  let plain=false;try{plain=localStorage.flowPlain==='1'}catch{}
+  self.FLOW_PLAIN=plain;
+  let darkroom=null;const rooms=new Map(),grades=new Map();
+  if(!plain)try{darkroom=new Worker('things.js');darkroom.onmessage=({data})=>{const done=rooms.get(data.id);rooms.delete(data.id);if(done)done(data);else data.bitmap?.close?.()};darkroom.onerror=()=>{for(const done of rooms.values())done(null);rooms.clear();darkroom=null}}catch{}
+  const printed=(key,image,work)=>!darkroom?Promise.resolve(image):new Promise(done=>{
+    const id=++printed.last,late=setTimeout(()=>{if(rooms.delete(id))done(image)},4000);
+    rooms.set(id,r=>{clearTimeout(late);if(!r?.bitmap)return done(image);if(r.grade){grades.set(key,r.grade);if(grades.size>240)grades.delete(grades.keys().next().value)}image.close?.();done(r.bitmap)});
+    darkroom.postMessage({id,image,develop:{work:!!work,grade:grades.get(key)||null}});
+  });
+  printed.last=0;
   // A logo is shown as a sign: on a light plate of its own, with room around it,
   // so that dark lettering never sinks into the dark stage.
   function plate(image){
@@ -140,8 +159,30 @@
     x.fillStyle='#f3f1ec';x.beginPath();x.roundRect(0,0,w,h,Math.round(pad*.6));x.fill();x.drawImage(image,pad,(h-image.height)/2);image.close?.();
     return createImageBitmap(c);
   }
-  // The subject's outline, if there is one. The picture does not wait for it long.
-  const outline=(id,part,most=2500)=>Promise.race([fetchPicture(id+'/mask'+(part?'?part='+part.map(v=>v.toFixed(3)).join(','):'')).catch(()=>null),new Promise(r=>setTimeout(r,most,null))]);
+  // The computer lifts subjects off their backgrounds where it can ("native"). Where
+  // it cannot, a small model does it in this page, on another thread ("model"): one
+  // picture at a time, each outline kept for as long as the page lives.
+  let cutMode='native',cutWork=null;const cutAsked=new Map(),cutKept=new Map();
+  function liftHere(id,part){
+    const key=id+(part?'|'+part.map(v=>v.toFixed(3)).join(','):'');
+    if(!cutKept.has(key)){
+      cutKept.set(key,fetchPicture(id).then(image=>new Promise(done=>{
+        if(!cutWork){
+          cutWork=new Worker('cut.js');
+          cutWork.onmessage=({data})=>{if(data.failed)cutMode='none';cutAsked.get(data.id)?.(data.mask||null);cutAsked.delete(data.id)};
+          cutWork.onerror=()=>{cutMode='none';for(const end of cutAsked.values())end(null);cutAsked.clear()};
+        }
+        const n=++liftHere.last;cutAsked.set(n,done);
+        cutWork.postMessage({id:n,image,part:part||null,threads:self.crossOriginIsolated?Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)):1},[image]);
+      })).catch(()=>null));
+      if(cutKept.size>120)cutKept.delete(cutKept.keys().next().value);
+    }
+    // Whoever asks gets a copy: the outline itself stays for the next one.
+    return cutKept.get(key).then(mask=>mask?createImageBitmap(mask):null);
+  }
+  liftHere.last=0;
+  // The subject's outline, if there is one. The picture does not wait for it long; a model in the page is given a little more time than the computer needs.
+  const outline=(id,part,most=2500)=>cutMode==='none'?Promise.resolve(null):Promise.race([(cutMode==='model'?liftHere(id,part):fetchPicture(id+'/mask'+(part?'?part='+part.map(v=>v.toFixed(3)).join(','):''))).catch(()=>null),new Promise(r=>setTimeout(r,cutMode==='model'?most*2.6:most,null))]);
   // A mask that shreds its subject (branches, grass, lace) does not step forward:
   // its edge is long for what it encloses. The picture then stays whole.
   function shredded(mask){
@@ -163,26 +204,30 @@
   // Goods are cut out on another thread; without it, here.
   let knife=null;const knives=new Map();
   try{knife=new Worker('things.js');knife.onmessage=({data:{id,part}})=>{knives.get(id)?.(part);knives.delete(id)};knife.onerror=()=>{for(const done of knives.values())done(null);knives.clear();knife=null}}catch{}
-  const cutOff=(image,mask)=>knife?new Promise(done=>{const id=++cutOff.last;knives.set(id,done);setTimeout(()=>{if(knives.delete(id))done(null)},8000);knife.postMessage({id,image,mask})}):Promise.resolve(null);
+  const cutOff=(image,mask)=>knife?new Promise(done=>{const id=++cutOff.last;knives.set(id,done);setTimeout(()=>{if(knives.delete(id))done(null)},8000);knife.postMessage({id,image,mask,plain})}):Promise.resolve(null);
   cutOff.last=0;
   async function gather(step){
     if(step.image||step.loading)return;
     step.loading='things';
-    if(step.place)step.things=step.things.slice(0,grid().size);if(step.card?.basket){step.heap=true;step.things=step.things.filter(t=>t.picture)}
-    const got=await Promise.allSettled(step.things.map(async t=>{const [image,mask]=await Promise.all([fetchPicture(t.picture),outline(t.picture)]);return {image,mask}}));
+    if(step.place)step.things=step.things.slice(0,grid().size);if(step.card?.basket){step.heap=true;step.things=step.things.filter(t=>t.picture||t.plain)}
+    // What has no picture of its own stands as a token drawn from its name.
+    const got=await Promise.allSettled(step.things.map(async t=>{if(!t.picture)return {part:token(t.name)};const [image,mask]=await Promise.all([fetchPicture(t.picture),outline(t.picture)]);return {image,mask}}));
     step.things=step.things.filter((t,i)=>got[i].status==='fulfilled');
     if(step.things.length){
       const ready=got.filter(g=>g.status==='fulfilled').map(g=>g.value);
-      await Promise.all(ready.map(async v=>{v.part=await cutOff(v.image,v.mask)}));
-      const {canvas,spots,cell}=arrange(ready,step.place?'place':step.heap?'heap':'');
+      await Promise.all(ready.map(async v=>{v.part??=await cutOff(v.image,v.mask)}));
+      const {canvas,spots,cell}=arrange(ready,step.place?(step.things.every(t=>t.plain)?'board':'place'):step.heap?'heap':'');
       step.spots=spots;step.cell=cell[0];step.image={id:'things',bitmap:canvas,cut:true};
     }else delete step.things;
     step.loading=null;
   }
   // The Earth for a step. If the map cannot be had, the step goes on without it.
+  // The tiles each map was built from are kept by step, for a journey to carry exactly those; a step the channel
+  // drops lets them go, and no more than the last sixty maps are kept.
+  const charted=new Map();
   function chart(step){
     if(step.atlas||step.charting)return;
-    step.charting=atlas.build(step.map,{seen:n=>line.mark('data',n),language:tongue}).then(a=>{step.atlas=a},()=>{step.map=null;step.lost=true}).finally(()=>{step.charting=null});
+    step.charting=atlas.build(step.map,{seen:n=>line.mark('data',n),language:tongue}).then(a=>{step.atlas=a;if(a.tiles?.length){charted.set(step.id,a.tiles);if(charted.size>60)charted.delete(charted.keys().next().value)}},()=>{step.map=null;step.lost=true}).finally(()=>{step.charting=null});
   }
   // Layers are cut on another thread. Without them a picture simply stays whole.
   const cutter=new Worker('scene.js'),cuts=new Map();
@@ -197,7 +242,7 @@
   const riverOf=s=>{const w=C.worn(look,s),r=w.river;if(w.manner==='blocks')return 'grid';return r&&r!=='auto'?r:s.river||'silk'};
   // A detail is cut from the larger copy, and its outline from the outline of the whole.
   async function detail(photo){
-    const [c0,c1,cw,ch]=photo.crop,[big,mask]=await Promise.all([fetchPicture(photo.id+'/large').catch(()=>fetchPicture(photo.id)),outline(photo.id)]);
+    const [c0,c1,cw,ch]=photo.crop,[big,mask]=await Promise.all([fetchPicture(photo.id+'/large').catch(()=>fetchPicture(photo.id)).then(b=>printed(photo.id,b,photo.work)),outline(photo.id)]);
     const cut=(image,smooth)=>{const x=Math.round(c0*image.width),y=Math.round(c1*image.height),w=Math.max(8,Math.round(cw*image.width)),h=Math.max(8,Math.round(ch*image.height));
       return createImageBitmap(image,x,y,Math.min(w,image.width-x),Math.min(h,image.height-y),smooth?{resizeQuality:'high'}:{})};
     log.detail={w:big.width,h:big.height,crop:photo.crop};// A close view is the picture itself, sharp and whole: nothing is lifted out of a part of a figure.
@@ -212,7 +257,7 @@
     const form=step.form||step.build||step.shape||step.model||step.fig;
     step.loading=photo.id;
     try{
-      const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:photo.crop?await detail(photo):await Promise.all([fetchPicture(photo.id),(photo.work&&photo.part?outline(photo.id,photo.part,6000).then(m=>m&&!boxy(m,photo.part)?m:null).then(m=>m||outline(photo.id)):outline(photo.id))]);
+      const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:photo.crop?await detail(photo):await Promise.all([fetchPicture(photo.id).then(b=>printed(photo.id,b,photo.work)),(photo.work&&photo.part?outline(photo.id,photo.part,6000).then(m=>m&&!boxy(m,photo.part)?m:null).then(m=>m||outline(photo.id)):outline(photo.id))]);
       const scene=photo.part!==false&&(mask||photo.work&&photo.part)&&!form&&!shredded(mask)?await layered(bitmap,mask,photo).catch(()=>null):null;
       if(step.photo?.id===photo.id){const own=step.image={id:photo.id,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air),frame:(photo.work||plateFor(step))&&!photo.logo?frameOf(bitmap,riverOf(step),photo.work?0:({left:1,right:-1})[(look.mine?.includes('textPlace')?null:step.frame?.text)||C.worn(look,step).textPlace]||0):undefined};if(!form&&!own.frame)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
     }catch(error){if(photo.crop)console.warn('detail',error?.message);if(step.photo?.id===photo.id)step.photo=null}
@@ -357,7 +402,7 @@
   }
   const visible=s=>!!(s.image||s.shape||s.fig||s.model||s.mechanism||s.atlas);
   // A story in time is watched to its end.
-  const reading=s=>(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000:s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000;
+  const reading=s=>(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000:s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000+(s.offers?.length&&!s.card?6000:0); // a step that offers ways on gives time to take one
   const sizes={small:.76,near:1,wide:1.2};
   // A picture grows only where the sentence stands beside it, never under it.
   const sized=s=>{const k=sizes[s.frame?.picture]||1,side=(look.mine?.includes('textPlace')?null:s.frame?.text)||C.worn(look,s).textPlace;return k>1&&side!=='left'&&side!=='right'?1:k};
@@ -392,7 +437,9 @@
     stage.setDoor(s.photo?.door);now.placed=!!s.photo?.door||!s.photo;
     if(cast.step!==s){setTimeout(()=>{if(now?.step===s&&cast.step!==s)cast.speak(s)},s.card||s.again?500:1250)}
     taking.draw();
-    if(!s.again)post('air',{id:s.id}).catch(()=>{});
+    if(!s.again)post('air',{id:s.id,tongue}).catch(()=>{});
+    // In a saved journey the scene speaks the language it was seen in, and its question is typed into the line.
+    if(!s.again)self.FLOW_JOURNEY?.aired?.(s);
   }
   // ---- the look. The viewer's wish is strongest, then the step's own look,
   // then the brand of its source, then the picture.
@@ -487,7 +534,8 @@
       return;
     }
     if(now?.step?.photo?.tour&&walk(now.step,t))return;
-    if(!next)return;
+    // In a saved journey nothing more is written: when all has been seen, it goes round again.
+    if(!next){if(self.FLOW_JOURNEY&&now?.step&&rest>1500)self.FLOW_JOURNEY.more();return}
     // Two scenes in a row never show the same picture: what was built goes on
     // without it, a sentence that has nothing else is left out. A closer look at
     // a part of it is another view, not a repeat.
@@ -509,8 +557,9 @@
     }
     if(!coming)return;
     const compiled=stage.prepare(coming.thing);stage.hint(coming.thing);
-    // A place stays for as long as the viewer wants it. The river goes on.
-    if((late>0&&!paused&&!now?.step?.place&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again?120:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
+    // A place stays for as long as the viewer wants it; in a saved journey, nobody is there to leave it, so it stays
+    // a while longer than a sentence (at least 16 s) and goes. The river goes on.
+    if((late>0&&!paused&&!setup.shown&&!(now?.step?.place&&(!self.FLOW_JOURNEY||rest<Math.max(16000,1.6*reading(now.step))))&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again?120:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
   }
   let shown=0,lastFrame=0;
   // Depth: the sentence floats in front of the picture, so it moves a little
@@ -527,7 +576,9 @@
     if(!still.matches)parallax(Math.min(.1,(t-(lastFrame||t))/1000));
     if(lastFrame&&t-lastFrame>34&&!document.hidden)(log.slow??=[]).push([Math.round(t),Math.round(t-lastFrame),stage.busy?'moving':'resting']);
     lastFrame=t;
-    stage.slow(held()?.1:typedAt!==null&&input.value?.5:1);
+    stage.slow(held()?.1:setup.shown?.45:typedAt!==null&&input.value?.5:1);
+    // The settings are written on a sheet that the stage lays over the whole scene, from the right.
+    stage.sheet(setup.shown?-.3:1.42);
     line.hold(!!held()||paused);
     melt.step(t,Math.min(.1,(t-(frame.was||t))/1000));frame.was=t;
     stage.shadeText(cast.box());
@@ -549,7 +600,7 @@
     on('hello',s=>{
       // A newer version of the page: take it. The channel itself goes on.
       if(build&&build!==s.build)return location.reload();
-      build=s.build;era=s.era;if(s.look){look=s.look;wear()}
+      build=s.build;era=s.era;if(s.cut)cutMode=s.cut;if(s.look){look=s.look;wear()}
       for(const step of s.steps)if(!steps.has(step.id)){steps.set(step.id,step);if(step.id>(now?.step?.id??s.air))queue.push(step)}
     });
     on('step',s=>{steps.set(s.id,s);queue.push(s)});
@@ -563,9 +614,10 @@
       if(patch.say&&now?.step?.id===id&&now.step.detail){if(now.step!==s)Object.assign(now.step,{say:s.say,focus:s.focus});now.step.linger=(performance.now()-now.at)/1000;cast.leave();setTimeout(()=>{if(now?.step?.id===id)cast.speak(now.step)},450)}
       if((patch.look||patch.brand)&&now?.step?.id===id){if(now.step!==s)Object.assign(now.step,{look:s.look,brand:s.brand});wear()}
     });
-    on('drop',({id})=>{trail('drop',id);queue=queue.filter(s=>s.id!==id);steps.delete(id)});
+    on('drop',({id})=>{trail('drop',id);queue=queue.filter(s=>s.id!==id);steps.delete(id);charted.delete(id)});
     on('turn',e=>{trail('turn',e.after,queue.map(s=>s.id).join());era=e.era;for(const s of queue)if(s.id>e.after)steps.delete(s.id);queue=queue.filter(s=>s.id<=e.after&&!s.again);if(coming){stage.drop(coming.thing);coming=null}});
     on('pulse',line.pulse);
+    on('cut',mode=>{cutMode=mode});
     on('look',l=>{look=l;wear()});
     // The line was only a wish about the screen: the step it interrupted returns.
     on('again',({id})=>{const s=steps.get(id);if(!s)return;queue=queue.filter(q=>!q.again);queue.unshift({...s,again:true});impatient=true});
@@ -785,7 +837,7 @@
     // what a place shows and which of its tabs, sorts or forms is chosen
     [...document.querySelectorAll('[aria-pressed=true]')].map(b=>b.textContent).join(','),[...document.querySelectorAll('.thing .name')].slice(0,8).map(n=>n.textContent).join(',')].join('|');
   addEventListener('click',e=>{
-    const control=e.target.closest?.('button,a,[role=button]');if(!control||control.closest('form'))return;
+    const control=e.target.closest?.('button,a,[role=button]');if(!control||control.closest('form,#setup,#more'))return;
     // A button a model carries out waits for its answer; the others act at once.
     const slow=!!control.closest('.actions,.offers'),before=state(),step=now?.step,what=labelOf(control);
     setTimeout(()=>{if(state()===before&&now?.step===step&&!document.hidden)trouble('dead press',{what,where:placeOf(),detail:'nothing changed on the screen within '+(slow?25:3)+' s'})},slow?25000:3000);
@@ -812,7 +864,7 @@
   addEventListener('pointercancel',e=>{lift(e);holding=null});
   for(const name of ['gesturestart','gesturechange'])addEventListener(name,e=>e.preventDefault());
   addEventListener('keydown',e=>{
-    if(e.target===input){return}
+    if(e.target===input||e.target.closest?.('#setup')){return}
     if(e.key===' '){e.preventDefault();stay(!paused)}
     else if(e.key==='ArrowRight')impatient=true;
     else if(e.key==='Escape')back();

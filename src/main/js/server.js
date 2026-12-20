@@ -1,9 +1,12 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import {join,extname,dirname} from 'node:path';
+import {homedir} from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {home} from './home.js';
+import {outliner} from './outline.js';
+import {journey,slug} from './journey.js';
 import {tiles} from './maps.js';
 import {models as codex} from './models.js';
 import {models as claude} from './claude.js';
@@ -13,13 +16,14 @@ import {channel} from './channel.js';
 import {helpers} from './shape.js';
 import {coloursSource} from './look.js';
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
-const shared=['index.html','style.css','tongues.js','kit.js','mechanism.js','stage.js','things.js','atlas.js','qr.js','sheet.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','main.js'];
+const shared=['index.html','style.css','tongues.js','kit.js','mechanism.js','stage.js','things.js','atlas.js','qr.js','sheet.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','setup.js','cut.js','main.js'];
 
 // The page is served from the webapp folder; what Flow remembers lives in its data folder.
 const webapp=join(import.meta.dirname,'..','webapp');
 // llm: who writes, "codex" or "claude". connect opens a live source from the
 // configuration; tests give their own.
-async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource}={}){
+async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource,outline,say}={}){
+  names??={};const since=Date.now();
   if(data!==undefined)home.use(data);
   if(memory===undefined)memory=home('last.json');
   atlas??=tiles();
@@ -49,6 +53,15 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
   const prefix='/'+secret+'/',clients=new Set();
   // kit.js is mechanism.cjs itself: one definition for the server, the page and its worker.
   const fileOf=f=>f==='kit.js'?join(import.meta.dirname,'mechanism.cjs'):join(webapp,f);
+  // One of the page's own files, as the page gets it.
+  const served=name=>{
+    let body=fs.readFileSync(fileOf(name),'utf8');
+    // The safe maths functions have one definition, shared with the validator; colour arithmetic has one too.
+    if(name==='stage.js')body+='\nwindow.SHAPE_HELPERS='+JSON.stringify(helpers)+';\nwindow.LOOK_COLOURS='+coloursSource+';\n';
+    return body;
+  };
+  const asked=new Set(); // map tiles this run has shown
+  let first=typeof say==='string'&&say.trim()?say.trim():null;
   const build=createHash('sha1').update(shared.map(f=>fs.readFileSync(fileOf(f))).join()).digest('hex').slice(0,12);
   let pulses=new Map(),flushing;
   // A viewer who has left is written to no more: a closed connection must never stop the channel.
@@ -65,6 +78,32 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
     pulses.set(key,{...data,bytes:(prior?.bytes||0)+data.bytes});
     flushing??=setTimeout(()=>{flushing=null;for(const p of pulses.values())for(const c of clients)write(c,'pulse',p);pulses=new Map()},90);
   }
+  // What the settings screen shows: who writes, what it has cost so far, what is kept on disk.
+  const version=(()=>{try{return JSON.parse(fs.readFileSync(new URL('../../../package.json',import.meta.url),'utf8')).version}catch{return ''}})();
+  const known=llm==='claude'?{writer:'claude-opus-5-5',eye:'claude-haiku-5-5',writers:['claude-opus-5-5','claude-sonnet-5-5','claude-fable-5-2','claude-haiku-5-5'],eyes:['claude-haiku-5-5','claude-sonnet-5-5']}
+    :{writer:'gpt-6.2-sol',eye:'gpt-6.1-terra',writers:['gpt-6.2-sol','gpt-6.1-terra'],eyes:['gpt-6.1-terra','gpt-6.2-sol']};
+  const sizeOf=folder=>{let files=0,bytes=0;try{for(const f of fs.readdirSync(folder))try{const s=fs.statSync(join(folder,f));if(s.isFile()){files++;bytes+=s.size}}catch{}}catch{}return {files,bytes}};
+  // Only what can be fetched again is ever emptied: never what the channel has learned or built.
+  const emptied=folder=>{try{for(const f of fs.readdirSync(folder))try{if(fs.statSync(join(folder,f)).isFile())fs.rmSync(join(folder,f),{force:true})}catch{}}catch{}};
+  const setup=()=>{
+    const now=flow.snapshot().look,spent=models.usage?.()||null;
+    return {version,llm,models:{writer:names.mind||names.hand||known.writer,eye:names.eye||known.eye,writers:known.writers,eyes:known.eyes},look:{theme:now.theme==='light'?'light':'dark',textSize:now.textSize||1},
+      usage:spent&&{since,calls:spent.calls,input:spent.input,output:spent.output,writers:['mind','hand','shape','build','fix'].reduce((s,k)=>{const r=spent.roles[k];return r?{calls:s.calls+r.calls,input:s.input+r.input,output:s.output+r.output}:s},{calls:0,input:0,output:0})},
+      cache:{pictures:sizeOf(home('files')),maps:sizeOf(home('tiles')),folder:home().replace(homedir(),'~')}};
+  };
+  // Who lifts subjects off their backgrounds: the computer itself where it can
+  // ("native", macOS), otherwise a small model in the viewer's page ("model"),
+  // fetched once; "none" if neither is to be had. AIMMERSE_CUT=model|off decides it by hand.
+  outline??=outliner(debug?{}:{say(){}});
+  let cut='none';
+  (async()=>{
+    const asked=process.env.AIMMERSE_CUT;
+    if(asked==='off')return 'none';
+    // Whoever brings their own pictures brings their outlines too.
+    if(typeof pictures.cuts!=='function')return 'native';
+    if(asked!=='model'&&await Promise.resolve(pictures.cuts()).catch(()=>false))return 'native';
+    return await outline.prepare()?'model':'none';
+  })().then(mode=>{cut=mode;if(debug)console.log('outlines:',mode);publish('cut',mode)},()=>{});
   // How the screen looks is the viewer's, and is kept beside the last steps.
   const looks=memory&&join(dirname(memory),'look.json');let look;
   try{look=looks&&JSON.parse(fs.readFileSync(looks,'utf8'))}catch{}
@@ -94,21 +133,29 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
     // Dots in an address may lead out of the private path: nothing is there.
     if(!url.pathname.startsWith(prefix))return end(404);
     res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    // The page compiles one thing itself, the outline model's runtime, and only from this server.
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    // Everything the page loads comes from here, so it may be kept apart from other sites: that lets the model use several threads.
+    res.setHeader('Cross-Origin-Opener-Policy','same-origin');res.setHeader('Cross-Origin-Embedder-Policy','require-corp');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     if(req.method==='GET'){
+      if(path==='setup')return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(setup()));
+      // The outline model and what runs it, for the page's own worker.
+      if(path.startsWith('cut/')){const part=outline.file(path.slice(4));return part?res.writeHead(200,{'Content-Type':part.type,'Content-Length':part.data.length,'Cache-Control':'private, max-age=86400'}).end(part.data):end(404)}
       if(path==='live'){
         res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8'});
         clients.add(res);res.on('error',()=>{});
         res.on('close',()=>{clients.delete(res);if(!clients.size)flow.disconnect()});
-        write(res,'hello',{...flow.snapshot(),build});
+        write(res,'hello',{...flow.snapshot(),build,cut});
         if(clients.size===1)flow.connect(/^[a-z]{2}(-[A-Z]{2})?$/.test(url.searchParams.get('lang')||'')?url.searchParams.get('lang'):undefined);
+        // A prompt given on the command line is said once, when the first viewer is there to see the answer.
+        if(first){const text=first;first=null;flow.say(text)}
         return;
       }
       const tile=/^tile\/(relief|vector)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})$/.exec(path);
       if(tile){
         const [,kind,...zxy]=tile,[z,x,y]=zxy.map(Number);
         if(!atlas.valid(kind,z,x,y))return end(404);
-        const data=await atlas.get(kind,z,x,y);
+        const data=await atlas.get(kind,z,x,y);asked.add(path);if(asked.size>900)asked.delete(asked.values().next().value);
         return res.writeHead(200,{'Content-Type':kind==='relief'?'image/png':'application/octet-stream','Content-Length':data.length,'Cache-Control':'private, max-age=86400'}).end(data);
       }
       const photo=/^photo\/([\w-]{6,60})(\/mask|\/large)?$/.exec(path);
@@ -119,19 +166,46 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
         if(!file)return end(photo[2]==='/mask'?204:404);
         return res.writeHead(200,{'Content-Type':file.type,'Content-Length':file.data.length,'Cache-Control':'private, max-age=3600'}).end(file.data);
       }
+      // A saved journey, to look at: a page that carries its own scripts, so it gets rules of its own and may reach nothing.
+      // A name in another alphabet arrives encoded in the address; it is read as written.
+      const journeyed=/^journey\//.test(path)&&(()=>{try{return decodeURIComponent(path)}catch{return ''}})();
+      if(journeyed&&/^journey\/[\p{L}\p{N}-]{1,80}\.html$/u.test(journeyed)){
+        let saved;try{saved=fs.readFileSync(join(home('journeys'),journeyed.slice(8)))}catch{return end(404)}
+        // Asked as a download, it comes as a file to keep; a name in any alphabet is sent as the standard allows.
+        if(url.searchParams.has('download')){const file=journeyed.slice(8);res.setHeader('Content-Disposition','attachment; filename="'+file.replace(/[^\x20-\x7e]/g,'_')+'"; filename*=UTF-8\'\''+encodeURIComponent(file))}
+        res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; connect-src blob: data:; base-uri 'none'; form-action 'none'");
+        return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(saved);
+      }
       const name=path||'index.html';
       if(!shared.includes(name))return end(404);
-      let body=fs.readFileSync(fileOf(name),'utf8');
-      // The safe maths functions have one definition, shared with the validator.
-      if(name==='stage.js')body+='\nwindow.SHAPE_HELPERS='+JSON.stringify(helpers)+';\n';
-      // Colour arithmetic has one definition too: the page and the tests use the same.
-      if(name==='stage.js')body+='window.LOOK_COLOURS='+coloursSource+';\n';
-      return res.writeHead(200,{'Content-Type':types[extname(name)]+'; charset=utf-8'}).end(body);
+      return res.writeHead(200,{'Content-Type':types[extname(name)]+'; charset=utf-8'}).end(served(name));
     }
     if(req.method!=='POST'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')return end(403);
     let raw='';req.setEncoding('utf8');
-    for await(const part of req){raw+=part;if(raw.length>40000)return end(413)}
+    // A saved journey brings the map tiles of its scenes along, so it may say more.
+    for await(const part of req){raw+=part;if(raw.length>(path==='journey'?400000:40000))return end(413)}
     const body=JSON.parse(raw);
+    // The owner changes a setting: how the screen looks, who writes, what is kept.
+    if(path==='setup'){
+      const id=v=>typeof v==='string'&&/^[\w.:/-]{2,80}$/.test(v)?v:undefined;
+      if(body.theme==='dark'||body.theme==='light'||Number.isFinite(body.textSize))flow.relook({...(body.theme?{theme:body.theme}:{}),...(Number.isFinite(body.textSize)?{textSize:body.textSize}:{})});
+      if(id(body.writer)||id(body.eye)){if(id(body.writer))names.mind=names.hand=body.writer;if(id(body.eye))names.eye=body.eye;flow.retune()}
+      if(body.clear==='pictures')emptied(home('files'));
+      if(body.clear==='maps')emptied(home('tiles'));
+      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(setup()));
+    }
+    // The viewer saves what they have seen as a page that plays by itself.
+    if(path==='journey'){
+      const steps=flow.journey();
+      if(!steps.length)return end(409);
+      const made=await journey({steps,look:flow.snapshot().look,language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,pictures,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
+        tile:p=>{const [,kind,z,x,y]=p.split('/');return atlas.get(kind,+z,+x,+y)},read:name=>name==='journey.js'||name==='scene.js'?fs.readFileSync(join(webapp,name),'utf8'):served(name)});
+      if(!made.scenes)return end(409);
+      const folder=home('journeys'),name=slug(made.title)+'-'+new Date().toISOString().slice(0,16).replace(/[-:T]/g,'')+'.html';
+      fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(join(folder,name),made.html);
+      if(debug)console.log('journey saved:',name,made.scenes,'scenes,',Math.round(made.html.length/1e5)/10,'MB');
+      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({name,file:join(folder,name).replace(homedir(),'~'),scenes:made.scenes,left:made.left,bytes:Buffer.byteLength(made.html)}));
+    }
     if(path==='say'){
       if(typeof body.input!=='string'||!body.input.trim()||body.input.length>8000)return end(400);
       flow.say(body.input.trim(),body.at);return end(204);
@@ -146,7 +220,7 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
       const did=await flow.act({kind:String(body.kind||''),id:body.id,thing:typeof body.thing==='string'?body.thing:undefined,index:body.index,basket:body.basket,what:words(body.what),around:words(body.around),where:words(body.where),point:Array.isArray(body.point)&&body.point.length===2&&body.point.every(Number.isFinite)?body.point:undefined});
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(did||{}));
     }
-    if(path==='air'){flow.air(body.id);return end(204)}
+    if(path==='air'){flow.air(body.id,body.tongue);return end(204)}
     // Something did not work for the viewer: the writers hear of it, in a few words.
     if(path==='trouble'){const words=v=>typeof v==='string'?v.slice(0,200):undefined;flow.trouble({kind:words(body.kind),what:words(body.what),where:words(body.where),detail:words(body.detail),id:body.id});return end(204)}
     if(path==='look'){

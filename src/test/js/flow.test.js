@@ -6,13 +6,19 @@ import os from 'node:os';
 import path from 'node:path';
 import {shape,parse,value} from '../../main/js/shape.js';
 import {rows} from '../../main/js/rows.js';
-import {channel,figure,placeOf,codeOf,graphOf} from '../../main/js/channel.js';
-import {things,digest,source,reads} from '../../main/js/sources.js';
+import {channel,figure,placeOf,pagePlace,codeOf,graphOf} from '../../main/js/channel.js';
+import {things,named,digest,source,reads} from '../../main/js/sources.js';
 import {photo} from '../../main/js/pictures.js';
 import {model} from '../../main/js/model.js';
 import {mapOf,tiles} from '../../main/js/maps.js';
 import {studio as workshop} from '../../main/js/study.js';
 import * as looks from '../../main/js/look.js';
+import {outliner} from '../../main/js/outline.js';
+import {goods} from '../../main/js/web.js';
+import {journey,still,questionOf,tilesFor} from '../../main/js/journey.js';
+import zlib from 'node:zlib';
+import vm from 'node:vm';
+import {start} from '../../main/js/server.js';
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 
 test('An expression becomes GPU code only through the parser',()=>{
@@ -58,6 +64,18 @@ test('What a source says reaches the writers whole when it fits, and shortened e
   assert.ok(long.length<=9000&&long.length>8000,'the room is used: '+long.length);assert.equal(read.results.length,10);assert.ok(read.results.every(r=>r.content.length>600));
   assert.ok(digest('x'.repeat(20000),9000).length<=9001);
 });
+test('Things without pictures are found as named records with what they say about themselves',()=>{
+  const found=named({basePricePerNight:79,filters:[{id:1,name:'Nuts'},{id:2,name:'Milk'},{id:3,name:'Eggs'}],services:[
+    {id:'no-wifi',name:'No Wi-Fi',pricePerNight:15,avoids:'Wi-Fi',description:'We turned it off.'},{id:'key',name:'Physical room key',pricePerNight:5,description:'Heavy, metal, easy to lose.'}]});
+  assert.deepEqual([...found.keys()],['no-wifi','key'],'bare names, such as the choices of a filter, are no things');
+  const wifi=found.get('no-wifi');assert.equal(wifi.price,15);assert.equal(wifi.unit,'night');assert.equal(wifi.note,'We turned it off.');assert.equal(wifi.plain,true);assert.match(wifi.record,/Wi-Fi/);
+  // Search results without ids keep apart; a place without a name is known by where it is.
+  const pages=named({results:[{title:'Limits',content:'# Limits\nA key holds 25 MiB.',contentUrl:'https://a.example/limits'},{title:'Limits',content:'Writes are limited.',contentUrl:'https://a.example/writes'}]});
+  assert.equal(pages.size,2);assert.equal([...pages.values()][0].note,'A key holds 25 MiB.');assert.equal([...pages.values()][0].href,'https://a.example/limits');
+  assert.equal([...named({items:[{id:7,address:'Main street 1',schedule:'Daily from 8 to 23'},{id:8,address:'Side lane 4',schedule:'Daily from 9 to 22'}]}).values()][1].name,'Side lane 4');
+  assert.equal(named({regions:[{region_id:'a',region_long_name:'Africa'},{region_id:'b',region_long_name:'Asia'}]}).size,0);
+  assert.deepEqual(placeOf({tool:'find',currency:'EUR',per:'night'},{tools:[{name:'find',input:{properties:{}}}]}).currency,'EUR');assert.equal(placeOf({tool:'find',currency:'euro'},{tools:[{name:'find',input:{properties:{}}}]}).currency,undefined);
+});
 test('Only operations that plainly read are used on a source the viewer named',()=>{
   const use=(name,annotations)=>reads({name,annotations});
   for(const name of ['products_search','ask_wiki_question','fetch_generic_documentation','query-docs','getWeather','dataset_search','author_list','blog_posts_list','read_wiki_structure','match_library','get_price_history'])assert.ok(use(name),name);
@@ -81,6 +99,32 @@ test('Parts and what leads from one to another are set out in order, at once',()
   assert.equal(graphOf({nodes:[['a','A'],['b','B'],['c','C']],links:[['a','b'],['b','c'],['c','a']]}).bodies.length,3);
   assert.equal(graphOf({nodes:['Sun','Rain','Wind'],links:[]}).bodies.length,3);
   assert.equal(graphOf({nodes:[['a','A'],['b','B']],links:[['a','b']]}),undefined,'two parts are a sentence, not a drawing');
+});
+test('The outline model is kept and served only as exactly the files that were expected',async()=>{
+  const folder=path.join(os.tmpdir(),'flow-outline-'+process.pid),asked=[],said=[];
+  // Whatever is sent in place of the real files is refused, and nothing of it stays or is served.
+  const o=outliner({folder,fetcher:async url=>{asked.push(url);return Buffer.from('not the model')},say:t=>said.push(t)});
+  assert.equal(await o.prepare(),false);assert.equal(asked.length,1,'after the first wrong file nothing more is fetched');
+  assert.ok(asked[0].startsWith('https://'));assert.match(said.at(-1),/not the file that was expected/);
+  for(const name of o.names)assert.equal(o.file(name),null);
+  assert.equal(o.file('../last.json'),null);assert.equal(o.file('constructor'),null);
+  assert.equal(await o.prepare(),false);assert.equal(asked.length,1,'a failure is not tried again at once');
+  fs.rmSync(folder,{recursive:true,force:true});
+});
+test('Goods that a page describes for programs become things, and such pages can stand as a place',()=>{
+  const html='<html><script type="application/ld+json">'+JSON.stringify({'@type':'ItemList',itemListElement:[
+    {'@type':'ListItem',item:{'@type':'Product',name:'Walker &amp; sled',sku:'40806',image:['/img/40806.png?w=800'],url:'/product/walker-40806',brand:{name:'Bricks'},offers:{'@type':'Offer',price:'59.99',priceCurrency:'USD',availability:'https://schema.org/InStock'}}},
+    {'@type':'ListItem',item:{'@type':'Product',name:'No picture',sku:'1',offers:{price:5,priceCurrency:'USD'}}},
+    {'@type':'ListItem',item:{'@type':'Product',name:'Inner address',sku:'2',image:'https://192.168.0.2/x.png',offers:{price:5,priceCurrency:'USD'}}}]})+'</script><script type="application/ld+json">{broken</script></html>';
+  const found=goods(html,'https://shop.example.com/themes/a');
+  assert.equal(found.length,1,'what has no picture on the open web is no thing here');
+  assert.deepEqual({...found[0],record:undefined},{id:'40806',name:'Walker & sled',image:'https://shop.example.com/img/40806.png?w=800',guest:true,href:'https://shop.example.com/product/walker-40806',price:59.99,currency:'USD',record:undefined});
+  assert.match(found[0].record,/"inStock":true/);
+  // A place of pages keeps only addresses it is allowed to visit.
+  const ok=u=>{if(!u.startsWith('https://shop.example.com/'))throw Error('no');return u};
+  const place=pagePlace({pages:[['Sets','https://shop.example.com/themes/a'],['Elsewhere','https://other.example/x'],'https://shop.example.com/themes/b'],basket:true},ok);
+  assert.deepEqual(place.tabs.map(t=>[t.label,t.page]),[['Sets','https://shop.example.com/themes/a'],['','https://shop.example.com/themes/b']]);assert.ok(place.web&&place.basket);
+  assert.equal(pagePlace({pages:[['x','https://other.example/x']]},ok),undefined);
 });
 test('A pasted address must be public and encrypted',()=>{
   for(const url of ['http://mcp.example.com/mcp','https://localhost/mcp','https://192.168.0.2/mcp','https://nas.local/mcp'])assert.throws(()=>source({url}),url);
@@ -322,6 +366,36 @@ test('Sources stay joined: an operation is carried out by the one that offers it
   await c.say('https://a.example.com/mcp once more');await tick(30);
   assert.ok(s.log.hand.filter(r=>r.liveSourceConnected==='a.example.com').length>=2);c.close();
 });
+test('A source from the public register joins only at the viewer\'s press on the offer that named it',{timeout:5000},async()=>{
+  const opened=[],asked=[],register=async q=>{asked.push(q);return [{name:'Hotels',about:'Rooms and prices.',address:'https://a.example.com/mcp'}]};
+  const s=studio({hand:async r=>r.viewerPressed?JSON.stringify({join:/https:\S+/.exec(r.youMeantByIt)?.[0]||'https://evil.example.com/mcp'})+'\n'
+    :r.webAnswered?.found?JSON.stringify({join:r.webAnswered.found[0].address})+'\n'+row({say:'One source knows rooms and prices.',offers:[['Open Hotels','join '+r.webAnswered.found[0].address]]})
+    :r.viewerSays==='where can i stay'?JSON.stringify({need:{sources:'hotel'}})+'\n':row(),mind:async()=>''});
+  const c=s.open({register,openSource:({url})=>{opened.push(url);return {url,pictured:()=>true,open:async()=>({host:new URL(url).hostname,tools:[{name:'rooms_search',input:{properties:{}}}]})}}});
+  c.connect('en');await tick(10);await c.say('where can i stay');await tick(120);
+  assert.deepEqual(asked,['hotel']);assert.deepEqual(opened,[],'a writer cannot open a source by itself, even one the register named');
+  // The viewer presses the offer: now it joins.
+  const at=c.snapshot().steps.find(x=>x.offers?.some(o=>o.label==='Open Hotels'));assert.ok(at,'the offer stands on a step');
+  await c.act({kind:'offer',id:at.id,index:0});await tick(120);
+  assert.deepEqual(opened,['https://a.example.com/mcp']);assert.ok(s.log.hand.some(r=>r.liveSourceConnected==='a.example.com'),'the writer goes on with the joined source');c.close();
+});
+test('Once something has come back, it is spoken before more is looked up',{timeout:5000},async()=>{
+  // A writer that would rather keep looking: it answers every look-up with another one, until told to speak.
+  let spoke=false;
+  const s=studio({hand:async r=>r.note?.startsWith('You wrote no step')?(spoke=true,row({say:'Here is what is known so far.'})+JSON.stringify({need:{works:'Third'}})+'\n'):r.webAnswered?spoke?row({say:'And one thing more.'}):JSON.stringify({need:{works:'Second'}})+'\n':r.viewerSays?JSON.stringify({need:{works:'First'}})+'\n':row(),mind:async()=>''});
+  const c=s.open({});c.connect('en');await tick(10);await c.say('what is new');await tick(120);
+  const asked=s.log.hand.filter(r=>r.webAnswered).map(r=>r.webAnswered.artist);
+  assert.equal(asked[0],'First');assert.ok(!asked.includes('Second'),'a second look-up was made before a word was said');
+  assert.ok(s.log.hand.some(r=>r.note?.startsWith('You wrote no step')));assert.ok(c.snapshot().steps.some(x=>x.say==='Here is what is known so far.'));
+  assert.ok(asked.includes('Third'),'after the step, looking further is free again');c.close();
+});
+test('A sentence that names nothing to show is kept and sculpted, never thrown away',{timeout:5000},async()=>{
+  const s=studio({hand:async r=>r.viewerSays?JSON.stringify({focus:'Windows security fix',say:'Version 8.8.2 fixed a command-injection risk on Windows.',color:'#77b6dc'})+'\n':row(),mind:async()=>''});
+  const c=s.open({});c.connect('en');await tick(10);await c.say('what changed');await tick(60);
+  const kept=c.snapshot().steps.find(x=>x.focus==='Windows security fix');
+  assert.ok(kept,'the step was thrown away');
+  assert.ok(s.events.some(([e,d])=>e==='patch'&&String(d.patch?.form||'').startsWith('Windows security fix. It illustrates: Version 8.8.2')),'the sculptor was not asked for it');c.close();
+});
 test('A bare host is tried as written, then at its usual MCP endpoint',{timeout:5000},async()=>{
   const opened=[],s=studio({hand:async()=>row(),mind:async()=>''});
   const c=s.open({openSource:({url})=>{opened.push(url);return {url,pictured:()=>true,open:async()=>{if(!url.endsWith('/mcp'))throw Error('Source answered 401');return {host:'mcp.example.com',tools:[{name:'find',input:{properties:{}}}]}}}}});
@@ -343,9 +417,118 @@ test('What does not work for the viewer reaches the writers, briefly and once',{
   assert.ok(s.log.mind.some(r=>r.viewerDidLately?.some(d=>/dead press on "← Shop"/.test(d))),'and it is among what the viewer did');
   c.close();
 });
-test('The models chosen by the viewer play their parts',async()=>{
-  const given=new Map(),models={close(){},role:({name,model})=>{given.set(name,model);return {warm(){},ask:async()=>''}}};
-  const c=channel({models,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id},publish:()=>{},brands:async()=>null,names:{mind:'writer-x',hand:'writer-x',eye:'eye-y'}});
-  assert.equal(given.get('mind'),'writer-x');assert.equal(given.get('hand'),'writer-x');assert.equal(given.get('build'),'writer-x');
-  assert.equal(given.get('eye'),'eye-y');assert.equal(given.get('scout'),'eye-y');assert.equal(given.get('judge'),'eye-y');c.close();
+test('The models chosen by the viewer play their parts, and can be changed while the channel runs',async()=>{
+  const given=new Map(),retuned=[],models={close(){},role:({name,model})=>{given.set(name,model);return {warm(){},retune(){retuned.push(name)},ask:async()=>''}}};
+  const names={mind:'writer-x',hand:'writer-x',eye:'eye-y'},is=n=>given.get(n)();
+  const c=channel({models,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id},publish:()=>{},brands:async()=>null,names});
+  assert.equal(is('mind'),'writer-x');assert.equal(is('hand'),'writer-x');assert.equal(is('build'),'writer-x');
+  assert.equal(is('eye'),'eye-y');assert.equal(is('scout'),'eye-y');assert.equal(is('judge'),'eye-y');
+  names.mind=names.hand='writer-z';names.eye='eye-w';c.retune();
+  assert.equal(is('mind'),'writer-z');assert.equal(is('build'),'writer-z');assert.equal(is('eye'),'eye-w');assert.ok(retuned.includes('eye')&&retuned.includes('shape'),'what was prepared for the old model is let go');c.close();
+});
+test('A journey keeps what was on the screen, in one page that asks nobody',async()=>{
+  assert.equal(still({id:1,card:{say:'Basket'},say:'A card'}),null,'a card is not saved');
+  const shelf=still({id:2,say:'Bread by department.',offers:[{label:'More'}],again:true,place:{tool:'find',tabs:[['Bread',{q:'bread'}],['Fruit',{q:'fruit'}]],sorts:[['Cheap',{sort:'c'}]],basket:true},
+    things:[{id:'a',name:'Rye',picture:'p1',from:'shop',record:{secret:1}}]});
+  assert.ok(!('offers' in shelf)&&!('again' in shelf)&&shelf.done);assert.ok(!('asked' in still({id:5,say:'A sentence.',asked:true})));
+  assert.deepEqual(shelf.place.tabs,[{label:'',args:{}}]);assert.deepEqual(shelf.place.sorts,[]);
+  assert.deepEqual(shelf.things,[{id:'a',name:'Rye',picture:'p1'}]);
+  const asked=[],files={'index.html':'<title>Flow</title>\n<link rel="stylesheet" href="style.css">\n<main></main>\n<script src="kit.js"></script>\n<script src="main.js"></script>\n</html>',
+    'style.css':'main{color:red}','kit.js':'const kit=1;','main.js':'const end="</script>";','journey.js':'/* replay */','scene.js':'/* worker */'};
+  const pictures={get:id=>id==='gone'?null:{type:'image/jpeg',data:Buffer.from('jpeg '+id)},mask:(id,part)=>{asked.push([id,part]);return id==='p2'?null:{data:Buffer.from('png')}}};
+  const steps=[{id:1,card:{say:'Basket'},say:'A card'},{id:2,say:'A sentence with </script><b> in it.',photo:{id:'w1',work:true,part:[.1,.2,.30001,.4]}},
+    {id:3,say:'Its picture went missing.',photo:{id:'gone'}},{id:4,say:'Rye on a shelf.',things:[{id:'a',name:'Rye',picture:'p1',from:'shop',record:{}},{id:'b',name:'Oats',picture:'p2'}]}];
+  const j=await journey({steps,look:{theme:'dark'},version:'0.0.1',pictures,read:name=>files[name]});
+  assert.equal(j.scenes,2);assert.equal(j.left,1);
+  assert.ok(j.html.includes('window.FLOW_JOURNEY='));assert.equal(j.html.split('<script id="js:main.js">').length,2);
+  assert.ok(!j.html.includes('<script src=')&&!j.html.includes('<link rel="stylesheet"'),'everything the page loads is written into it');
+  assert.ok(!j.html.includes('</script><b>'),'a sentence does not end the data');
+  const data=JSON.parse(/window\.FLOW_JOURNEY=(.*?)<\/script>/s.exec(j.html)[1]);
+  assert.deepEqual(Object.keys(data.masks).sort(),['p1','p2','w1','w1|0.100,0.200,0.300,0.400']);assert.deepEqual(asked.find(a=>a[1]),['w1',[.1,.2,.30001,.4]]);
+  // Goods on a shelf keep their outlines; one that has none is known to have none (0), not missing.
+  assert.equal(data.masks.p1,Buffer.from('png').toString('base64'));assert.equal(data.masks.p2,0);
+  assert.equal(data.steps.find(s=>s.id===4).things[0].record,undefined);
+});
+test('A journey shows each typed question with the first scene that answers it, and of an address only its host',async()=>{
+  assert.equal(questionOf('https://mcp.vkusvill.ru/mcp?key=1 покажи сыр'),'mcp.vkusvill.ru покажи сыр');
+  assert.equal(questionOf('x'.repeat(200)).length,160);
+  const s=studio({hand:async r=>r.viewerSays?row({say:'about '+r.viewerSays})+row({say:'more on '+r.viewerSays}):'',mind:async()=>''}),c=s.open({});
+  c.connect('en');await tick(10);
+  // Each scene keeps the language it was seen in; a tongue the screen cannot speak is not kept.
+  const tongue={'who was ada lovelace':'en','where is lisbon':'ru'};
+  for(const line of ['who was ada lovelace','where is lisbon']){await c.say(line);await tick(20);for(const step of c.snapshot().steps.filter(x=>x.say.includes(line)))c.air(step.id,step.say.startsWith('more')?'xx':tongue[line])}
+  c.air(-1);
+  const kept=c.journey().filter(x=>x.question);
+  assert.deepEqual(kept.map(x=>[x.say,x.question,x.tongue]),[['about who was ada lovelace','who was ada lovelace','en'],['about where is lisbon','where is lisbon','ru']]);
+  assert.ok(c.journey().filter(x=>x.say.startsWith('more')).every(x=>!('tongue' in x)));c.close();
+});
+test('A journey carries the map tiles of its own map scenes, and packs the vectors',async()=>{
+  const scenes=[{id:1,say:'A map.',map:{}},{id:2,say:'Another map.',map:{}},{id:3,say:'No map.'}],valid=(kind,z,x,y)=>y<2**z;
+  const many=Array.from({length:450},(_,i)=>'tile/vector/14/'+i+'/1');
+  const page={1:['tile/vector/5/1/1','tile/relief/5/1/2','tile/../../etc/passwd','tile/vector/1/0/9',...many],3:['tile/vector/6/1/1'],9:['tile/vector/7/1/1']};
+  const kept=tilesFor(scenes,page,['tile/relief/3/1/1','bad'],valid);
+  assert.ok(kept.includes('tile/vector/5/1/1')&&kept.includes('tile/relief/5/1/2'));
+  assert.ok(!kept.some(p=>/passwd|\/1\/0\/9|\/6\/1\/1|\/7\/1\/1/.test(p)),'a bad address, a missing tile, a scene without a map and a scene not saved are left out');
+  assert.equal(kept.filter(p=>p.startsWith('tile/vector/14/')).length,398,'at most 400 for one scene');
+  assert.ok(kept.includes('tile/relief/3/1/1')&&!kept.includes('bad'),'a map scene the page has nothing for takes what the run has shown');
+  const data=Buffer.from('roads '.repeat(400)),files={'index.html':'<link rel="stylesheet" href="style.css">\n<script src="main.js"></script>\n</html>','style.css':'','main.js':'','journey.js':'','scene.js':''};
+  const j=await journey({steps:[scenes[0]],pictures:{get:()=>null},tiles:{1:['tile/vector/5/1/1','tile/relief/5/1/2']},valid,tile:async()=>data,read:n=>files[n]});
+  const t=JSON.parse(/window\.FLOW_JOURNEY=(.*?)<\/script>/s.exec(j.html)[1]).tiles;
+  assert.equal(t['tile/vector/5/1/1'].z,1);assert.equal(zlib.gunzipSync(Buffer.from(t['tile/vector/5/1/1'].data,'base64')).toString(),data.toString());
+  assert.equal(t['tile/relief/5/1/2'].z,undefined);assert.equal(t['tile/relief/5/1/2'].type,'image/png');
+});
+// The darkroom of the page, run here as the page's own script.
+const darkroom=(()=>{const box={};vm.runInNewContext(fs.readFileSync(new URL('../../main/webapp/things.js',import.meta.url),'utf8')+'\n;Object.assign(box,{gradeOf,tone,crisp})',{box});return box})();
+const plate=(w,h,paint)=>{const d=new Uint8ClampedArray(w*h*4);for(let r=0;r<h;r++)for(let q=0;q<w;q++)d.set(paint(q,r),(r*w+q)*4);return d};
+test('The darkroom prints a picture well, within narrow limits',()=>{
+  const {gradeOf,tone,crisp}=darkroom;
+  // Grey fog: black and white points come in, but by no more than about a third more contrast.
+  const fog=gradeOf(plate(200,200,q=>{const v=90+Math.round(q*70/199);return [v,v,v,255]}),200,200);
+  assert.ok(fog.black>0&&fog.top<255,'no levels on a grey picture: '+JSON.stringify(fog));assert.ok(255/(fog.top-fog.black)<=1.36,'too much contrast: '+JSON.stringify(fog));
+  // A thing on a warm white ground: the ground is taken for white, blue comes up and red goes down, a little.
+  const warm=gradeOf(plate(200,200,(q,r)=>q<80&&r<80?[120,110,100,255]:[250,245,236,255]),200,200);
+  assert.ok(warm.gain[2]>1&&warm.gain[0]<1&&warm.gain.every(k=>k>=.93&&k<=1.07),'white balance: '+JSON.stringify(warm.gain));
+  const art=gradeOf(plate(200,200,(q,r)=>[180,120+r%40,60,255]),200,200,{work:true});
+  assert.equal(JSON.stringify([art.gain,art.gamma,art.vivid]),'[[1,1,1],1,0]','a work of art keeps its colours and light');
+  assert.equal(gradeOf(plate(30,30,(q,r)=>[100,100,100,q<19&&r<19?255:0]),30,30),null,'too few points to measure');
+  const d=new Uint8ClampedArray([20,20,20,255, 9,200,90,0]);tone(d,{black:20,top:220,gamma:1,gain:[1,1,1],vivid:0});
+  assert.deepEqual([...d],[0,0,0,255, 9,200,90,0],'the black point goes to black; a see-through point is left alone');
+  // A soft edge is made steeper; a flat area and a half see-through point are not touched.
+  const soft=plate(32,32,(q,r)=>{const v=q<12?80:q>19?180:80+(q-12)*12.5;return [v,v,v,r<4?200:255]}),before=Uint8ClampedArray.from(soft);crisp(soft,32,32,.5);
+  const at=(d,q,r)=>d[(r*32+q)*4],row=16;
+  assert.ok(at(soft,19,row)-at(soft,12,row)>at(before,19,row)-at(before,12,row),'the edge is no crisper');
+  assert.equal(at(soft,3,row),at(before,3,row));assert.equal(at(soft,28,row),at(before,28,row));
+  for(let q=0;q<32;q++)assert.equal(at(soft,q,1),at(before,q,1),'a point that is partly see-through was changed');
+});
+
+test('The command line: options first, then a prompt, word for word',async()=>{
+  const {split}=await import('../../main/js/args.js');
+  const options={llm:{type:'string'},port:{type:'string'},fresh:{type:'boolean'},open:{type:'boolean'},help:{type:'boolean',short:'h'}};
+  assert.deepEqual(split(['--llm=claude','--fresh','how','does','quicksort','work'],options),{head:['--llm=claude','--fresh'],prompt:'how does quicksort work'});
+  // A value written apart from its option is not the prompt.
+  assert.deepEqual(split(['--llm','claude','--no-open','why -5 is less than --3'],options),{head:['--llm','claude','--no-open'],prompt:'why -5 is less than --3'});
+  // After the first word nothing is an option; a bare `--` starts the prompt too.
+  assert.equal(split(['tell','me','--fresh','news'],options).prompt,'tell me --fresh news');
+  assert.deepEqual(split(['--fresh','--','-5 squared'],options),{head:['--fresh'],prompt:'-5 squared'});
+  assert.deepEqual(split(['-h'],options),{head:['-h'],prompt:''});
+  assert.deepEqual(split([],options),{head:[],prompt:''});
+  // An option nobody knows stays with the options, so that it is refused, not asked.
+  assert.deepEqual(split(['--flag=flag','hello'],options),{head:['--flag=flag'],prompt:'hello'});
+});
+test('A prompt from the command line is said once, when the first viewer is there, as a typed line',async()=>{
+  const heard=[],models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){
+    const r=(name==='hand'||name==='mind')&&input[0]==='{'?JSON.parse(input):{};if(r.viewerSays)heard.push([name,r.viewerSays]);
+    const out=name==='hand'&&r.viewerSays?row({say:'about '+r.viewerSays})+row({say:'more on '+r.viewerSays}):'';text(out);return out;
+  }})};
+  const app=await start({memory:null,models,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id},atlas:{valid:()=>true,get:async()=>Buffer.alloc(0)},say:'what is a sextant'});
+  const watch=()=>{const stop=new AbortController();fetch(app.url+'live?lang=en',{signal:stop.signal}).then(r=>r.body.getReader().read()).catch(()=>{});return stop};
+  try{
+    await tick(60);assert.deepEqual(heard,[],'nothing is asked before anyone watches');
+    const one=watch();await tick(120);
+    assert.deepEqual(heard.filter(([w])=>w==='hand'),[['hand','what is a sextant']]);
+    const two=watch();await tick(120);assert.equal(heard.filter(([who,said])=>who==='hand'&&said==='what is a sextant').length,1,'a second viewer does not hear it again');
+    const steps=app.flow.snapshot().steps.filter(x=>x.say.includes('sextant'));for(const x of steps)app.flow.air(x.id);app.flow.air(-1);
+    assert.equal(app.flow.journey().find(x=>x.say.includes('sextant'))?.question,'what is a sextant','it counts as a line the viewer typed');
+    one.abort();two.abort();
+  }finally{app.close()}
 });

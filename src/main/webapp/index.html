@@ -9,6 +9,8 @@
 <canvas id="stage" aria-hidden="true"></canvas>
 <main id="air" aria-live="polite"></main>
 <button id="basket" type="button" hidden></button>
+<button id="more" type="button" aria-expanded="false" aria-controls="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>
+<aside id="setup" hidden></aside>
 <footer>
   <form id="form">
     <textarea id="line" rows="1" autocomplete="off" enterkeyhint="send" maxlength="8000"></textarea>
@@ -31,5 +33,6 @@
 <script src="words.js"></script>
 <script src="line.js"></script>
 <script src="melt.js"></script>
+<script src="setup.js"></script>
 <script src="main.js"></script>
 </html>

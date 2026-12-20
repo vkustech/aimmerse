@@ -7,6 +7,9 @@ import {tmpdir} from 'node:os';
 function models({cli='codex',debug=false}={}){
   let child,serial=0,ready,closed=false;
   const pending=new Map(),turns=new Map();
+  // What has been asked and written since the start, in all and by each role.
+  const spent={calls:0,input:0,output:0,roles:{}};
+  const count=(name,usage)=>{const r=spent.roles[name]??={calls:0,input:0,output:0},i=usage?.inputTokens||0,o=usage?.outputTokens||0;r.calls++;r.input+=i;r.output+=o;spent.calls++;spent.input+=i;spent.output+=o};
   function post(message){child.stdin.write(JSON.stringify(message)+'\n')}
   function call(method,params){
     return new Promise((resolve,reject)=>{
@@ -49,12 +52,14 @@ function models({cli='codex',debug=false}={}){
   }
   // A role: fixed model and voice. `lasting` roles keep one thread so that the
   // path so far stays in their memory; others take a fresh prepared thread.
-  function role({name,model,effort='low',system,lasting=false,prime=false,spare=1,limit=14,web=false}){
+  // `model` may be a function: then the model can be changed while the channel runs.
+  function role({name,model:named,effort='low',system,lasting=false,prime=false,spare=1,limit=14,web=false}){
     const shelf=[];let current,used=0;
+    const which=()=>typeof named==='function'?named():named;
     // A primed thread has already read its instructions, so the first real
     // question is answered in about half the time.
     async function prepare(){
-      const thread=await open({model,system,web});
+      const thread=await open({model:which(),system,web});
       if(prime)await run(thread,'Reply with {} and nothing else.',{}).catch(()=>{});
       return thread;
     }
@@ -66,11 +71,11 @@ function models({cli='codex',debug=false}={}){
       // Whoever waits gets an answer; the primed one serves the next question.
       if(prime&&prepared){
         const now=await Promise.race([prepared,new Promise(r=>setTimeout(r,150,'late'))]);
-        if(now!=='late')return now||open({model,system});
+        if(now!=='late')return now||open({model:which(),system});
         shelf.unshift(prepared);
-        return open({model,system});
+        return open({model:which(),system});
       }
-      return await prepared||open({model,system,web});
+      return await prepared||open({model:which(),system,web});
     }
     async function ask(input,options={}){
       const {signal}=options;
@@ -111,15 +116,17 @@ function models({cli='codex',debug=false}={}){
         return out;
       }finally{
         signal?.removeEventListener('abort',stop);turns.delete(thread);
-        status('idle',0);
+        status('idle',0);count(name,usage);
         if(debug)console.log(name.padEnd(5),'first',Math.round(first??-1),'total',Math.round(performance.now()-started),
           'ms, out',usage?.outputTokens??'?','tokens',signal?.aborted?'(interrupted)':'');
       }
     }
     return {ask,warm:refill,forget(){current=null},
+      // Another model from now on: what was prepared for the old one is let go.
+      retune(){shelf.length=0;current=null;used=0},
       // The next question opens a new conversation: whoever asks must tell the story so far.
       get fresh(){return !lasting||!current||used>=limit},get thread(){return current}};
   }
-  return {role,boot,close(){closed=true;child?.kill()}};
+  return {role,boot,usage:()=>structuredClone(spent),close(){closed=true;child?.kill()}};
 }
 export {models};

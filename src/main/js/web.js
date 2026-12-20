@@ -94,13 +94,41 @@ function picturesOf(html,base,most=14){
   }
   return out;
 }
+// Goods that a page describes for programs (schema.org "Product"): each with its
+// name, its picture, its price and its own page. Whatever shop writes them so can
+// stand as a place here, with no source of its own.
+function goods(html,base){
+  const out=new Map();
+  for(const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
+    let data;try{data=JSON.parse(m[1])}catch{continue}
+    (function walk(x,depth){
+      if(!x||typeof x!=='object'||depth>8||out.size>=40)return;
+      if(Array.isArray(x))return x.forEach(i=>walk(i,depth+1));
+      if([].concat(x['@type']||[]).includes('Product')&&typeof x.name==='string'&&x.name.trim()){
+        const shown=[].concat(x.image||[]).map(i=>typeof i==='string'?i:i?.url||i?.contentUrl).find(Boolean),offer=[].concat(x.offers||[])[0]||{};
+        const price=Number(offer.price??offer.lowPrice??offer.priceSpecification?.price??NaN),currency=offer.priceCurrency||offer.priceSpecification?.priceCurrency;
+        let image,href;
+        if(typeof shown==='string'&&shown.trim())try{image=address(new URL(plain(shown).trim(),base).href).href}catch{}
+        if(typeof (x.url||offer.url)==='string')try{href=address(new URL(plain(x.url||offer.url).trim(),base).href).href}catch{}
+        if(image){
+          const id=clean(String(x.sku||x.productID||x.mpn||'')||(href||x.name).replace(/[^\w-]+/g,'-').slice(-40),40);
+          if(!out.has(id))out.set(id,{id,name:clean(plain(x.name),90),image,guest:true,...(href?{href}:{}),...(Number.isFinite(price)&&price>=0&&/^[A-Z]{3}$/.test(currency||'')?{price,currency}:{}),
+            record:JSON.stringify({name:clean(plain(x.name),160),about:clean(plain(String(x.description||'')),500)||undefined,brand:clean(x.brand?.name||(typeof x.brand==='string'?x.brand:''),60)||undefined,rating:x.aggregateRating?.ratingValue,votes:x.aggregateRating?.reviewCount??x.aggregateRating?.ratingCount,price:Number.isFinite(price)?price:undefined,currency,inStock:/InStock/i.test(String(offer.availability||''))||undefined})});
+        }
+        return;
+      }
+      for(const v of Object.values(x))walk(v,depth+1);
+    })(data,0);
+  }
+  return [...out.values()];
+}
 function page(r){
   const html=r.text.replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|svg|noscript|template|iframe)\b[\s\S]*?<\/\1>/gi,' ');
   const main=/<(main|article)\b[\s\S]*?<\/\1>/i.exec(html)?.[0],part=main&&main.length>1500?main:html.replace(/<(nav|footer|header|aside|form)\b[\s\S]*?<\/\1>/gi,' ');
   const body=plain(part.replace(/<(h[1-4])[^>]*>/gi,'\n# ').replace(/<(p|li|br|tr|div|section|\/h[1-4])[^>]*>/gi,'\n')).split('\n').map(l=>clean(l,700)).filter(l=>l.length>2&&l!=='#').join('\n');
   const links=[];for(const [,h,t] of part.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){const name=clean(plain(t),70);if(name.length<3||links.length>=60)continue;try{const u=address(new URL(plain(h).trim(),r.url).href).href;if(!links.some(l=>l[1]===u))links.push([name,u])}catch{}}
   const meta=n=>clean(plain(new RegExp('<meta[^>]+(?:name|property)=["\\\']'+n+'["\\\'][^>]*content=["\\\']([^"\\\']*)','i').exec(r.text)?.[1]||''),300);
-  return {title:clean(plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(r.text)?.[1]||''),140)||new URL(r.url).hostname,about:meta('description')||meta('og:description'),text:body.slice(0,6000),links:links.slice(0,40),numbers:tables(part),pictures:picturesOf(r.text.slice(0,20000).match(/<head[\s\S]*?<\/head>/i)?.[0]+part,r.url)};
+  return {title:clean(plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(r.text)?.[1]||''),140)||new URL(r.url).hostname,about:meta('description')||meta('og:description'),text:body.slice(0,6000),links:links.slice(0,40),numbers:tables(part),pictures:picturesOf(r.text.slice(0,20000).match(/<head[\s\S]*?<\/head>/i)?.[0]+part,r.url),things:goods(r.text,r.url)};
 }
 // A feed: what was published lately, newest first, each with its own page.
 function feed(r){
@@ -174,6 +202,15 @@ async function github(u,signal){
       text:JSON.stringify({by:it.user?.login,opened:day(it.created_at),updated:day(it.updated_at),closed:day(it.closed_at)||undefined,labels:it.labels?.map(l=>l.name).slice(0,8),comments:it.comments,reactions:it.reactions?.total_count||undefined})+'\n'+clean(String(it.body||'(no description)').replace(/<!--[\s\S]*?-->/g,' '),2400)+
         (talk?.length?'\nCOMMENTS\n'+talk.map(c=>day(c.created_at)+' '+c.user?.login+': '+clean(c.body,420)).join('\n'):''),links:[['the repository','https://github.com/'+owner+'/'+repo]]};
   }
+  // The releases, or the commits, when just these are asked for: more of them and in more words.
+  if(kind==='releases'&&!rest.length){
+    const list=await api(base+'/releases?per_page=12');
+    return {title:owner+'/'+repo+' releases',about:list.length?'the '+list.length+' newest releases':'no releases',text:list.map(r=>day(r.published_at)+' '+(r.name||r.tag_name)+(r.prerelease?' (pre-release)':'')+'\n'+clean(String(r.body||'').replace(/[#*`>]|\[([^\]]*)\]\([^)]*\)/g,'$1'),700)).join('\n\n')||'No releases are published here.',links:[['the repository','https://github.com/'+owner+'/'+repo]]};
+  }
+  if(kind==='commits'&&rest.length<2){
+    const list=await api(base+'/commits?per_page=60');
+    return {title:owner+'/'+repo+' commits',about:'the last '+list.length+' commits, newest first',text:list.map(c=>day(c.commit?.author?.date)+' '+(c.author?.login||c.commit?.author?.name||'?')+': '+line(c.commit?.message,160)).join('\n'),links:[['the repository','https://github.com/'+owner+'/'+repo]]};
+  }
   const about=await api(base);
   const [readme,languages,tree,people,commits,releases,open]=await Promise.all([quiet(api(base+'/readme','application/vnd.github.raw+json')),quiet(api(base+'/languages')),quiet(api(base+'/git/trees/'+encodeURIComponent(about.default_branch)+'?recursive=1')),quiet(api(base+'/contributors?per_page=12')),
     quiet(api(base+'/commits?per_page=100')),quiet(api(base+'/releases?per_page=6')),quiet(api(base+'/issues?state=open&sort=updated&per_page=14'))]);
@@ -208,6 +245,24 @@ async function github(u,signal){
     links:[...(about.homepage&&/^https:/.test(about.homepage)?[['homepage',about.homepage]]:[]),...(open||[]).slice(0,8).map(i=>['#'+i.number+' '+clean(i.title,60),i.html_url]).filter(l=>/^https:\/\/github\.com\//.test(l[1]||''))],numbers,
     base:'https://github.com'+base.slice(6)+'/blob/HEAD/',pictures:picturesOf(String(readme||'').replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g,(m,a,u)=>'<img alt="'+a.replace(/"/g,'')+'" src="'+u+'">').replace(/github\.com\/([^/"]+\/[^/"]+)\/(?:blob|raw)\//g,'raw.githubusercontent.com/$1/'),'https://raw.githubusercontent.com/'+base.slice(7)+'/HEAD/')};
 }
+// The public register of live sources (MCP): which of them know a subject and
+// can be opened by their address alone, without an account.
+async function register(words,signal){
+  const r=await get('https://registry.modelcontextprotocol.io/v0/servers?limit=40&search='+encodeURIComponent(String(words).slice(0,60)),{signal:AbortSignal.any([signal,AbortSignal.timeout(12000)].filter(Boolean)),accept:'application/json'});
+  if(r.status>=400)throw Error('The register of sources answered '+r.status);
+  const seen=new Set(),out=[];
+  for(const e of JSON.parse(r.text).servers||[]){
+    const s=e.server||{},state=e._meta?.['io.modelcontextprotocol.registry/official'];
+    if(state&&(state.status!=='active'||state.isLatest===false))continue;
+    const remote=(s.remotes||[]).find(x=>x.type==='streamable-http'&&/^https:\/\/[^{}\s]+$/.test(x.url||'')&&!(x.headers||[]).some(h=>h.isRequired));
+    if(!remote)continue;
+    let url;try{url=address(remote.url).href}catch{continue}
+    if(seen.has(url))continue;seen.add(url);
+    out.push({name:clean(s.title||s.name,60),about:clean(s.description,200),address:url});
+    if(out.length>=8)break;
+  }
+  return out;
+}
 function web({keep=40}={}){
   const known=new Map();
   // Everything read in the last half hour is remembered, so that going back costs nothing.
@@ -240,4 +295,4 @@ function web({keep=40}={}){
   }
   return {read,picture};
 }
-export {web,address,page,amount,open};
+export {web,address,page,amount,open,register,goods};

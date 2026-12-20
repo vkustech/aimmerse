@@ -2,6 +2,8 @@ import './home.js';
 // The real page in Chrome with made-up models, pictures and source. No network
 // and no tokens. Run: node src/test/js/page.js
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {join} from 'node:path';
 import {deflateSync,crc32} from 'node:zlib';
 import {chromium} from 'playwright-core';
 import {start} from '../../main/js/server.js';
@@ -20,11 +22,19 @@ const known=new Set();
 const pictures={search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>known.has(id)?{}:null,get:async id=>Buffer.from(id,'hex').includes('fish')?fish:picture,mask:async()=>mask};
 let n=0;const heard=[],ordered=[];
 const thought=()=>({see:'rye',focus:'Step '+ ++n,say:'A made-up sentence number '+n+' for this check.',color:'#b06a30',door:'x',fig:{kind:'bars',unit:'g',items:[['One',n%7+2],['Two',5]]}});
+// A sentence of 120 characters with eight rows under it: together taller than some windows.
+const long={see:'rye',focus:'A long list',color:'#b06a30',say:'Eight steps take a loaf from a jar of starter to a crust that sings as it cools on the rack overnight.',
+  list:{ordered:true,rows:['Feed the starter','Mix the dough','Rest and salt','Stretch and fold','Shape the loaf','Proof it overnight','Heat the pot','Bake and cool'].map(name=>[name,'Give it time and keep the kitchen warm enough.'])}};
+// A star of eight parts with long names, as a joined source draws itself: names that must give way to each other.
+const eight={focus:'Eight parts',color:'#4080c0',say:'One source and seven ways to ask it.',graph:{nodes:[['s','vkusvill.ru'],['a','products search'],['b','product details'],['c','product barcode'],['d','product analogs'],['e','products discount'],['f','recipes'],['g','shops']],
+  links:[['s','a'],['s','b'],['s','c'],['s','d'],['s','e'],['s','f'],['s','g'],['a','b']]}};
 const shop={focus:'Shop',say:'Everything by department.',color:'#5d9a4a',place:{tool:'find',args:{},tabs:[['Bread',{q:'bread'}],['Fruit',{q:'fruit'}],['Fish',{q:'fish'}]],sorts:[['Popular',{sort:'p'}],['Cheap',{sort:'c'}]],basket:true}};
 const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){
   const r=(name==='hand'||name==='mind')&&input[0]==='{'?JSON.parse(input):{};heard.push([name,r]);
+  // A list keeps no chart beside it: its picture is a sculpted cloud.
+  if(name==='shape'&&String(input).includes('A long list'))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
   if(name==='build')return '{"loop":8,"bodies":[["o","O",0.23,"#e5484d",[0,0,0]],["a","H",0.17,"#f4f4f4",[[0,-1.2,0,0],[3,-0.4,0.2,0]]],["b","H",0.17,"#f4f4f4",[[0,1.2,0,0],[3,0.4,0.2,0]]]],"links":[["o","a",1,3],["o","b",1,3]],"flashes":[[3,"o"]],"beats":[[0,"They meet."],[3,"They join."]]}';
-  const list=r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
+  const list=r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
   for(const row of list){await new Promise(x=>setTimeout(x,60));text(JSON.stringify(row)+'\n')}
   return '';
 }})};
@@ -45,7 +55,7 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
   // A live source of its own, given to the server instead of the real one.
   const connect=()=>({pictured:()=>true,url:'https://mcp.example.com/mcp',open:async()=>({host:'mcp.example.com',orders:true,tools:[{name:'find',description:'',input:{properties:{q:{},sort:{},page:{}}}},{name:'item_details',input:{properties:{id:{type:'string'}},required:['id']}}]}),
     order:async list=>{ordered.push(list);return 'https://shop.example.com/b/'+list.map(i=>i.id+'x'+i.count).join('-')},
-    call:async(tool,a)=>tool==='item_details'?{id:a.id,name:'Record of '+a.id,images:['https://i.example.com/again'+a.id+'.png'],secret:'baked at four for '+a.id}:{items:items(a.sort==='c'?'cheap':a.q)}});
+    call:async(tool,a)=>tool==='item_details'?{id:a.id,name:'Record of '+a.id,images:['https://i.example.com/again'+a.id+'.png'],secret:'baked at four for '+a.id}:a.q==='plain'?{services:Array.from({length:8},(_,i)=>({id:'s'+i,name:'Extra number '+i,pricePerNight:5+i,description:'A line about extra number '+i+'.'}))}:{items:items(a.sort==='c'?'cheap':a.q)}});
   const browser=await chromium.launch({channel:'chrome',args:['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist']});
   let asked=0;const ok=text=>console.log('ok  '+text);
   try{
@@ -224,6 +234,17 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       assert.equal(pressed.youMeantByIt,'Build a place of similar things');assert.ok(pressed.viewerDidLately.some(x=>/opened the basket/.test(x)));assert.ok(pressed.viewerHasGathered.length);ok(name+": a model's own button comes back to it, with what the viewer did");
       await page.waitForTimeout(3500);const alarms=heard.slice(heard.falseAlarmsFrom).filter(([w,r])=>w==='hand'&&r.viewerTrouble).map(([,r])=>r.viewerTrouble.what);
       assert.deepEqual(alarms,[],'presses that worked were told as trouble');ok(name+': presses in a shop that work raise no alarm');
+      // Things without pictures of their own stand as tokens with a line about each, and are gathered the same way.
+      {
+        const n=await page.evaluate(()=>flowLog.steps.length);await page.fill('#line','make a board');await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='Extras'&&document.querySelectorAll('.thing.on .about').length>=4&&!flowStage.busy&&flowStage.rest>1,n,{timeout:15000}).catch(async()=>{throw Error('no board of named things: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1)?.focus,things:document.querySelectorAll('.thing.on').length,about:document.querySelectorAll('.thing.on .about').length,kind:flowStage.thing.kind})))+JSON.stringify(app.flow.snapshot().steps.slice(-2).map(s=>[s.focus,!!s.place,s.things?.length,s.done])))});
+        const tags=await page.$$eval('.thing.on',l=>l.map(e=>({about:e.querySelector('.about')?.textContent,buy:e.querySelector('.buy')?.textContent||'',box:(b=>[b.left,b.top,b.right,b.bottom])(e.getBoundingClientRect())})));
+        assert.equal(await page.evaluate(()=>flowStage.thing.kind),'cut');assert.ok(tags.every(t=>/A line about extra/.test(t.about)&&/€/.test(t.buy)&&/night/.test(t.buy)),'a token lacks its line or its price: '+JSON.stringify(tags[0]));
+        for(const [i,a] of tags.entries())for(const b of tags.slice(i+1))assert.ok(a.box[2]<=b.box[0]+2||b.box[2]<=a.box[0]+2||a.box[3]<=b.box[1]+2||b.box[3]<=a.box[1]+2,'labels of tokens overlap');
+        const corner=await page.textContent('#basket');await page.locator('.thing.on .take').first().click();
+        await page.waitForFunction(was=>document.getElementById('basket').textContent!==was,corner,{timeout:5000}).catch(()=>{throw Error('taking a token did not reach the basket')});
+        ok(name+': '+tags.length+' things without pictures stand as tokens with a line and a price each, and are gathered');
+      }
       // A real map answers where; the wheel takes the viewer closer and back.
       await page.fill('#line','where is it');await page.keyboard.press('Enter');
       await page.waitForFunction(()=>flowStage.thing.kind==='map'&&!flowStage.busy&&document.querySelector('.mark.here.on'),null,{timeout:20000});
@@ -238,6 +259,17 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       await page.fill('#line','burn it');await page.keyboard.press('Enter');
       await page.waitForFunction(()=>flowStage.thing.kind==='model'&&!flowStage.busy,null,{timeout:20000});
       await page.waitForFunction(()=>document.querySelector('.beat')?.textContent==='They join.',null,{timeout:9000});assert.equal(await page.locator('.tag.body.on').count(),3);ok(name+': bodies move on a timeline, with names and captions');
+      // The names of a graph give way to each other: none on another, none past the edge of the window.
+      {
+        await page.mouse.move(2,2);await page.fill('#line','a graph of eight');await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>flowStage.thing.kind==='model'&&flowLog.steps.at(-1)?.focus==='Eight parts'&&!flowStage.busy,null,{timeout:20000});await page.waitForTimeout(2500);
+        const names=await page.evaluate(()=>[...document.querySelectorAll('.tag.body.under.on')].map(n=>{const b=n.getBoundingClientRect();return {text:n.textContent,left:b.left,right:b.right,top:b.top,bottom:b.bottom}}));
+        const on=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
+        assert.ok(names.length>=3,'too few names of the graph are shown: '+JSON.stringify(names));
+        assert.ok(names.every(n=>n.left>=0&&n.top>=0&&n.right<=width&&n.bottom<=height),'a name leaves the window: '+JSON.stringify(names));
+        assert.ok(names.every((n,i)=>names.every((m,j)=>i===j||!on(n,m))),'names of the graph lie on each other: '+JSON.stringify(names));
+        ok(name+': the names of a graph of eight give way to each other ('+names.length+' shown), none past the window');
+      }
       // A wish about the screen changes the screen, and the step on it comes back.
       const was=await page.evaluate(()=>flowLog.steps.at(-1).id),since=heard.length;
       await page.fill('#line','black on white');await page.keyboard.press('Enter');
@@ -259,6 +291,89 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark'&&flowStage.paper<.01,null,{timeout:15000});await page.waitForTimeout(600);
       assert.ok(await ground()<.3,'the default look is not dark again');
       ok(name+': "black on white" turns the screen light with the same step on it, and "as it was" turns it back');
+      // A sentence with a long list under it stays inside the window, whole, at any text size.
+      {
+        const n=await page.evaluate(()=>flowLog.steps.length);await page.fill('#line','a long list');await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>flowLog.steps.length>n&&document.querySelector('.leaf.listed:not(.gone)')&&!flowStage.busy,n,{timeout:20000});
+        const inside=async size=>{
+          await page.waitForTimeout(1600);
+          const seen=await page.evaluate(()=>{const leaf=document.querySelector('.leaf.listed:not(.gone)'),box=n=>(b=>[Math.round(b.top),Math.round(b.bottom)])(n.getBoundingClientRect()),li=leaf.querySelectorAll('li');
+            return {leaf:box(leaf),words:[...leaf.querySelectorAll('.w')].map(box),first:box(li[0]),last:box(li[li.length-1]),fit:leaf.className,height:innerHeight}});
+          const out=[seen.leaf,...seen.words,seen.first,seen.last].some(([t,b])=>t<0||b>seen.height);
+          assert.ok(seen.leaf[0]>=8&&seen.leaf[1]<=seen.height&&!out,'the long list leaves the window at text size '+size+': '+JSON.stringify(seen));
+        };
+        await inside(1);
+        const look=size=>page.evaluate(size=>fetch('setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({textSize:size})}),size);
+        await look(1.4);await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--scale').trim()==='1.4',null,{timeout:5000});
+        await inside(1.4);await look(1);await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--scale').trim()==='1',null,{timeout:5000});
+        ok(name+': a sentence with a long list stays whole inside the window, at 100 % and at 140 %');
+      }
+      // Three dots in the corner open the owner's settings: the look changes at a press, the models are named, what is kept is counted.
+      {
+        await page.locator('#more').click();await page.waitForSelector('#setup:not([hidden]) .pick button',{timeout:5000});
+        const shown=await page.evaluate(()=>({titles:[...document.querySelectorAll('#setup h3')].length,models:[...document.querySelectorAll('#setup input')].map(i=>i.value),kept:document.querySelectorAll('#setup .row b').length,box:(b=>[b.left,b.top,b.right,b.bottom])(document.getElementById('setup').getBoundingClientRect())}));
+        assert.ok(shown.titles>=3&&shown.models.length===2&&shown.models.every(Boolean),'the settings lack their parts: '+JSON.stringify(shown));assert.ok(shown.box[0]>=0&&shown.box[2]<=width&&shown.box[3]<=height,'the settings leave the screen');
+        const before=await page.evaluate(()=>flowLog.steps.length);
+        await page.locator('#setup .pick button').nth(1).click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='light',null,{timeout:5000}).catch(()=>{throw Error('"Light" in the settings did not turn the screen light')});
+        await page.locator('#setup .pick button').nth(0).click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark',null,{timeout:5000});
+        const field=page.locator('#setup input').first();await field.fill('writer-from-settings');await field.press('Enter');
+        await page.waitForFunction(()=>fetch('setup').then(r=>r.json()).then(s=>s.models.writer==='writer-from-settings'),null,{timeout:5000}).catch(()=>{throw Error('the model named in the settings was not taken')});
+        await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.getElementById('setup').hidden),true);
+        ok(name+': three dots open the settings: light and dark at a press, the writing model by its name, closed by Escape');
+      }
+      // What was seen is saved from the settings as one page, and that page plays by itself: no server asked, nothing reached.
+      if(name==='desktop'){
+        await page.locator('#more').click();await page.waitForSelector('#setup:not([hidden]) .keep button',{timeout:5000});
+        const [res]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/journey'),{timeout:30000}),page.locator('#setup .keep button').click()]);
+        const saved=await res.json(),open=page.locator('#setup .keep a:not(.down)');await open.waitFor({timeout:5000});
+        const row=await page.locator('#setup .keep').innerText(),href=await open.getAttribute('href');
+        assert.ok(saved.scenes>=2&&row.includes(String(saved.scenes))&&/\d\s*(kB|MB|B)\b/.test(row),'the saved row does not say what was kept: '+row);
+        assert.match(href,/^journey\/[\p{L}\p{N}-]+\.html$/u);assert.equal(href,'journey/'+saved.name);
+        assert.ok(fs.existsSync(join(process.env.AIMMERSE_HOME,'journeys',saved.name)),'the journey is not in the data folder');
+        // The same page can be downloaded: the browser gets the very bytes that were saved.
+        const down=page.locator('#setup .keep a.down');assert.equal(await down.getAttribute('download'),saved.name);
+        const [file]=await Promise.all([page.waitForEvent('download',{timeout:15000}),down.click()]);
+        assert.equal(file.suggestedFilename(),saved.name);
+        assert.ok(fs.readFileSync(await file.path()).equals(fs.readFileSync(join(process.env.AIMMERSE_HOME,'journeys',saved.name))),'the downloaded journey differs from the saved one');
+        await page.keyboard.press('Escape');
+        const at=new URL(href,page.url()).href,view=await browser.newPage({viewport:{width,height},locale:'en-GB'}),seen={errors:[],console:[],reached:[]};
+        view.on('pageerror',e=>seen.errors.push(e.message));view.on('console',m=>{if(m.type()==='error')seen.console.push(m.text())});
+        view.on('request',r=>{const u=r.url();if(u!==at&&!/^(blob|data):/.test(u))seen.reached.push(u)});
+        await view.goto(at);
+        await view.waitForFunction(()=>flowLog.steps.length>=2,null,{timeout:40000}).catch(async()=>{throw Error('the saved journey does not play: '+JSON.stringify(await view.evaluate(()=>({steps:flowLog.steps.length,saved:FLOW_JOURNEY.steps.length}))))});
+        const asked=await view.evaluate(()=>FLOW_JOURNEY.steps.map(s=>s.question).filter(Boolean));
+        // The first question may come a few scenes in: the viewer's arrow hurries the journey on, as it does the live flow.
+        for(let i=0;asked.length&&i<40&&!asked.includes(await view.evaluate(()=>document.getElementById('line').value));i++){await view.keyboard.press('ArrowRight');await view.waitForTimeout(1500)}
+        if(asked.length&&!asked.includes(await view.evaluate(()=>document.getElementById('line').value)))throw Error('no question in the line: '+JSON.stringify(await view.evaluate(()=>({line:document.getElementById('line').value,saved:FLOW_JOURNEY.steps.map(s=>[s.id,s.question||'']),shown:flowLog.steps.map(s=>s.id)}))));
+        const shown=await view.evaluate(()=>{const v=e=>!!e&&e.offsetParent!==null&&getComputedStyle(e).visibility!=='hidden';return {journey:document.documentElement.classList.contains('journey'),readOnly:document.getElementById('line').readOnly,more:v(document.getElementById('more')),made:v(document.querySelector('.made')),line:document.getElementById('line').value}});
+        assert.ok(shown.journey&&shown.readOnly&&!shown.more&&shown.made,'the saved journey does not look like one: '+JSON.stringify(shown));
+        assert.deepEqual(seen,{errors:[],console:[],reached:[]});
+        // Everything the page asked of its pictures was in the journey: no outline or picture is missing.
+        assert.deepEqual(await view.evaluate(()=>FLOW_JOURNEY.missed),[]);await view.close();
+        ok(name+': the settings save what was seen ('+saved.scenes+' scenes'+(asked.length?', '+asked.length+' questions':'')+'), and the saved page plays by itself, asking nobody; its line shows "'+shown.line+'"');
+      }
+      // A mark pressed with the pointer keeps no keyboard frame round it; reached with Tab, it shows one.
+      if(name==='desktop'){
+        const framed=id=>page.evaluate(id=>{const n=document.getElementById(id);return {active:document.activeElement===n,ring:n.matches(':focus-visible')}},id);
+        const paused=()=>page.evaluate(()=>flowLog.state().paused);
+        assert.equal(await paused(),false);
+        await page.locator('#pause').click();assert.equal(await paused(),true,'the mark did not pause');
+        await page.keyboard.press(' ');assert.equal(await paused(),false,'the space bar did not go on');
+        assert.deepEqual(await framed('pause'),{active:false,ring:false},'the pause mark keeps a frame after a press');
+        await page.locator('#more').click();await page.waitForSelector('#setup:not([hidden]) .pick button',{timeout:5000});
+        // Controls in the settings still work after a press with the pointer.
+        const scale=()=>page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--scale').trim());
+        await page.locator('#setup .size button').nth(1).click();await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--scale').trim()==='1.1',null,{timeout:5000}).catch(async()=>{throw Error('"+" did not make the text larger: '+await scale())});
+        await page.locator('#setup .size button').nth(0).click();await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--scale').trim()==='1',null,{timeout:5000});
+        // "Empty" is there only when something is kept; it asks once more before it empties.
+        const empty=page.locator('#setup .row:not(.keep) button.empty');if(await empty.count()){await empty.first().click();assert.equal(await page.locator('#setup .sure').count(),1,'"Empty" did not ask first')}
+        await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.getElementById('setup').hidden),true);
+        assert.equal((await framed('more')).ring,false,'the three dots keep a frame after a press');
+        let tabs=0;while(tabs<12&&!(await framed('pause')).active){await page.keyboard.press('Tab');tabs++}
+        assert.deepEqual(await framed('pause'),{active:true,ring:true},'Tab does not bring the keyboard frame to the pause mark');
+        await page.evaluate(()=>document.activeElement?.blur());assert.equal(await paused(),false);
+        ok(name+': a mark pressed with the pointer keeps no frame, the settings answer presses, and Tab ('+tabs+') still shows the keyboard frame');
+      }
       await page.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))});
       await page.waitForTimeout(5600);
       const write=app.flow.snapshot().steps.length;await page.waitForTimeout(1200);assert.equal(app.flow.snapshot().steps.length,write);ok(name+': a hidden tab leaves and nothing more is written');

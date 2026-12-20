@@ -10,8 +10,27 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   const glide=new ResizeObserver(all=>{for(const {target:n} of all){
     const top=n.offsetTop,by=n.top===undefined?0:n.top-top;n.top=top;
     if(Math.abs(by)>1&&!n.classList.contains('gone')&&!still.matches)n.animate([{translate:'0 '+by+'px'},{translate:'0 0'}],{duration:900,easing:'cubic-bezier(.35,0,.15,1)',composite:'add'});
+    if(n.matches('.listed,.coded'))requestAnimationFrame(()=>fit(n));
   }});
   const stand=()=>{leaf.top=undefined;glide.observe(leaf)};
+  // A sentence with a long list or code under it grows away from its edge; it is held inside the window, whatever the
+  // text size: first the rows come closer, then a long list takes two columns, then all of it gets smaller (never under
+  // seven tenths), and only then the list scrolls by itself, so the sentence always stays whole.
+  let probe;
+  function fit(n){
+    if(!n?.isConnected||n.classList.contains('gone')||n.classList.contains('sheet')||!n.matches('.listed,.coded'))return;
+    if(!probe){probe=node('i','fit-probe');host.append(probe)}
+    n.classList.remove('fit-1','fit-2','fit-3','fit-4');n.style.removeProperty('--fit');n.style.removeProperty('--room');
+    const atTop=document.documentElement.dataset.place==='top',y=host.getBoundingClientRect().top+n.offsetTop;
+    const room=atTop?innerHeight-probe.offsetHeight-8-y:y+n.offsetHeight-probe.offsetTop-8,fits=()=>n.offsetHeight<=room;
+    const steps=[()=>n.classList.add('fit-1'),
+      ()=>{if(n.querySelectorAll('.list>li').length<6||innerWidth<900)return false;n.classList.add('fit-2')},
+      ()=>{n.classList.add('fit-3');for(let i=0,f=1;i<2&&!fits()&&f>.7;i++){f=Math.max(.7,f*room/n.offsetHeight);n.style.setProperty('--fit',f.toFixed(3))}},
+      ()=>{const list=n.querySelector('.list,.code');if(!list)return false;n.classList.add('fit-4');n.style.setProperty('--room',Math.max(48,Math.floor(room-(n.offsetHeight-list.offsetHeight)))+'px')}];
+    for(const step of steps){if(fits())break;step()}
+    n.top=n.offsetTop;
+  }
+  addEventListener('resize',()=>fit(leaf));
   // Words go the way they came: one after another, each from how it looks now.
   function dissolve(n){
     glide.unobserve(n);if(still.matches)return;
@@ -31,7 +50,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     if(old){freeze(old);dissolve(old);old.classList.add('gone');setTimeout(()=>old.remove(),1150)}
     for(const p of gone){p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700)}
   }
-  function pin(node,place,after=0,keep){host.append(node);pins.push({node,place,due:performance.now()+after,free:keep?.free});return node}
+  function pin(node,place,after=0,keep){host.append(node);pins.push({node,place,due:performance.now()+after,free:keep?.free,graph:keep?.graph,links:keep?.links||0});return node}
   function chart({kind,unit,items}){
     const n=items.length,high=kind==='share'?100:Math.max(...items.map(i=>i[1]))||1;
     if(kind==='bars'){
@@ -113,7 +132,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       });
       leaf.classList.add('coded');leaf.append(all);
     }
-    host.append(leaf);leaf.step=step;stand();
+    host.append(leaf);leaf.step=step;stand();fit(leaf);
     // A number among the key words counts up to itself as it arrives.
     if(!still.matches)for(const w of leaf.querySelectorAll('.w.k')){
       const m=/^(\D*?)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)([.,]\d+)?(.*)$/s.exec(w.textContent);if(!m)continue;
@@ -142,7 +161,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       const {span,raise,credit,globe}=step.atlas,w=span>=10?Math.round(span).toLocaleString(document.documentElement.lang):span.toFixed(1);
       from.append(node('span','',(globe?say.globe:say.width(w))+(raise?' · '+say.raised(raise):'')));from.append(link(credit,'https://www.openstreetmap.org/copyright'));
     }
-    if(step.source){const name=(step.source.live?'':'Wikipedia: ')+step.source.title;from.append(step.source.href?link(name,step.source.href):node('span','',name))}
+    // A picture whose credit is its own host names that host once; the copy with a link stays.
+    if(step.source){const name=(step.source.live?'':'Wikipedia: ')+step.source.title,same=step.photo&&from.firstChild?.textContent===name?from.firstChild:null,shown=step.source.href?link(name,step.source.href):node('span','',name);if(!same)from.append(shown);else if(same.tagName!=='A'&&step.source.href)same.replaceWith(shown)}
     if(step.chart){
       // The same numbers in another shape, or as plain numbers; and the way back up.
       const c=step.chart,sides=node('p','sides forms');
@@ -164,13 +184,15 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       const show=()=>both.forEach(([b,v])=>{b.ariaPressed=String((step.mechanism?!step.bare:stage.opened??true)===v)});show();leaf.append(sides);
     }
     if(from.childElementCount)leaf.append(from);
-    offers(step);
+    offers(step);fit(leaf);
     if(step.place)controls(step);
     if(step.things&&step.spots&&!step.card)step.things.forEach((t,i)=>{
       const n=node('div','tag thing'),name=node('button','name',t.name);name.type='button';n.append(name);
       name.onclick=e=>{e.stopPropagation();onThing(step,t)};
+      // A thing without a picture says a line about itself.
+      if(t.plain&&t.note)n.append(node('span','about',t.note));
       if(t.price!==undefined){
-        const row=node('span','buy');row.append(node('b','',money(t.price,t.currency)));
+        const row=node('span','buy');row.append(node('b','',money(t.price,t.currency)));if(t.unit&&t.plain)row.append(node('small','',' / '+t.unit));
         if(step.place?.basket){
           const take=node('button','take');take.type='button';take.ariaLabel=say.take+': '+t.name;
           const mark=()=>{const c=onTake.count(t);take.textContent=c?String(c):'+';take.classList.toggle('some',c>0)};
@@ -194,7 +216,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       step.model.bodies.forEach((b,i)=>{
         if(!b.label)return;
         const [r,g,bl]=b.color.slice(1).match(/../g).map(h=>parseInt(h,16)),n=node('span','tag body'+(step.model.graph?' under':r*.3+g*.55+bl*.15>150?' dark':''),b.label);
-        pin(n,()=>{const p=stage.onBody(i);if(!p)return null;n.style.setProperty('--near',Math.min(1.5,Math.max(.6,2.6/p[2])).toFixed(2));return [...place(p,-.5,-.5),p[2]]},400,{free:true});
+        const links=step.model.graph?(step.model.links||[]).filter(l=>l.a===b.id||l.b===b.id).length:0;
+        pin(n,()=>{const p=stage.onBody(i);if(!p)return null;n.style.setProperty('--near',Math.min(1.5,Math.max(.6,2.6/p[2])).toFixed(2));return [...place(p,-.5,-.5),p[2]]},400,{free:true,graph:!!step.model.graph,links});
       });
     }
     else if(step.chart){
@@ -240,6 +263,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     const i=(Math.min(23,Math.max(0,at[1]*24|0))*24+Math.min(23,Math.max(0,at[0]*24|0)))*4,d=step.lights,lin=v=>(v/255)**2.2;
     return .2126*lin(d[i])+.7152*lin(d[i+1])+.0722*lin(d[i+2])>.2?'over-light':'over-dark';
   }
+  // Where the pointer is: a name of a graph with no room of its own shows while its part is pointed at.
+  let pointer=null;addEventListener('pointermove',e=>{pointer=[e.clientX,e.clientY]},{passive:true});
   function follow(){
     const now=performance.now(),taken=[];
     if(leaf){
@@ -260,14 +285,28 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     }
     // Numbers and names of things keep their places; other names go around them.
     // Names of bodies go nearest first: one behind another gives way to it.
-    const rank=p=>p.node.className.includes('tag')?0:p.node.className.includes('here')?1:2,order=pins.map(p=>[p,p.place()]).sort(([a,x],[b,y])=>rank(a)-rank(b)||(x?.[4]??0)-(y?.[4]??0)),near=[];
+    // The names of a graph: the parts with more links choose first.
+    const rank=p=>p.node.className.includes('tag')?0:p.node.className.includes('here')?1:2,order=pins.map(p=>[p,p.place()]).sort(([a,x],[b,y])=>rank(a)-rank(b)||b.links-a.links||(x?.[4]??0)-(y?.[4]??0)),near=[];
     const hits=(box,list)=>list.some(t=>box.left<t.right&&box.right>t.left&&box.top<t.bottom&&box.bottom>t.top);
+    // The rings of a graph are in the way of every name but their own.
+    const ring=p=>24*(+p.node.style.getPropertyValue('--near')||1),rings=order.filter(([p,at])=>p.graph&&at).map(([p,at])=>{const r=ring(p);return {p,left:at[0]-r,right:at[0]+r,top:at[1]-r,bottom:at[1]+r}});
     for(const [p,at] of order){
       const size=p.node.className.includes('mark')?null:[p.node.offsetWidth,p.node.offsetHeight];
       let ok=!!at&&now>p.due&&!stage.busy;
       if(at){
         let x=at[0],y=at[1];
-        if(size){x=Math.min(Math.max(x+size[0]*at[2],8),innerWidth-size[0]-8);y+=size[1]*at[3];
+        // A name of a graph stands under its ring; where that is taken (a ring, another name, the edge of the window)
+        // it tries above, to the right, then to the left, and keeps a place while it stays free. One that finds none
+        // waits until its part is pointed at.
+        if(size&&p.graph){
+          const r=ring(p),[w,h]=size,sides={under:[x-w/2,y+r+6],above:[x-w/2,y-r-6-h],right:[x+r+8,y-h/2],left:[x-r-8-w,y-h/2]};
+          const boxOf=([bx,by])=>({left:bx-2,right:bx+w+2,top:by-1,bottom:by+h+1}),inside=([bx,by])=>bx>=8&&by>=8&&bx+w<=innerWidth-8&&by+h<=innerHeight-8;
+          const free=s=>inside(sides[s])&&!hits(boxOf(sides[s]),taken)&&!hits(boxOf(sides[s]),near)&&!hits(boxOf(sides[s]),rings.filter(q=>q.p!==p));
+          let side=[p.side,'under','above','right','left'].find(s=>s&&free(s));
+          if(!side&&pointer&&Math.hypot(pointer[0]-x,pointer[1]-y)<r*1.6)side=['under','above','right','left'].find(s=>inside(sides[s]))||'under';
+          if(side&&ok){p.side=side;[x,y]=sides[side];near.push(boxOf(sides[side]))}else ok=false;
+        }
+        else if(size){x=Math.min(Math.max(x+size[0]*at[2],8),innerWidth-size[0]-8);y+=size[1]*at[3];
           // A name of a figure never stands on the sentence: there it gives way.
           if(ok&&leaf&&p.node.classList.contains('fig')&&hits({left:x,right:x+size[0],top:y,bottom:y+size[1]},[taken[0]]))ok=false;
           if(ok&&!p.free)taken.push({left:x-6,right:x+size[0]+6,top:y-4,bottom:y+size[1]+4});

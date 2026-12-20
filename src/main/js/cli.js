@@ -6,11 +6,14 @@ import {parseArgs} from 'node:util';
 import {spawn,spawnSync} from 'node:child_process';
 import {start} from './server.js';
 import {models as claude,chosen} from './claude.js';
+import {split} from './args.js';
 
-const usage=`Usage: aimmerse [options]
+const usage=`Usage: aimmerse [options] [prompt]
 
 Starts an endless, AI-written visual channel on this computer and opens it
 in the browser. Type a line to steer it; press, double-click, zoom and turn.
+Whatever follows the options is a prompt, the first thing said to it:
+  aimmerse --fresh how does a sextant work
 
 Options:
   --llm <name>     who writes: codex (default) or claude
@@ -33,6 +36,11 @@ Options:
   -v, --version    print the version
   -h, --help       print this text
 
+Subjects are lifted off their backgrounds by macOS itself. On other systems a
+small open model does it in the browser; it is fetched once (20 MB) into the
+data folder. AIMMERSE_CUT=off does without, AIMMERSE_CUT=model uses the model
+on macOS too. GITHUB_TOKEN, if set, lifts GitHub's hourly reading limit.
+
 Requires Node.js 22.12+ and a browser with WebGL 2. With codex: a signed-in
 Codex CLI. With claude: ant auth login, or ANTHROPIC_API_KEY.`;
 
@@ -48,7 +56,10 @@ function browse(url){
 }
 async function main(argv=process.argv.slice(2)){
   let values;
-  try{({values}=parseArgs({args:argv,allowNegative:true,options:{llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},open:{type:'boolean',default:true},debug:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}}}))}
+  const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},open:{type:'boolean',default:true},debug:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
+  // Options come first; what follows them is the first thing said to the channel.
+  const {head,prompt}=split(argv,options);
+  try{({values}=parseArgs({args:head,allowNegative:true,options}))}
   catch(error){console.error(error.message+'\n\n'+usage);return 2}
   if(values.help){console.log(usage);return 0}
   if(values.version){console.log(JSON.parse(fs.readFileSync(new URL('../../../package.json',import.meta.url),'utf8')).version);return 0}
@@ -75,9 +86,10 @@ async function main(argv=process.argv.slice(2)){
   }
   const port=wanted&&!await free(wanted)?0:wanted;
   if(port!==wanted)console.log('Port '+wanted+' is taken; using another one.');
-  const app=await start({port,debug:log,llm:values.llm,names,...(models?{models}:{}),config,...(values.data?{data:values.data}:{}),...(values.fresh?{memory:null}:{})});
+  const app=await start({port,debug:log,llm:values.llm,names,...(models?{models}:{}),config,...(values.data?{data:values.data}:{}),...(values.fresh?{memory:null}:{}),...(prompt?{say:prompt.slice(0,8000)}:{})});
   console.log('On air '+app.url);
   if(log){const writes=values.llm==='claude'?chosen('mind',names.mind):names.mind||'gpt-6.2-sol',looks=values.llm==='claude'?chosen('eye',names.eye):names.eye||'gpt-6.1-terra';console.log('Writes with '+values.llm+': '+writes+', looks with '+looks)}
+  if(prompt&&log)console.log('Will ask: '+(prompt.length>90?prompt.slice(0,90)+'…':prompt));
   if(values.open)browse(app.url);
   for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{app.close();process.exit(0)});
   // One failed request must never take the channel off air.
