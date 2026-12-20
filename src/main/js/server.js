@@ -20,10 +20,14 @@ const shared=['index.html','style.css','tongues.js','kit.js','mechanism.js','sta
 
 // The page is served from the webapp folder; what Flow remembers lives in its data folder.
 const webapp=join(import.meta.dirname,'..','webapp');
+// A name not yet taken in a folder: the stem itself, then stem-2, stem-3, …
+const free=(folder,stem)=>{for(let n=1;;n++){const name=stem+(n>1?'-'+n:'')+'.html';if(!fs.existsSync(join(folder,name)))return name}};
 // llm: who writes, "codex" or "claude". connect opens a live source from the
 // configuration; tests give their own.
-async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource,outline,say}={}){
+async function start({port=0,debug=false,data,downloads:given,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource,outline,say}={}){
   names??={};const since=Date.now();
+  // Where a kept journey goes: the folder given, $AIMMERSE_DOWNLOADS, or the usual Downloads.
+  const downloads=()=>given||process.env.AIMMERSE_DOWNLOADS||join(homedir(),'Downloads');
   if(data!==undefined)home.use(data);
   if(memory===undefined)memory=home('last.json');
   atlas??=tiles();
@@ -171,8 +175,6 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
       const journeyed=/^journey\//.test(path)&&(()=>{try{return decodeURIComponent(path)}catch{return ''}})();
       if(journeyed&&/^journey\/[\p{L}\p{N}-]{1,80}\.html$/u.test(journeyed)){
         let saved;try{saved=fs.readFileSync(join(home('journeys'),journeyed.slice(8)))}catch{return end(404)}
-        // Asked as a download, it comes as a file to keep; a name in any alphabet is sent as the standard allows.
-        if(url.searchParams.has('download')){const file=journeyed.slice(8);res.setHeader('Content-Disposition','attachment; filename="'+file.replace(/[^\x20-\x7e]/g,'_')+'"; filename*=UTF-8\'\''+encodeURIComponent(file))}
         res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; connect-src blob: data:; base-uri 'none'; form-action 'none'");
         return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(saved);
       }
@@ -198,13 +200,25 @@ async function start({port=0,debug=false,data,llm='codex',models,pictures,atlas,
     if(path==='journey'){
       const steps=flow.journey();
       if(!steps.length)return end(409);
-      const made=await journey({steps,look:flow.snapshot().look,language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,pictures,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
+      const made=await journey({steps,look:flow.snapshot().look,own:prepared.map(k=>{try{return new URL(k.url).host}catch{return ''}}).filter(Boolean),language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,pictures,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
         tile:p=>{const [,kind,z,x,y]=p.split('/');return atlas.get(kind,+z,+x,+y)},read:name=>name==='journey.js'||name==='scene.js'?fs.readFileSync(join(webapp,name),'utf8'):served(name)});
       if(!made.scenes)return end(409);
-      const folder=home('journeys'),name=slug(made.title)+'-'+new Date().toISOString().slice(0,16).replace(/[-:T]/g,'')+'.html';
-      fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(join(folder,name),made.html);
+      // The name says what it is about, not when it was saved: the file travels to other people.
+      const folder=home('journeys');fs.mkdirSync(folder,{recursive:true});
+      const name=free(folder,slug(made.title));fs.writeFileSync(join(folder,name),made.html,{flag:'wx'});
       if(debug)console.log('journey saved:',name,made.scenes,'scenes,',Math.round(made.html.length/1e5)/10,'MB');
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({name,file:join(folder,name).replace(homedir(),'~'),scenes:made.scenes,left:made.left,bytes:Buffer.byteLength(made.html)}));
+    }
+    // A saved journey put into the viewer's downloads folder by the server itself: a browser download would write the
+    // address it came from (this server's private prefix and port) into the file's metadata.
+    if(path==='journey/keep'){
+      const name=typeof body.name==='string'?body.name:'';
+      if(!/^[\p{L}\p{N}-]+\.html$/u.test(name)||name.length>90)return end(400);
+      const from=join(home('journeys'),name);if(!fs.existsSync(from))return end(404);
+      const into=downloads();
+      try{if(!fs.statSync(into).isDirectory())return end(409);fs.accessSync(into,fs.constants.W_OK)}catch{return end(409)}
+      let kept;try{kept=free(into,name.slice(0,-5));fs.copyFileSync(from,join(into,kept),fs.constants.COPYFILE_EXCL)}catch{return end(409)}
+      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({file:join(into,kept).replace(homedir(),'~')}));
     }
     if(path==='say'){
       if(typeof body.input!=='string'||!body.input.trim()||body.input.length>8000)return end(400);

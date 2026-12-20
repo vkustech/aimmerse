@@ -57,13 +57,16 @@ function makeSetup(dots,panel,{say,tongue,onShown=()=>{},tiles=()=>({})}){
     {
       const row=node('p','row keep');
       if(saved)row.append(node('span','',w.journeySaved(saved.scenes,size(saved.bytes))),Object.assign(node('a','empty',w.journeyOpen),{href:'journey/'+saved.name,target:'_blank',rel:'noreferrer'}),
-        // The same page as a file of the viewer's own, wherever their browser keeps what it downloads.
-        Object.assign(node('a','empty down',w.journeyDownload),{href:'journey/'+saved.name+'?download',download:saved.name}));
+        // The same page as a file of the viewer's own: the server puts it into their Downloads folder itself, as a
+        // browser download would write this server's address into the file's metadata.
+        button('empty down',w.journeyDownload,()=>{
+          fetch('journey/keep',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:saved.name})}).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(k=>{saved.kept=k.file;saved.lost=false},()=>{saved.lost=true}).finally(draw);
+        }));
       else row.append(node('span','',w.journeyAbout),button('empty',saving?w.journeySaving:w.journeySave,()=>{
         if(saving)return;saving=true;draw();
         fetch('journey',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:tongue(),tiles:tiles()})}).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(s=>{saved=s},()=>{failed=true}).finally(()=>{saving=false;draw()});
       }));
-      group(w.journey,row,saved?node('p','fact dim',saved.file):failed?node('p','fact dim',w.journeyNone):null);
+      group(w.journey,row,saved?node('p','fact dim',saved.kept?w.journeyKept(saved.kept):saved.file):failed?node('p','fact dim',w.journeyNone):null,saved?.lost?node('p','fact dim',w.journeyNotKept):null);
     }
     const foot=node('footer','');foot.append(node('span','','aimmerse '+state.version),node('span','',state.cache.folder));parts.push(foot);
     parts.forEach((p,i)=>p.style.setProperty('--i',i));

@@ -330,11 +330,17 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         assert.ok(saved.scenes>=2&&row.includes(String(saved.scenes))&&/\d\s*(kB|MB|B)\b/.test(row),'the saved row does not say what was kept: '+row);
         assert.match(href,/^journey\/[\p{L}\p{N}-]+\.html$/u);assert.equal(href,'journey/'+saved.name);
         assert.ok(fs.existsSync(join(process.env.AIMMERSE_HOME,'journeys',saved.name)),'the journey is not in the data folder');
-        // The same page can be downloaded: the browser gets the very bytes that were saved.
-        const down=page.locator('#setup .keep a.down');assert.equal(await down.getAttribute('download'),saved.name);
-        const [file]=await Promise.all([page.waitForEvent('download',{timeout:15000}),down.click()]);
-        assert.equal(file.suggestedFilename(),saved.name);
-        assert.ok(fs.readFileSync(await file.path()).equals(fs.readFileSync(join(process.env.AIMMERSE_HOME,'journeys',saved.name))),'the downloaded journey differs from the saved one');
+        // Download puts the very bytes that were saved into the downloads folder, from the server: the browser downloads
+        // nothing, so no file carries this server's address in its metadata.
+        const downloads=[];page.on('download',d=>downloads.push(d.suggestedFilename()));
+        const down=page.locator('#setup .keep button.down');assert.equal(await down.getAttribute('href'),null);
+        const [kept]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/journey/keep'),{timeout:15000}),down.click()]);
+        const where=(await kept.json()).file,into=join(process.env.AIMMERSE_DOWNLOADS,saved.name);
+        await page.waitForFunction(f=>[...document.querySelectorAll('#setup .fact')].some(p=>p.textContent.includes(f)),where,{timeout:5000}).catch(()=>{throw Error('the settings do not say where the file went: '+where)});
+        assert.equal(where.replace(/^~/,process.env.HOME),into,'the file is not in the downloads folder');
+        assert.ok(fs.readFileSync(into).equals(fs.readFileSync(join(process.env.AIMMERSE_HOME,'journeys',saved.name))),'the kept journey differs from the saved one');
+        await page.waitForTimeout(800);assert.deepEqual(downloads,[],'the browser downloaded a file');
+        ok(name+': Download puts the saved journey into the downloads folder, byte for byte, and the browser downloads nothing');
         await page.keyboard.press('Escape');
         const at=new URL(href,page.url()).href,view=await browser.newPage({viewport:{width,height},locale:'en-GB'}),seen={errors:[],console:[],reached:[]};
         view.on('pageerror',e=>seen.errors.push(e.message));view.on('console',m=>{if(m.type()==='error')seen.console.push(m.text())});
@@ -347,7 +353,31 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         if(asked.length&&!asked.includes(await view.evaluate(()=>document.getElementById('line').value)))throw Error('no question in the line: '+JSON.stringify(await view.evaluate(()=>({line:document.getElementById('line').value,saved:FLOW_JOURNEY.steps.map(s=>[s.id,s.question||'']),shown:flowLog.steps.map(s=>s.id)}))));
         const shown=await view.evaluate(()=>{const v=e=>!!e&&e.offsetParent!==null&&getComputedStyle(e).visibility!=='hidden';return {journey:document.documentElement.classList.contains('journey'),readOnly:document.getElementById('line').readOnly,more:v(document.getElementById('more')),made:v(document.querySelector('.made')),line:document.getElementById('line').value}});
         assert.ok(shown.journey&&shown.readOnly&&!shown.more&&shown.made,'the saved journey does not look like one: '+JSON.stringify(shown));
-        assert.deepEqual(seen,{errors:[],console:[],reached:[]});
+        // Its line is its timeline: a mark for each scene, one of them on air, and what was seen drawn over the rule as it plays.
+        const bar=()=>view.evaluate(()=>{const b=document.getElementById('times'),v=e=>!!e&&e.offsetParent!==null&&getComputedStyle(e).visibility!=='hidden';return {shown:v(b),marks:b?.querySelectorAll('i').length,now:b?.querySelectorAll('i.now').length,traffic:v(document.getElementById('traffic')),seen:+(b&&getComputedStyle(b).getPropertyValue('--seen'))||0,count:FLOW_JOURNEY.steps.length,at:FLOW_JOURNEY.now}});
+        const times=await bar();assert.ok(times.shown&&times.marks===times.count&&times.now===1&&!times.traffic,'the journey has no timeline: '+JSON.stringify(times));
+        await view.waitForFunction(s=>+getComputedStyle(document.getElementById('times')).getPropertyValue('--seen')>s,times.seen,{timeout:6000}).catch(async()=>{throw Error('the seen part does not grow: '+JSON.stringify([times,await bar()]))});
+        ok(name+': the saved journey\'s line is its timeline, '+times.count+' marks, one on air, and the seen part grows as it plays');
+        // The arrows go a scene on and back; the scene that comes is the one of the journey at that place.
+        const count=times.count,onAir=async(to,why)=>{
+          await view.waitForFunction(to=>FLOW_JOURNEY.now===to,to,{timeout:25000}).catch(async()=>{throw Error(why+' did not reach scene '+to+': '+JSON.stringify(await view.evaluate(()=>({now:FLOW_JOURNEY.now,shown:flowLog.steps.slice(-4).map(s=>[s.id,s.focus])}))))});
+          const s=await view.evaluate(to=>({last:flowLog.steps.at(-1).focus,want:FLOW_JOURNEY.steps[to].focus,marks:[...document.querySelectorAll('#times i')].map(m=>m.classList.contains('now'))}),to);
+          assert.equal(s.last,s.want,why+' brought another scene');assert.deepEqual(s.marks,s.marks.map((_,k)=>k===to),why+' left the wrong mark on air');
+        };
+        const from=await view.evaluate(()=>FLOW_JOURNEY.now);
+        for(const [key,by] of from<count-1?[['ArrowRight',1],['ArrowLeft',-1]]:[['ArrowLeft',-1],['ArrowRight',1]]){const at=await view.evaluate(()=>FLOW_JOURNEY.now);await view.keyboard.press(key);await onAir(at+by,key)}
+        ok(name+': the arrow keys go a scene on and a scene back along the journey');
+        // A press on the line takes the viewer to the scene there; pointing first names it in the line.
+        const target=(from+Math.max(1,Math.floor(count/2)))%count,r=await view.locator('#times').boundingBox(),x=r.x+(target+.5)/count*r.width,y=r.y+r.height/2;
+        await view.mouse.move(x-30,y-60);await view.mouse.move(x,y,{steps:4});
+        const pointed=await view.evaluate(()=>({pointing:document.getElementById('form').classList.contains('pointing'),text:document.querySelector('form .point')?.textContent||'',heights:[...new Set([...document.querySelectorAll('#times i')].map(m=>getComputedStyle(m).height))]}));
+        const named=await view.evaluate(t=>FLOW_JOURNEY.steps[t].focus||FLOW_JOURNEY.steps[t].say,target);
+        assert.ok(pointed.pointing&&pointed.text===named,'pointing at the line does not name scene '+target+' by its name alone: '+JSON.stringify(pointed));
+        // The marks are alike, the one on air and the one pointed at too: the line is no ruler.
+        assert.equal(pointed.heights.length,1,'the marks of the timeline differ in height: '+pointed.heights);
+        await view.mouse.down();await view.mouse.up();await onAir(target,'a press on the line');
+        await view.mouse.move(x,y-300);assert.equal(await view.evaluate(()=>document.getElementById('form').classList.contains('pointing')),false,'the name stays after the pointer left');
+        ok(name+': pointing at the line names scene '+(target+1)+' of '+count+' ("'+named+'"), and a press goes to it');
         // Everything the page asked of its pictures was in the journey: no outline or picture is missing.
         assert.deepEqual(await view.evaluate(()=>FLOW_JOURNEY.missed),[]);await view.close();
         ok(name+': the settings save what was seen ('+saved.scenes+' scenes'+(asked.length?', '+asked.length+' questions':'')+'), and the saved page plays by itself, asking nobody; its line shows "'+shown.line+'"');

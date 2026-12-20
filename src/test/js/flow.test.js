@@ -15,7 +15,8 @@ import {studio as workshop} from '../../main/js/study.js';
 import * as looks from '../../main/js/look.js';
 import {outliner} from '../../main/js/outline.js';
 import {goods} from '../../main/js/web.js';
-import {journey,still,questionOf,tilesFor} from '../../main/js/journey.js';
+import {journey,still,sealed,linkOf,questionOf,tilesFor} from '../../main/js/journey.js';
+import {execFileSync} from 'node:child_process';
 import zlib from 'node:zlib';
 import vm from 'node:vm';
 import {start} from '../../main/js/server.js';
@@ -531,4 +532,103 @@ test('A prompt from the command line is said once, when the first viewer is ther
     assert.equal(app.flow.journey().find(x=>x.say.includes('sextant'))?.question,'what is a sextant','it counts as a line the viewer typed');
     one.abort();two.abort();
   }finally{app.close()}
+});
+
+test('A journey keeps what each kind of scene needs to be shown again',()=>{
+  const kinds={photo:{id:'p',title:'T',author:'A',license:'CC0',href:'https://commons.wikimedia.org/wiki/File:A.jpg',core:[.5,.5],door:[.4,.4],marks:[],part:[.1,.1,.8,.8],plain:true,tour:[{part:[.1,.1,.2,.2],say:'There.'}],work:true,crop:[0,0,.5,.5],lent:true,logo:false,guest:true},
+    shape:{gain:1,glsl:['a','b','c','d'],centre:[0,0,0],scale:1,aspect:1,tempo:1},model:{loop:12,bodies:[{label:'a'}],links:[],flashes:[[1,'a']],graph:true},
+    mechanism:{text:'{"id":"x"}',beats:[[0,'b']],loop:12,credit:'Wikipedia: Hookah',status:'approved',lead:'x'},map:{at:[1,2],span:40,places:[{label:'L',at:[1,2]}],routes:[]},
+    fig:{kind:'amounts',form:'bars',unit:'',title:'F',items:[{n:'a',v:1},{n:'b',v:2}]},list:{title:'L',ordered:false,rows:[['a','b']]},code:{lang:'js',text:'x=1'},
+    source:{title:'computerhistory.org',href:'https://www.computerhistory.org/babbage/adalovelace',live:true}};
+  for(const [k,v] of Object.entries(kinds))assert.deepEqual(sealed(still({id:1,say:'A sentence.',[k]:v})),{id:1,say:'A sentence.',[k]:v,done:true},k);
+  const shelf=still({id:2,say:'Cheese.',place:{tool:'find',args:{q:'cheese'},from:'https://mcp.vkusvill.ru/mcp',currency:'RUB',tabs:[{label:'All',args:{q:'x'}}],sorts:[],basket:true,pages:true},
+    things:[{id:'43778',name:'Сыр',price:241,currency:'RUB',unit:'kg',picture:'p1',href:'https://vkusvill.ru/goods/43778.html',plain:false,note:'n',from:'https://mcp.vkusvill.ru/mcp',record:'{}'}]});
+  assert.deepEqual(shelf.place,{tabs:[{label:'',args:{}}],sorts:[],basket:false,pages:false});
+  assert.deepEqual(shelf.things,[{id:'43778',name:'Сыр',price:241,currency:'RUB',unit:'kg',picture:'p1',href:'https://vkusvill.ru/goods/43778.html',plain:false,note:'n'}]);
+  // What the page only waits for is kept as a yes, without the words.
+  assert.deepEqual([still({id:3,say:'s',form:'FORM',mech:'MECH',build:'BUILD'})].map(s=>[s.form,s.mech,s.build]),[[true,true,true]]);
+});
+test('A link goes out only if it is fit to be sent: public, without secrets and without tracking',()=>{
+  const table=[
+    ['https://commons.wikimedia.org/wiki/File%3AAda_Lovelace_portrait.jpg','https://commons.wikimedia.org/wiki/File%3AAda_Lovelace_portrait.jpg'],
+    ['https://shop.example.com/goods?id=12&page=2','https://shop.example.com/goods?id=12&page=2'],
+    ['https://a.org/p?utm_source=x&id=1&access_token=S&apiKey=k&key=k&sig=1&code=2&sid=3&fbclid=4&gclid=5&yclid=6&mc_eid=7&my_session=8&Auth=9#part','https://a.org/p?id=1'],
+    ['https://a.org/p?token=1','https://a.org/p'],['http://a.org:8080/x#y','http://a.org:8080/x'],
+    ...['http://localhost:5173/','http://127.0.0.1/','http://127.9.9.9/','http://10.0.0.1/','http://172.16.0.1/','http://172.31.255.1/','http://192.168.1.1/','http://169.254.0.1/','http://100.64.0.1/',
+      'http://[::1]/','http://[fc00::1]/','http://[fd12::1]/','http://[fe80::1]/','http://[::ffff:10.0.0.1]/','http://intranet/','http://a.local/','http://a.localhost/','http://a.internal/','http://a.lan/',
+      'http://a.home/','http://a.corp/','http://a.intranet/','http://a.test/','http://a.example/','http://a.invalid/','http://a.onion/','https://user:pw@a.org/','https://user@a.org/','ftp://a.org/',
+      'file:///Users/someone/x','javascript:alert(1)','not a link',''].map(u=>[u,null])];
+  for(const [given,wanted] of table)assert.equal(linkOf(given),wanted,given);
+  assert.equal(linkOf('http://172.32.0.1/'),'http://172.32.0.1/');assert.equal(linkOf('http://100.128.0.1/'),'http://100.128.0.1/');
+});
+test('The viewer\'s own sources stay private: a scene from one keeps its sentence and things, not their addresses',async()=>{
+  const files={'index.html':'<title>Flow</title>\n<script src="main.js"></script>\n</html>','main.js':'','journey.js':'','scene.js':''};
+  const pictures={get:()=>({type:'image/jpeg',data:Buffer.from('jpeg')}),mask:()=>null};
+  const steps=[{id:1,say:'Our own shelf.',focus:'Shelf',source:{title:'shop.mine.com',live:true},things:[{id:'a',name:'Rye',picture:'p1',href:'https://shop.mine.com/rye?id=1'}],question:'show shop.mine.com/catalog?key=1 bread'},
+    {id:2,say:'A public page.',focus:'Page',source:{title:'Wikipedia: Rye',href:'https://en.wikipedia.org/wiki/Rye'},photo:{id:'p2',title:'Rye',author:'Wikimedia Commons',license:'CC0',href:'http://wiki.shop.mine.com/rye.jpg'},question:'shop.mine.com'}];
+  const j=await journey({steps,own:['www.shop.mine.com'],pictures,read:n=>files[n]});
+  const data=JSON.parse(/window\.FLOW_JOURNEY=(.*?)<\/script>/s.exec(j.html)[1]);
+  const [a,b]=data.steps;
+  assert.equal(a.say,'Our own shelf.');assert.equal(a.source,undefined);assert.deepEqual(a.things,[{id:'a',name:'Rye',picture:'p1'}]);assert.equal(a.question,'show bread');
+  assert.deepEqual(b.source,{title:'Wikipedia: Rye',href:'https://en.wikipedia.org/wiki/Rye'});
+  assert.deepEqual(b.photo,{id:'p2',title:'Rye',author:'Wikimedia Commons',license:'CC0'},'a credit whose link is private keeps its words');
+  assert.ok(!('question' in b),'a question that named only a private host is no question');
+  assert.ok(!j.html.includes('mine.com'));
+  // A source shown by a private host's name goes, the scene stays.
+  assert.equal(sealed({id:3,say:'s',source:{title:'192.168.0.7:8080',live:true}}).source,undefined);
+  assert.equal(sealed({id:3,say:'s',source:{title:'Lisbon',href:'http://localhost:4319/x'}}).source,undefined);
+  assert.equal(questionOf('look at http://127.0.0.1:5173/x?token=1 and localhost:3000 and [::1]:80 and wiki.org/a?b=1'),'look at and and and wiki.org');
+});
+test('A journey carries nothing of how it was made: no notes, times, tools, records, private addresses',async()=>{
+  const files={'index.html':'<title>Flow</title>\n<script src="main.js"></script>\n</html>','main.js':'','journey.js':'','scene.js':''};
+  const pictures={get:()=>({type:'image/jpeg',data:Buffer.from('jpeg')}),mask:()=>null};
+  const full={id:7,era:3,from:'hand',see:'SEE-SENTINEL',focus:'Ada Lovelace',say:'She wrote the first program.',door:'DOOR-SENTINEL',work:'Portrait',artist:'ARTIST-SENTINEL',wiki:'WIKI-SENTINEL',
+    color:'#123456',river:'silk',build:'BUILD-SENTINEL',form:'FORM-SENTINEL',or:'OR-SENTINEL',made:1797794242267,house:'HOUSE-SENTINEL',web:'https://WEB-SENTINEL.org/x',guest:'GUEST-SENTINEL',abstract:true,
+    offers:[{label:'OFFER-SENTINEL',means:'MEANS-SENTINEL'}],mech:'MECH-SENTINEL',part:'PART-SENTINEL',lead:'LEAD-SENTINEL',machine:'MACHINE-SENTINEL',insured:'INSURED-SENTINEL',dodged:'DODGED-SENTINEL',
+    offered:[{id:'OFFERED-SENTINEL'}],retried:'RETRIED-SENTINEL',second:'SECOND-SENTINEL',broad:'BROAD-SENTINEL',webbed:'WEBBED-SENTINEL',seenTab:'SEENTAB-SENTINEL',near:'NEAR-SENTINEL',asked:'ASKED-SENTINEL',again:'AGAIN-SENTINEL',
+    world:{air:'#203040',light:'above'},frame:{text:'left'},move:'dive',arrive:'rise',key:'first program',look:{glow:.5},
+    photo:{id:'p0',title:'Portrait of Ada',author:'Credit Author',license:'CC BY 4.0',href:'https://commons.wikimedia.org/wiki/File:Ada.jpg?utm_source=UTM-SENTINEL',opens:'https://OPENS-SENTINEL.org/'},
+    model:{loop:12,bodies:[{label:'a'}],links:[],deep:{deeper:{link:'http://127.0.0.1:5173/x?token=SECRET-SENTINEL',file:'file:///Users/SOMEONE-SENTINEL/x'}}},
+    source:{title:'mcp.PRIVATE-SENTINEL.corp',href:'https://mcp.PRIVATE-SENTINEL.corp/mcp',live:true},question:'who was ada lovelace http://localhost:3000/LOCAL-SENTINEL'};
+  const shelf={id:8,era:4,from:'hand',focus:'Cheese',say:'Cheese of the shop.',made:1797794242999,seenTab:0,
+    place:{tool:'TOOL-SENTINEL',args:{q:'ARG-SENTINEL'},from:'https://mcp.PLACE-SENTINEL.org/mcp',tabs:[{label:'TAB-SENTINEL',args:{q:'TABARG-SENTINEL'}}],sorts:[{label:'SORT-SENTINEL',args:{}}],basket:true,pages:true,currency:'RUB'},
+    things:[{id:'a',name:'Rye',picture:'p1',href:'https://shop.example.org/rye?id=1&sid=SID-SENTINEL',from:'FROM-SENTINEL',record:{x:'RECORD-SENTINEL'}}],source:{title:'vkusvill.ru',live:true}};
+  const j=await journey({steps:[full,shelf],own:['own.example.org'],look:{theme:'dark'},version:'0.0.1',pictures,read:n=>files[n]});
+  const html=j.html;
+  for(const sentinel of html.match(/[A-Z]+-SENTINEL/g)||[])assert.fail('the journey carries '+sentinel);
+  assert.ok(!/\d{13}/.test(html),'a time in milliseconds');assert.ok(!html.includes('"made"'));assert.ok(!html.includes('127.0.0.1')&&!html.includes('file:'));
+  const data=JSON.parse(/window\.FLOW_JOURNEY=(.*?)<\/script>/s.exec(html)[1]),[a,b]=data.steps;
+  assert.equal(a.say,'She wrote the first program.');assert.equal(a.focus,'Ada Lovelace');assert.equal(a.question,'who was ada lovelace');
+  assert.deepEqual(a.photo,{id:'p0',title:'Portrait of Ada',author:'Credit Author',license:'CC BY 4.0',href:'https://commons.wikimedia.org/wiki/File:Ada.jpg'});
+  assert.equal(a.source,undefined);assert.deepEqual(a.model.deep,{deeper:{}});
+  assert.deepEqual(b.source,{title:'vkusvill.ru',live:true});assert.deepEqual(b.things,[{id:'a',name:'Rye',picture:'p1',href:'https://shop.example.org/rye?id=1'}]);
+  assert.deepEqual(Object.keys(data).sort(),['language','look','masks','photos','steps','tiles','title','version']);
+});
+test('A saved journey is named by what it is about, and Download puts it into the downloads folder from the server',async()=>{
+  const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){
+    const r=(name==='hand'||name==='mind')&&input[0]==='{'?JSON.parse(input):{};const out=name==='hand'&&r.viewerSays?row({focus:'Sextant',say:'about '+r.viewerSays}):'';text(out);return out;
+  }})};
+  const into=fs.mkdtempSync(path.join(os.tmpdir(),'aimmerse-kept-'));
+  const app=await start({memory:null,models,downloads:into,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id},atlas:{valid:()=>true,get:async()=>Buffer.alloc(0)},say:'what is a sextant'});
+  const origin=new URL(app.url).origin,post=(p,body)=>fetch(app.url+p,{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)});
+  const stop=new AbortController();fetch(app.url+'live?lang=en',{signal:stop.signal}).then(r=>r.body.getReader().read()).catch(()=>{});
+  try{
+    await tick(150);for(const x of app.flow.snapshot().steps)app.flow.air(x.id);app.flow.air(-1);
+    const one=await (await post('journey',{language:'en'})).json(),two=await (await post('journey',{language:'en'})).json();
+    assert.equal(one.name,'sextant.html');assert.equal(two.name,'sextant-2.html','a name that is taken gets a number, not a time');
+    // The plain page opens; no address makes the browser download it.
+    const got=await fetch(app.url+'journey/sextant.html?download');assert.equal(got.status,200);assert.equal(got.headers.get('content-disposition'),null);
+    const kept=await (await post('journey/keep',{name:'sextant.html'})).json();
+    assert.equal(kept.file,path.join(into,'sextant.html').replace(os.homedir(),'~'));
+    const saved=fs.readFileSync(path.join(process.env.AIMMERSE_HOME,'journeys','sextant.html'));
+    assert.ok(fs.readFileSync(path.join(into,'sextant.html')).equals(saved),'the kept file is the saved one');
+    assert.equal((await (await post('journey/keep',{name:'sextant.html'})).json()).file.endsWith('sextant-2.html'),true,'a file there already is not overwritten');
+    // macOS may mark any file a program writes (com.apple.provenance); what must not be there is where it came from.
+    if(process.platform==='darwin'){const marks=execFileSync('xattr',[path.join(into,'sextant.html')],{encoding:'utf8'});assert.ok(!/quarantine|WhereFroms/.test(marks),'the kept file says where it came from: '+marks)}
+    for(const name of ['../x.html','x.js','',5])assert.equal((await post('journey/keep',{name})).status,400,String(name));
+    assert.equal((await post('journey/keep',{name:'nothing.html'})).status,404);
+    fs.rmSync(into,{recursive:true});
+    assert.equal((await post('journey/keep',{name:'sextant.html'})).status,409,'no downloads folder, nothing written');
+    assert.ok(!fs.existsSync(into));
+  }finally{stop.abort();app.close();fs.rmSync(into,{recursive:true,force:true})}
 });

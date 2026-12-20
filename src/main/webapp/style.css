@@ -248,12 +248,29 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 #setup footer span:first-child{flex:none;white-space:nowrap}
 #setup footer span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #setup .keep>span{flex:1;min-width:0!important;color:var(--ink)!important}
-#setup a.empty{display:inline-flex;align-items:center}#setup a.empty.down{margin-left:1.2em}
+#setup a.empty{display:inline-flex;align-items:center}#setup .empty.down{margin-left:1.2em}
 /* A saved journey has nobody to speak to: the line shows the questions as they were asked, and under it, what the journey is and where it came from. */
 .journey #more,.journey #state,.journey #send{display:none}
 .journey #line{caret-color:transparent;pointer-events:none;user-select:none}.journey #line.typed{color:var(--dim)}
 .journey .made{order:2;margin:4px 0 max(12px,env(safe-area-inset-bottom));font-size:13px;color:var(--dim);pointer-events:auto;text-shadow:0 0 8px color-mix(in srgb,var(--halo) 90%,transparent)}
 .journey .made a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+/* Its line is its timeline. What has been seen is drawn over the rule in the accent. Pointing along the line
+   names the scene there, and only then a mark hangs from the rule for each scene, all alike: it is no ruler. */
+.journey #traffic{display:none}
+.journey form{cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent}
+#times{position:relative;flex:none;width:var(--measure);height:20px;pointer-events:auto;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent}
+#times b{position:absolute;inset:calc(-1*var(--line,1px)) 0 auto;height:var(--line,1px);background:var(--accent);transform-origin:0 50%;transform:scaleX(var(--seen,0));transition:transform .3s linear}
+#times i{position:absolute;top:0;width:var(--line,1px);min-width:1px;height:5px;background:var(--rule);opacity:0;transition:opacity .3s,background .25s}
+form.pointing+#times i,#times:focus-visible i{opacity:1}
+#times i.was{background:var(--dim)}
+#times i.now{background:var(--accent)}
+#times i.aim{background:var(--ink)}
+form .point{position:absolute;left:0;bottom:10px;max-width:calc(100% - 40px);padding:0 4px;overflow:hidden;text-overflow:ellipsis;font-size:17px;line-height:1.4;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .18s;
+  text-shadow:0 0 10px color-mix(in srgb,var(--halo) 90%,transparent),0 1px 3px color-mix(in srgb,var(--halo) 80%,transparent)}
+.journey #line{transition:opacity .18s}
+form.pointing .point{opacity:1}form.pointing #line{opacity:0}
+/* Under a finger the name would be hidden: it stands a line higher. */
+form.touching .point{bottom:46px}
 /* The sheet covers the whole scene: all that the scene writes, and the line, wait under it. */
 body.setting #air,body.setting #basket,body.setting>footer{opacity:0!important;pointer-events:none;transition:opacity .25s}
 @media (max-width:900px){

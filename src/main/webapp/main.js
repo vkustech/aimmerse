@@ -24,6 +24,8 @@
   }
   // A saved journey switches the page's language the same way, scene by scene.
   if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.speak=to=>{if(Object.hasOwn(tongues,to))speak(to)};
+  // Its timeline takes the viewer to another scene: what was waiting is forgotten, the scene asked for goes at once.
+  if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.clear=()=>{queue=[];if(coming){stage.drop(coming.thing);coming=null}impatient=true};
   let before;try{before=localStorage.tongue}catch{}
   speak(Object.hasOwn(tongues,before||'')?before:/^ru/i.test(navigator.language)?'ru':'en');
   const stage=makeStage($('stage'),window.SHAPE_HELPERS);
@@ -493,7 +495,7 @@
   function conduct(t){
     if(now?.step?.image?.lines&&now.thing?.kind==='photo'){stage.grow(now.thing,now.step.image.lines);if(now.step.image.around)stage.grow(now.thing,now.step.image.around,'around')}
     for(const s of queue.slice(0,5))picture(s);
-    if(now?.step)picture(now.step);
+    if(now?.step){picture(now.step);self.FLOW_JOURNEY?.at?.(stage.busy?0:stage.rest*1000/reading(now.step))}
     line.reserve(queue.map(s=>!!settled(s)));
     if(stage.busy||held()||stage.gripped&&!impatient&&!spoken)return;
     const rest=stage.rest*1000;
@@ -539,7 +541,7 @@
     // Two scenes in a row never show the same picture: what was built goes on
     // without it, a sentence that has nothing else is left out. A closer look at
     // a part of it is another view, not a repeat.
-    if(next.photo&&now?.step&&now.step.id!==next.id&&!next.again&&!next.card&&!next.things&&!next.detail&&now.step.photo?.id===next.photo.id&&String(now.step.photo.crop)===String(next.photo.crop)){
+    if(next.photo&&now?.step&&now.step.id!==next.id&&!next.again&&!next.sought&&!next.card&&!next.things&&!next.detail&&now.step.photo?.id===next.photo.id&&String(now.step.photo.crop)===String(next.photo.crop)){
       if(built(next)||next.shape||next.model||next.atlas||next.map){next.photo=null;next.image=null}
       else{queue.shift();return}
     }
@@ -547,7 +549,7 @@
     // A sentence without a picture is no scene. One that will never have any is
     // left out; one that is still being made lets a finished one go first.
     if(settled(next)&&!visible(next)&&!next.card){trail('shift',next.id,next.photo===null);queue.shift();return}
-    if(!visible(next)&&!next.card&&late>(now?.words?3000:2600)){const i=queue.findIndex(s=>settled(s)&&(visible(s)||s.card));if(i>0){queue.unshift(...queue.splice(i,1));return}}
+    if(!visible(next)&&!next.card&&!next.sought&&late>(now?.words?3000:2600)){const i=queue.findIndex(s=>settled(s)&&(visible(s)||s.card));if(i>0){queue.unshift(...queue.splice(i,1));return}}
     // Words, or the last picture, stay until there is something to become.
     const ready=settled(next)&&(visible(next)||next.card)||visible(next)&&late>(now?.words?0:2600)||late>45000&&!!next.list;
     if(!ready)return;
@@ -559,7 +561,7 @@
     const compiled=stage.prepare(coming.thing);stage.hint(coming.thing);
     // A place stays for as long as the viewer wants it; in a saved journey, nobody is there to leave it, so it stays
     // a while longer than a sentence (at least 16 s) and goes. The river goes on.
-    if((late>0&&!paused&&!setup.shown&&!(now?.step?.place&&(!self.FLOW_JOURNEY||rest<Math.max(16000,1.6*reading(now.step))))&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again?120:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
+    if((late>0&&!paused&&!setup.shown&&!(now?.step?.place&&(!self.FLOW_JOURNEY||rest<Math.max(16000,1.6*reading(now.step))))&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again||next.sought?120:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again||next.sought?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
   }
   let shown=0,lastFrame=0;
   // Depth: the sentence floats in front of the picture, so it moves a little
@@ -866,6 +868,8 @@
   addEventListener('keydown',e=>{
     if(e.target===input||e.target.closest?.('#setup')){return}
     if(e.key===' '){e.preventDefault();stay(!paused)}
+    // In a saved journey the arrows go along its timeline, a scene at a time.
+    else if(self.FLOW_JOURNEY?.step&&(e.key==='ArrowRight'||e.key==='ArrowLeft'))self.FLOW_JOURNEY.step(e.key==='ArrowRight'?1:-1);
     else if(e.key==='ArrowRight')impatient=true;
     else if(e.key==='Escape')back();
     else if(e.key==='ArrowLeft'&&past.length){const s=past.pop();queue.unshift({...s,again:true});impatient=true}

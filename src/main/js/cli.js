@@ -29,6 +29,9 @@ Options:
                    one by naming its address
   --data <dir>     where it keeps what it learns
                    (default $AIMMERSE_HOME or ~/.cache/aimmerse)
+  --downloads <dir>
+                   where Download in the settings puts a saved journey
+                   (default $AIMMERSE_DOWNLOADS or ~/Downloads)
   --fresh          start from an empty screen instead of the last steps
   --no-open        print the address without opening the browser
   --quiet          print only the address, not what the models, pictures
@@ -56,7 +59,7 @@ function browse(url){
 }
 async function main(argv=process.argv.slice(2)){
   let values;
-  const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},open:{type:'boolean',default:true},debug:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
+  const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},downloads:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},open:{type:'boolean',default:true},debug:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
   // Options come first; what follows them is the first thing said to the channel.
   const {head,prompt}=split(argv,options);
   try{({values}=parseArgs({args:head,allowNegative:true,options}))}
@@ -86,7 +89,7 @@ async function main(argv=process.argv.slice(2)){
   }
   const port=wanted&&!await free(wanted)?0:wanted;
   if(port!==wanted)console.log('Port '+wanted+' is taken; using another one.');
-  const app=await start({port,debug:log,llm:values.llm,names,...(models?{models}:{}),config,...(values.data?{data:values.data}:{}),...(values.fresh?{memory:null}:{}),...(prompt?{say:prompt.slice(0,8000)}:{})});
+  const app=await start({port,debug:log,llm:values.llm,names,...(models?{models}:{}),config,...(values.data?{data:values.data}:{}),...(values.downloads?{downloads:values.downloads}:{}),...(values.fresh?{memory:null}:{}),...(prompt?{say:prompt.slice(0,8000)}:{})});
   console.log('On air '+app.url);
   if(log){const writes=values.llm==='claude'?chosen('mind',names.mind):names.mind||'gpt-6.2-sol',looks=values.llm==='claude'?chosen('eye',names.eye):names.eye||'gpt-6.1-terra';console.log('Writes with '+values.llm+': '+writes+', looks with '+looks)}
   if(prompt&&log)console.log('Will ask: '+(prompt.length>90?prompt.slice(0,90)+'…':prompt));
