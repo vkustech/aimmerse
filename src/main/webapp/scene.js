@@ -7,13 +7,14 @@ onmessage=({data:{id,image,mask,part,small,grounded,area}})=>{
   catch(error){postMessage({id,failed:String(error.message)})}
 };
 function split(image,mask,part,small,grounded,area){
-  const k=small?Math.min(3.4,Math.max(1,1240/image.width)):Math.min(1,1500/image.width),W=Math.round(image.width*k),H=Math.round(image.height*k);
+  const k=small?Math.min(2,Math.max(1,1240/image.width)):Math.min(1,1500/image.width),W=Math.round(image.width*k),H=Math.round(image.height*k);
   const canvas=(w,h)=>{const c=new OffscreenCanvas(w,h),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';return x};
   const x=canvas(W,H);x.drawImage(image,0,0,W,H);const front=x.getImageData(0,0,W,H),p=front.data;
   if(k>1.5){
-    // A small reproduction is enlarged with its edges drawn again.
-    x.filter='blur('+(k*.8).toFixed(1)+'px)';x.drawImage(image,0,0,W,H);x.filter='none';const s=x.getImageData(0,0,W,H).data;
-    for(let i=0;i<p.length;i+=4)for(let j=0;j<3;j++)p[i+j]=Math.max(0,Math.min(255,p[i+j]+(p[i+j]-s[i+j])*1.1));
+    // A small reproduction is enlarged only as far as its outline needs, and its edges get back a little of what
+    // the enlarging took: no more, or every edge would ring and the painting would no longer be itself.
+    x.filter='blur('+(k*.6).toFixed(1)+'px)';x.drawImage(image,0,0,W,H);x.filter='none';const s=x.getImageData(0,0,W,H).data;
+    for(let i=0;i<p.length;i+=4)for(let j=0;j<3;j++)p[i+j]=Math.max(0,Math.min(255,p[i+j]+(p[i+j]-s[i+j])*.3));
   }
   // The outline on a small copy: which of its pieces does the sentence speak of?
   const w=260,h=Math.max(8,Math.round(w*H/W)),n=w*h,y=canvas(w,h);if(mask)y.drawImage(mask,0,0,w,h);else{y.drawImage(image,0,0,w,h);const own=guess(y.getImageData(0,0,w,h),part);if(!own)return null;y.putImageData(own,0,0)}

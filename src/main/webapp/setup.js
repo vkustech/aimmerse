@@ -16,7 +16,7 @@ function makeSetup(dots,panel,{say,tongue,onShown=()=>{},tiles=()=>({})}){
     // What the owner is typing or about to confirm is not redrawn under their hands.
     if(panel.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'||asking)return;
     const w=say(),parts=[];
-    const head=node('header','');head.append(node('h2','',w.setup),button('shut','× '+w.close,close));parts.push(head);
+    const head=node('header','');head.append(node('h2','',w.setup));parts.push(head);
     // One row of the sheet: its name, and beside it what belongs to it.
     const group=(title,...rows)=>{const g=node('section',''),body=node('div','');body.append(...rows.filter(Boolean));g.append(node('h3','',title),body);parts.push(g)};
     // A thin line that fills as far as a share goes.

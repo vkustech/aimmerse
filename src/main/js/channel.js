@@ -352,6 +352,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   function relook(patch,who){
     if(who==='mind'&&patch!=='default')patch=Object.fromEntries(Object.entries(patch).filter(([k])=>!look.mine.includes(k)));
     if(who==='mind'&&(patch==='default'||!Object.keys(patch).length))return;
+    // Dark or light, asked for by the viewer, is a plain screen: a ground they asked for before gives way to it.
+    if(who!=='mind'&&patch!=='default'&&patch.theme&&!('ground' in patch)&&look.mine.includes('ground'))look={...look,ground:null,mine:look.mine.filter(k=>k!=='ground')};
     const mine=look.mine;look=looks.merge(look,patch);if(who==='mind')look.mine=mine;
     if(who!=='mind')note(patch==='default'?'asked for the screen as it was at first':'changed how the screen looks: '+JSON.stringify(patch));
     publish('look',look);

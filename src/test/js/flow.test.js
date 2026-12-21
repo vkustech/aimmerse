@@ -303,6 +303,13 @@ test('A look keeps to what the screen can show, and the viewer\'s wish is theirs
   assert.deepEqual([worn(base,{look:{accent:'#fa5f0a'},brand:{accent:'#2dbe64'}}).accent,worn(base,{look:{accent:'#fa5f0a'},brand:{accent:'#2dbe64'}}).brand],['#fa5f0a',null]);
   assert.equal(worn(looks.merge(base,{accent:'#d7144b'}),{look:{accent:'#fa5f0a'},brand:{accent:'#2dbe64'}}).accent,'#d7144b');
   assert.equal(worn(base,{brand:{accent:'#2dbe64',theme:'light'}}).theme,'light');assert.equal(worn(base,null).accent,null);
+  // Dark or light chosen by the viewer holds against a ground a step brings: the ground keeps its hue and follows.
+  {const {surface}=looks.colours,light=looks.merge(base,{theme:'light'}),dark=looks.merge(base,{theme:'dark'});
+    assert.ok(surface(worn(light,{look:{ground:'#0b2a1c'}}).ground).paper>.9,'a dark ground of a step may not undo the viewer\'s light');
+    assert.ok(surface(worn({...light,ground:'#101318'},null).ground).paper>.9,'nor a dark ground the writer set for the whole screen');
+    assert.equal(worn(light,{look:{ground:'#efe4cc'}}).ground,'#efe4cc','a light ground stays as given');
+    assert.equal(surface(worn(dark,{look:{ground:'#efe4cc'}}).ground).paper,0);
+    assert.equal(worn(looks.merge(light,{ground:'#0b2a1c'}),null).ground,'#0b2a1c','a ground of the viewer\'s own is theirs');}
 });
 test('Colours turn and fade with their lightness kept',()=>{
   const {turn,unhex,oklab,legible,luminance}=looks.colours;
@@ -347,6 +354,9 @@ test('A wish about the screen is carried out, keeps what was prepared, and gives
   const ready=c.snapshot().steps.filter(x=>x.id>shown.id).map(x=>x.id),asked=s.log.mind.length;assert.ok(ready.length>=4);
   await c.say('black on white',shown.id);await tick(30);
   assert.equal(c.snapshot().look.theme,'light');assert.deepEqual(c.snapshot().look.mine,['theme']);
+  // A ground the viewer asked for before gives way to the dark or light they ask for now.
+  c.relook({ground:'#101318'});assert.deepEqual(c.snapshot().look.mine,['theme','ground']);c.relook({theme:'light'});
+  assert.equal(c.snapshot().look.ground,null);assert.deepEqual(c.snapshot().look.mine,['theme']);
   assert.deepEqual(c.snapshot().steps.filter(x=>x.id>shown.id).map(x=>x.id),ready,'the reserve is kept');
   assert.ok(s.events.some(([e,d])=>e==='again'&&d.id===shown.id),'the step on screen comes back');
   assert.ok(s.log.mind.slice(asked).every(r=>!JSON.stringify(r).includes('black on white')),'Mind is not given the line as a subject');

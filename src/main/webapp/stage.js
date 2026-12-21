@@ -779,7 +779,7 @@ void main(){
   // thing: {kind, image?, core?, door?, shape?, fig?, words?}
   function make(thing){
     const {lines:strokes0,around:round0,frame:frame0,...rest0}=thing,m={kind:'none',tones:thing.color&&!thing.image?palette=hue(thing.color):palette,data:new Float32Array(32),...rest0};
-    if(thing.image){m.photo=texture(thing.image,thing.cut);m.ratio=thing.image.width/thing.image.height;m.tones=palette=tones(thing.image)}
+    if(thing.image){m.photo=texture(thing.image,thing.cut);m.px=[thing.image.width,thing.image.height];m.ratio=thing.image.width/thing.image.height;m.tones=palette=tones(thing.image)}
     if(frame0)grow(m,frame0,'frame');
     if(thing.scene){gl.deleteTexture(m.photo);m.photo=texture(thing.scene.front);m.back=texture(thing.scene.back);m.part=thing.scene.part;m.thick=thing.scene.thick;m.rise=0;m.mask=null}
     if(thing.mask&&!thing.cut&&!thing.scene)m.mask=texture(thing.mask);
@@ -819,9 +819,11 @@ void main(){
   // The palette itself is computed by the same function the tests check.
   const dress=tones=>C.paint(tones,{...dressing,picture:{saturation:fxTo[0],tintAmount:fxTo[3],tint:fxTo[3]?C.tohex(tintTo):null}});
   // Goods are judged by their colour: without the viewer's wish they stay near true.
-  const fxOf=m=>m.kind==='cut'&&!goodsFree?[Math.max(.7,fxNow[0]),fxNow[1],fxNow[2],0]:fxNow;
+  // A work keeps the colours its maker gave it: the look of a scene dresses what is around the work, never the work.
+  // Only the viewer's own wish about pictures reaches it.
+  const fxOf=m=>m.work&&!goodsFree?[1,1,0,0]:m.kind==='cut'&&!goodsFree?[Math.max(.7,fxNow[0]),fxNow[1],fxNow[2],0]:fxNow;
   const shadeOf=()=>paperNow>.5?inkC.map(v=>v*v):paperC.map(v=>v*v);
-  function treated(p,m,suffix=''){load(p,'FX'+suffix,fxOf(m));load(p,'TINT'+suffix,tintNow);load(p,'SHADE'+suffix,shadeOf());load(p,'GRAIN'+suffix,grainNow)}
+  function treated(p,m,suffix=''){load(p,'FX'+suffix,fxOf(m));load(p,'TINT'+suffix,tintNow);load(p,'SHADE'+suffix,shadeOf());load(p,'GRAIN'+suffix,m.work&&!goodsFree?0:grainNow)}
   // A picture's depth: a grey picture of it, white where things are near. From then on the picture is a relief.
   // (Kept as `depths`: `depth` is the grey picture itself, as the page handed it over.)
   // One that comes with its picture stands from the first frame; one measured later rises into it.
@@ -860,7 +862,7 @@ void main(){
     try{const w=64,h=Math.max(8,Math.round(w*image.height/image.width)),x=new OffscreenCanvas(w,h).getContext('2d',{willReadFrequently:true});x.drawImage(image,0,0,w,h);const d=x.getImageData(0,0,w,h).data;m.heights={w,h,data:Uint8Array.from({length:w*h},(_,i)=>d[i*4])}}catch{}
   }
   // How far the relief has risen (0 to 1), and how near the picture is at a point of it (0 far, 1 near; .5 unknown).
-  const risen=m=>m.depths&&m.kind==='photo'&&!plated(m)?smooth(clamp((clock-m.reliefAt)/2.8,0,1))*(m.work?.6:1):0;
+  const risen=m=>m.depths&&m.kind==='photo'&&!plated(m)?smooth(clamp((clock-m.reliefAt)/2.8,0,1))*(m.work?.35:1):0;
   const nearness=(m,u,v)=>{const g=m.heights;if(!g)return .5;return g.data[clamp(Math.round(v*(g.h-1)),0,g.h-1)*g.w+clamp(Math.round(u*(g.w-1)),0,g.w-1)]/255};
   function grow(m,lines,as='lines'){
     if(!lines?.n||m[as])return;
@@ -941,7 +943,17 @@ void main(){
   // plate, clear and whole, instead of a soft backdrop: the source next to the model.
   const plated=m=>!!m.plate&&m.behind&&beside(m);
   // A writer may want a picture smaller or wider than it would be.
-  function boxOf(m){const b=boxRaw(m),k=(m.behind?1:m.size||1)*(m.carry?.g||1);return k===1?b:[b[0]*k,b[1]*k]}
+  // A picture is never shown larger than its own pixels can carry: past about one and a half points of the page
+  // for each of them it is no longer the picture but a smear of it. So a small picture stays smaller and whole,
+  // and nothing in it is opened or brought closer that it has not the pixels for. How much larger the box may
+  // still become: 1 is the limit.
+  const UP=1.6,reachOf=(m,box,cut=[0,0,1,1])=>{if(!m.px)return 9;const {halfW,halfH}=view(),dense=W/Math.max(1,canvas.clientWidth);return Math.min(UP*dense*m.px[0]*cut[2]*2*halfW/(box[0]*W),UP*dense*m.px[1]*cut[3]*2*halfH/(box[1]*H))};
+  function boxOf(m){
+    let b=boxRaw(m),k=m.behind?1:m.size||1;
+    if(m.kind==='photo'&&!m.behind){const r=reachOf(m,[b[0]*k,b[1]*k],cutOf(m,b));if(r<1)k*=r}
+    k*=m.carry?.g||1;return k===1?b:[b[0]*k,b[1]*k]}
+  // The layers of a picture part only if what steps out can grow a little: otherwise the picture stays as it was made.
+  const opens=m=>{if(!m.part||m.kind!=='photo')return false;const b=boxOf(m);return reachOf(m,b,cutOf(m,b))>=1.25};
   function boxRaw(m){
     const {halfW,halfH}=view();
     if(plated(m)){const h=halfH*2*APPROACH*.31,w=Math.min(h*m.ratio,halfW*2*APPROACH*.27);return [w,w/m.ratio]}
@@ -969,10 +981,10 @@ void main(){
   let field=null,fieldTo=null,airNow=[.02,.02,.03],airTo=[.02,.02,.03],topNow=0,topTo=0,airyNow=0,airyTo=0,driftKind=0,driftTo=0,driftNow=0,followNow=.7,followTo=.7,led=0,weaveNow=.5,weaveTo=.5,depthNow=1,depthTo=1,meltNow=0,meltTo=0;
   function layersOf(m,box,cut){
     const {halfW,halfH}=view(),R=smooth(m.rise||0),[px,py,pw,ph]=m.part,s=[pw/cut[2]*box[0],ph/cut[3]*box[1]],o=[((px+pw/2-cut[0])/cut[2]-.5)*box[0],(.5-(py+ph/2-cut[1])/cut[3])*box[1]];
-    const close=(1-.5*depthNow/FOCUS)/(1+.22*meltNow),aside=wide()&&sideOf(m),g=clamp(Math.min((aside?halfH*2*APPROACH*.98:room(m)*.97)/s[1],halfW*(aside?1.06:1.76)/s[0])*close,.6,aside?3.6:2.4),k=mix(1,g,R),goal=[aside?halfW*.30*aside:0,(aside?.04+.05*meltNow*halfH:middle(0))-lift(m)],cover=paperNow>.5&&m.work?1:clamp(Math.max(halfW*2*1.16/box[0],halfH*2*1.1/box[1]),1.12,3); // on paper a painting stays a sheet in its place: dark words would drown on it
+    const close=(1-.5*depthNow/FOCUS)/(1+.22*meltNow),aside=wide()&&sideOf(m),more=Math.max(1,reachOf(m,box,cut)),g=Math.min(more,clamp(Math.min((aside?halfH*2*APPROACH*.98:room(m)*.97)/s[1],halfW*(aside?1.06:1.76)/s[0])*close,.6,aside?3.6:2.4)),k=mix(1,g,R),goal=[aside?halfW*.30*aside:0,(aside?.04+.05*meltNow*halfH:middle(0))-lift(m)],cover=paperNow>.5&&m.work?1:Math.min(more,clamp(Math.max(halfW*2*1.16/box[0],halfH*2*1.1/box[1]),1.12,3)); // on paper a painting stays a sheet in its place: dark words would drown on it
     return {R,rear:[-lift(m)*R,mix(1,cover,R),-.8*R*depthNow,R],fore:[mix(o[0],goal[0],R),mix(o[1],goal[1],R),s[0]*k,s[1]*k],lift:[.42*R*depthNow,R*Math.min(1,depthNow)*m.thick/cut[3]*box[1]*k*.38]};
   }
-  const sagged=(x,y,w,h)=>{if(meltNow<=.001)return y;const v=clamp(.5-y/h,0,1.2),u=x/w+.5,d=Math.pow(.5+.5*Math.sin(u*9.3+Math.sin(u*4.1+clock*.11)*2.2),3)*.8+Math.pow(.5+.5*Math.sin(u*23+clock*.07),6)*.4;return y-meltNow*h*(.03*v+.40*v*v*d)};
+  const sagged=(x,y,w,h,m)=>{if(meltNow<=.001||m?.work)return y;const v=clamp(.5-y/h,0,1.2),u=x/w+.5,d=Math.pow(.5+.5*Math.sin(u*9.3+Math.sin(u*4.1+clock*.11)*2.2),3)*.8+Math.pow(.5+.5*Math.sin(u*23+clock*.07),6)*.4;return y-meltNow*h*(.03*v+.40*v*v*d)};
   const lift=m=>m.work?middle(0,m)-(roomy(m)?room(m)*.98*.06:0):m.card&&wide()?.10:m.kind==='cut'?middle(m.place?0:.07,m):m.kind==='photo'&&W<H?middle(-.04):m.flat||m.kind==='words'||m.kind==='none'?(W<H?.30:.06):beside(m)?.12:middle(0);
   function floatOf(m,spot,behind){
     // Never still: a slow breath, a slight turn, a drift.
@@ -1204,7 +1216,7 @@ void main(){
     if(curtain){const want=box[0]/box[1];let w=1,h=1;if(want<m.ratio2)w=want/m.ratio2;else h=m.ratio2/want;load(pane,'CUT2',[clamp(m.core2[0]-w/2,0,1-w),clamp(m.core2[1]-h/2,0,1-h),w,h])}
     gl.activeTexture(gl.TEXTURE0);
     gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1i(pane.at('RAISED'),0);load(pane,'SOLO',1);load(pane,'TIDY',m.work&&m.kind==='photo'||plate?1:0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'BUMP',.24);load(pane,'MELT',meltNow);load(pane,'DRIFT',clock);
+    gl.uniform1i(pane.at('RAISED'),0);load(pane,'SOLO',1);load(pane,'TIDY',m.work&&m.kind==='photo'||plate?1:0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'BUMP',.24);load(pane,'MELT',m.work?0:meltNow);load(pane,'DRIFT',clock); // a work is never bent: what melts around it is the screen, not the painting
     if(m.work||plate)load(pane,'BREATH',0);
     if(m.part&&m.kind==='photo')return drawLayers(m,pose,box,cut,node,show,basis,relief,cast);
     const deep=m.mask&&m.kind==='photo';
@@ -1230,7 +1242,7 @@ void main(){
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,blank);gl.uniform1i(pane.at('MASK'),1);gl.uniform1i(pane.at('LAYER'),0);load(pane,'BUMP',0);load(pane,'BREATH',0);
     load(pane,'AT',sub(add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),eye));load(pane,'BOX',box.map(v=>v*l.rear[1]));load(pane,'TIDY',m.work?1:0);
     // A studio backdrop dissolves as the figure steps out; a real place stays behind it, softened.
-    if(l.R>0&&!(m.plain&&l.R>.98)){tex(m.back);gl.uniform1i(pane.at('RMODE'),1);load(pane,'RELIEF',relief*RELIEF*.8);load(pane,'VEIL',mix(1.06,.74,l.R));load(pane,'SOFT',l.R*.35);load(pane,'DROP',.55*l.R);load(pane,'HOLE',smooth(l.R*1.6));
+    if(l.R>0&&!(m.plain&&l.R>.98)){tex(m.back);gl.uniform1i(pane.at('RMODE'),1);load(pane,'RELIEF',relief*RELIEF*.8);load(pane,'VEIL',mix(1.06,.74,l.R));load(pane,'SOFT',l.R*.35);load(pane,'DROP',.55*l.R);load(pane,'HOLE',m.work?0:smooth(l.R*1.6)); // a painting is never cut open: behind what steps out of it, it closes
       {const at0=add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),v=sub(eye,at0),far=Math.max(.2,v[0]*n[0]+v[1]*n[1]+v[2]*n[2]),px=(v[0]*t[0]+v[1]*t[1]+v[2]*t[2])/far,py=(v[0]*t[3]+v[1]*t[4]+v[2]*t[5])/far,d=.085*l.R;
         load(pane,'DEEP',[px*d/(box[0]*l.rear[1])*cut[2],-py*d/(box[1]*l.rear[1])*cut[3]])}const gone=Math.max(m.plain?1:0,m.work?0:.94*paperNow);if(gone)load(pane,'SOLO',1-gone*l.R);mesh();load(pane,'DROP',0);load(pane,'HOLE',0);load(pane,'SOLO',1)}
     gl.uniform1i(pane.at('RMODE'),0);load(pane,'RELIEF',relief*RELIEF);
@@ -1241,9 +1253,9 @@ void main(){
     if(l.R<=0)return;
     // The curves that flow round the thing pass behind it.
     if(m.around&&l.R>.02&&followNow>.02&&strokeP.ready){strokesOf(node,basis,m.around,m.aroundOf,show*l.R,true,l.R);gl.useProgram(pane.program);tex(m.photo);gl.uniform1i(pane.at('IMG'),0);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}
-    gl.uniform1i(pane.at('RAISED'),1);load(pane,'SOLO',Math.min(1,l.R/.2));load(pane,'SWELL',l.R);load(pane,'HIGH',l.lift[1]);load(pane,'VEIL',1.08);load(pane,'CORE',[.5,.5]);
+    gl.uniform1i(pane.at('RAISED'),1);load(pane,'SOLO',Math.min(1,l.R/.2));load(pane,'SWELL',m.work?0:l.R);load(pane,'HIGH',l.lift[1]);load(pane,'VEIL',1.08);load(pane,'CORE',[.5,.5]);
     // The figure that has stepped out keeps the depth it had in the picture: a real body, not a swollen outline.
-    gl.uniform1i(pane.at('RMODE'),2);load(pane,'RELIEF',relief*RELIEF*1.15);
+    gl.uniform1i(pane.at('RMODE'),2);load(pane,'RELIEF',m.work?0:relief*RELIEF*1.15);
     load(pane,'AT',sub(add(add(add(pose.at,t.slice(0,3),l.fore[0]),t.slice(3,6),l.fore[1]),n,l.lift[0]),eye));load(pane,'BOX',l.fore.slice(2));load(pane,'CUT',m.part);
     mesh();gl.uniform1i(pane.at('RAISED'),0);gl.uniform1i(pane.at('RMODE'),0);
   }
@@ -1338,7 +1350,7 @@ void main(){
   }
   function crowdWith(p,nodes,M,veil,basis,count){
     gl.useProgram(p.program);lensOf(p,basis);
-    load(p,'TIME',clock);load(p,'M',M);load(p,'MELT',meltNow);load(p,'DRIFT',clock);gl.uniform1i(p.at('WAY'),style);
+    load(p,'TIME',clock);load(p,'M',M);load(p,'MELT',nodes.some(n=>n.thing.work)?0:meltNow);load(p,'DRIFT',clock);gl.uniform1i(p.at('WAY'),style);
     nodes.forEach((node,i)=>{
       const m=node.thing,pose=floatOf(m,node.spot,false),box=m.photo?boxOf(m):[1,1];
       const carry=m.carry;
@@ -1419,7 +1431,7 @@ void main(){
     {const m=to.thing,want=m.side??side;m.sideNow??=want;if(m.sideNow!==want){m.sideNow+=(want-m.sideNow)*Math.min(1,raw*2.6);if(Math.abs(want-m.sideNow)<.002)m.sideNow=want}}
     {const m=to.thing,own=m.kind==='words'||m.kind==='form',goal=travel<.82?0:own?.4:1;settled+=(goal-settled)*Math.min(1,raw*(goal>settled?.9:3));grains=own?1:1-.5*settled;drifted+=dt*(1-.55*settled);echoHere+=((travel>=1?1:smooth((travel-.45)/.55))-echoHere)*Math.min(1,raw*4);if(lastMemory&&travel<1&&echoHere<.01){release(lastMemory.thing);lastMemory=null}if(ghost){ghost.amount-=raw/.7;if(ghost.amount<=0){const g=ghost.thing;ghost=null;release(g)}}foreseen=foretold&&foretold!==to.thing&&travel>=1?Math.min(1,foreseen+raw/2.4):Math.max(0,foreseen-raw/.5)}
     // A layered picture is first seen whole; then its thing steps out of it.
-    if(to.thing.part){const m=to.thing,goal=travel<1?0:m.want===false?0:m.want||clock-arrived>(m.work?1.7:.7)?1:0;m.rise=clamp((m.rise||0)+Math.sign(goal-(m.rise||0))*Math.min(Math.abs(goal-(m.rise||0)),raw/2.1))}
+    if(to.thing.part){const m=to.thing,goal=travel<1||!opens(m)?0:m.want===false?0:m.want||clock-arrived>(m.work?1.7:.7)?1:0;m.rise=clamp((m.rise||0)+Math.sign(goal-(m.rise||0))*Math.min(Math.abs(goal-(m.rise||0)),raw/2.1))}
     paperNow+=(paperTo-paperNow)*Math.min(1,raw*4);fxNow=fxNow.map((v,i)=>v+(fxTo[i]-v)*Math.min(1,raw*4));tintNow=mix3(tintNow,tintTo,Math.min(1,raw*4));grainNow+=(grainTo-grainNow)*Math.min(1,raw*4);paperC=mix3(paperC,paperCTo,Math.min(1,raw*4));inkC=mix3(inkC,inkCTo,Math.min(1,raw*4));glowNow+=(glowTo-glowNow)*Math.min(1,raw*4);
     const want=to.thing.worn;
     tint=tint.map((c,i)=>mix3(c,want[i],Math.min(1,raw*1.1)));
@@ -1520,11 +1532,11 @@ void main(){
         const w=on?l.fore.slice(2):box.map(v=>v*l.rear[1]),c=on?l.fore:[0,l.rear[0]],u=on?(a-.5)*w[0]:((q[0]-cut[0])/cut[2]-.5)*w[0],v=on?(.5-b)*w[1]:(.5-(q[1]-cut[1])/cut[3])*w[1];
         // On a relief the point stands where its part does: the figure's own depth, or the depth of what is behind it.
         const R=risen(m)*RELIEF,high=R?on?(nearness(m,q[0],q[1])-nearness(m,m.part[0]+m.part[2]/2,m.part[1]+m.part[3]/2))*R*1.15*w[1]:(nearness(m,q[0],q[1])-.5)*R*.8*w[1]:0;
-        return screenOf(add(add(add(pose.at,t.slice(0,3),c[0]+u),t.slice(3,6),c[1]+sagged(u,v,w[0],w[1])),t.slice(6,9),(on?l.lift[0]+l.lift[1]*.5:l.rear[2])+high));
+        return screenOf(add(add(add(pose.at,t.slice(0,3),c[0]+u),t.slice(3,6),c[1]+sagged(u,v,w[0],w[1],m)),t.slice(6,9),(on?l.lift[0]+l.lift[1]*.5:l.rear[2])+high));
       }
       const x=(q[0]-cut[0])/cut[2],y=(q[1]-cut[1])/cut[3];
       if(!edge&&(x<.04||x>.96||y<.04||y>.96))return null;
-      const t=pose.turn,v=[(x-.5)*box[0],sagged((x-.5)*box[0],(.5-y)*box[1],box[0],box[1])];
+      const t=pose.turn,v=[(x-.5)*box[0],sagged((x-.5)*box[0],(.5-y)*box[1],box[0],box[1],m)];
       // A name on a relief stands at the height of its part, so it stays on it when the picture is turned.
       const R=risen(m)*RELIEF,high=R?(nearness(m,q[0],q[1])-.5)*R*box[1]*smooth(Math.min(x,1-x,y,1-y)/.2):0;
       return screenOf(add(add(add(pose.at,t.slice(0,3),v[0]),t.slice(3,6),v[1]),t.slice(6,9),high));
@@ -1646,7 +1658,7 @@ void main(){
       const i=v.image||{};fxTo=[i.saturation??1,i.contrast??1,i.light??0,i.tint?i.tintAmount??0:0];tintTo=i.tint?C.unhex(i.tint):[1,1,1];grainTo=i.grain||0;edge=['soft','torn','ink','clean'].indexOf(i.edge||'soft');goodsFree=!!v.imageMine;meltTo=v.melt||0;depthTo=v.depth??1;weaveTo=v.weave??.5;followTo=v.follow??.7;
       const place=v.world;fieldTo=place?.field||null;airyTo=place?1:0;topTo=place?place.light==='above'?1:place.light==='below'?-1:0:0;driftTo=place?place.sky?9:['','bubbles','snow','rain','embers','dust','pollen','mist','stars'].indexOf(place.drift||''):0;skyTo=place?.sky?skyOf(place.sky):clearSky();if(place)airTo=C.unhex(place.air).map((q,i,all)=>{const l=C.luminance(all)||.001;return Math.min(1.2,q*.34/l)})},
     // The picture as it was made, or opened into its layers.
-    open(v){to.thing.want=v},get opened(){return to.thing.part?to.thing.want??true:null},get melted(){return meltNow},
+    open(v){to.thing.want=v},get opened(){return opens(to.thing)?to.thing.want??true:null},get melted(){return meltNow},
     get tint(){return tint.map(c=>[...c])},get paper(){return paperNow},get busy(){return travel<1},get travel(){return travel},get thing(){return to.thing},get rest(){return travel<1?0:clock-arrived},
     get stats(){const s=[...times].sort((a,b)=>a-b);return {median:s[s.length>>1],slow:s[Math.floor(s.length*.98)],quality,W,H,worst:s.at(-1)}},
     get speed(){return len(speed)}

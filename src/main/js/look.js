@@ -84,6 +84,8 @@ function worn(look,step){
   for(const k of Object.keys(look))if(k!=='mine')out[k]=mine(k)?look[k]:step?.look?.[k]??(colour(k)?undefined:step?.brand?.[k])??look[k];
   // The viewer asked for the dark: a ground the model picks keeps its hue and goes dark.
   if(mine('theme')&&out.theme==='dark'&&out.ground&&!mine('ground')){const q=unhex(out.ground),l=luminance(q);if(l>.03)out.ground=tohex(q.map(v=>v*.02/l))}
+  // The viewer asked for the light: such a ground keeps its hue and goes pale, as paper of that colour would be.
+  if(mine('theme')&&out.theme==='light'&&out.ground&&!mine('ground')){const [L,x,y]=oklab(unhex(out.ground)),c=Math.hypot(x,y)||1,k=Math.min(1,.03/c);if(L<.86)out.ground=tohex(linear([.94,x*k,y*k]).map(v=>Math.min(1,Math.max(0,v))))}
   out.brand=out.accent?null:step?.brand?.accent||null;out.brandGround=out.ground?null:step?.brand?.ground||null;
   return out;
 }
