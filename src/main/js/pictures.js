@@ -394,7 +394,10 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
   const trusted=new Set([...hosts,'upload.wikimedia.org','thumb.wikimedia.org',...also]);let pictured=()=>false;
   const files=cache(),lift=lifter();lift.build();
   const keep=remembered(book),folder=fs.mkdtempSync(join(tmpdir(),'flow-')),known=new Map();
+  // Pictures the viewer brought have no address to fetch them again from: they are kept apart, never pushed out by the found ones.
+  const mine=new Map(),at=id=>known.get(id)||mine.get(id);
   const entry=p=>{
+    if(mine.has(p.id))return mine.get(p.id);
     if(!known.has(p.id)){known.set(p.id,{p});if(known.size>140)known.delete(known.keys().next().value)}
     return known.get(p.id);
   };
@@ -410,7 +413,14 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
     share(p){entry(p);const {url,...rest}=p;return rest},
     // How large a downloaded picture really is: pages often bring only thumbnails.
     size(file){try{const fd=fs.openSync(file,'r'),b=Buffer.alloc(65536);const n=fs.readSync(fd,b,0,b.length,0);fs.closeSync(fd);return measure(b.subarray(0,n))}catch{return null}},
-    address:id=>known.get(id)?.p,
+    address:id=>at(id)?.p,
+    // A picture the viewer brought: its bytes are all there is. It is theirs, so it has no title, author, licence or
+    // page; nothing is ever fetched for it, and it lives for this run only, in its private folder.
+    bring({type,data}){
+      const id='own'+createHash('sha1').update(data).digest('hex').slice(0,21);
+      if(!mine.has(id)){mine.set(id,{p:{id,own:true},load:Promise.resolve({type,data})});if(mine.size>24)mine.delete(mine.keys().next().value)}
+      return id;
+    },
     // Any picture must come from a host that the owner or the library trusts.
     // One that a page brought along is fetched by the rules of the open web.
     adopt(p){const u=new URL(p.url);if(p.guest){webTools.address(p.url);entry(p);return p.id}if(u.protocol!=='https:'||!trusted.has(u.hostname)&&!pictured(u.hostname))throw Error('Untrusted picture host');entry(p);return p.id},
@@ -418,11 +428,11 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
     // Whether this computer can lift a subject off its background by itself.
     cuts:()=>lift.build(),
     name:url=>createHash('sha1').update(url).digest('hex').slice(0,24),
-    get:id=>known.has(id)?load(known.get(id).p):null,
+    get:id=>at(id)?load(at(id).p):null,
     // A copy for looking closely: twice the usual width where the library keeps
     // one; otherwise the usual one.
     large(id){
-      const e=known.get(id);if(!e)return null;
+      const e=at(id);if(!e)return null;
       let u;try{u=new URL(e.p.url)}catch{return load(e.p)}
       const big=u.hostname==='upload.wikimedia.org'&&/\/thumb\/.+\/\d+px-[^/]+$/.test(u.pathname)?u.origin+u.pathname.replace(/\d+px-(?=[^/]*$)/,'2560px-')
         :/\/full\/!?\d+,\d*\/0\/default\.jpg$/.test(u.pathname)?u.href.replace(/\/full\/!?\d+,\d*\//,'/full/!2560,2560/'):null;
@@ -430,7 +440,7 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
       return e.large??=files.get(big,v=>download(v)).catch(()=>load(e.p));
     },
     async mask(id,part){
-      const e=known.get(id);
+      const e=at(id);
       if(!e)return null;
       // Only what stands in one area of the picture.
       if(part){const k=part.map(v=>v.toFixed(3)).join(',');e.parts??=new Map();if(e.parts.size>12)e.parts.clear();

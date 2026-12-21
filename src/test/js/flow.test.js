@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {shape,parse,value} from '../../main/js/shape.js';
 import {rows} from '../../main/js/rows.js';
-import {channel,figure,placeOf,pagePlace,codeOf,graphOf} from '../../main/js/channel.js';
+import {channel,figure,chart,pairOf,dialOf,placeOf,pagePlace,codeOf,graphOf,worldOf} from '../../main/js/channel.js';
 import {things,named,digest,source,reads} from '../../main/js/sources.js';
-import {photo} from '../../main/js/pictures.js';
+import {photo,gallery} from '../../main/js/pictures.js';
 import {model} from '../../main/js/model.js';
 import {mapOf,tiles} from '../../main/js/maps.js';
 import {studio as workshop} from '../../main/js/study.js';
@@ -137,6 +137,38 @@ function greyPng(w,h,paint=(x,y)=>(x+y)*4&255){
   const head=Buffer.alloc(13);head.writeUInt32BE(w);head.writeUInt32BE(h,4);head[8]=8;
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),part('IHDR',head),part('IDAT',zlib.deflateSync(raw)),part('IEND',Buffer.alloc(0))]);
 }
+test('Without depth nothing is prepared for it: --no-depth and AIMMERSE_DEPTH=off fetch no model',async()=>{
+  const models={close(){},role:()=>({warm(){},async ask(input,{text=()=>{}}={}){text('');return ''}})};
+  const pictures={search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id,get:async()=>null},atlas={valid:()=>true,get:async()=>Buffer.alloc(0)};
+  const was=process.env.AIMMERSE_DEPTH;
+  try{
+    for(const [env,depth,want] of [[undefined,false,0],['off',true,0],[undefined,true,1]]){
+      if(env===undefined)delete process.env.AIMMERSE_DEPTH;else process.env.AIMMERSE_DEPTH=env;
+      let asked=0;const app=await start({memory:null,models,pictures,atlas,depth,outline:{prepare:async()=>false,prepareDepth:async()=>{asked++;return true},file:()=>null,names:[]}});
+      await tick(30);app.close();
+      assert.equal(asked,want,'depth '+depth+', AIMMERSE_DEPTH '+env+': the depth model was '+(want?'not ':'')+'asked for');
+    }
+  }finally{if(was===undefined)delete process.env.AIMMERSE_DEPTH;else process.env.AIMMERSE_DEPTH=was}
+});
+test('A measured depth outlives the run on disk, and emptying the picture cache takes it along',async()=>{
+  const models={close(){},role:()=>({warm(){},async ask(input,{text=()=>{}}={}){text('');return ''}})};
+  const make=()=>start({memory:null,models,depth:false,outline:{prepare:async()=>false,file:()=>null,names:[]},atlas:{valid:()=>true,get:async()=>Buffer.alloc(0)},
+    pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id,get:async id=>/^(lasting1|ownabcdef)$/.test(id)?{type:'image/jpeg',data:Buffer.from('jpeg')}:null}});
+  const grey=Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452','hex'),Buffer.from([0,0,0,16,0,0,0,16,8,0,0,0,0]),Buffer.alloc(60,7)]);
+  const call=(app,p,body)=>fetch(app.url+p,{method:'POST',headers:{'Content-Type':'application/json',Origin:new URL(app.url).origin},body:JSON.stringify(body)});
+  let app=await make();
+  try{
+    for(const id of ['lasting1','ownabcdef'])assert.equal((await call(app,'depth',{id,png:grey.toString('base64')})).status,200);
+    const folder=path.join(process.env.AIMMERSE_HOME,'depth');
+    assert.ok(fs.readFileSync(path.join(folder,'lasting1.png')).equals(grey),'the depth is not on disk');
+    assert.ok(!fs.existsSync(path.join(folder,'ownabcdef.png')),'the depth of a picture the viewer brought was written to disk');
+    app.close();app=await make();
+    const again=await fetch(app.url+'photo/lasting1/depth');assert.equal(again.status,200);assert.ok(Buffer.from(await again.arrayBuffer()).equals(grey),'a later run does not have the depth');
+    assert.equal((await fetch(app.url+'photo/ownabcdef/depth')).status,204,'a brought picture has no depth in a later run');
+    assert.equal((await call(app,'setup',{clear:'pictures'})).status,200);
+    assert.ok(!fs.existsSync(path.join(folder,'lasting1.png')),'emptying the pictures left their depths');assert.equal((await fetch(app.url+'photo/lasting1/depth')).status,204);
+  }finally{app.close()}
+});
 test('The depth the page measured is kept for the run, only as a small PNG of a picture the run has',async()=>{
   const models={close(){},role:()=>({warm(){},async ask(input,{text=()=>{}}={}){text('');return ''}})};
   const was=process.env.AIMMERSE_DEPTH;delete process.env.AIMMERSE_DEPTH;
@@ -218,12 +250,12 @@ test('Maps keep to the Earth and ask only for tiles that exist',async()=>{
   fs.rmSync(path.join(os.tmpdir(),'flow-test-'+process.pid),{recursive:true,force:true});
 });
 
-function studio({mind,hand,eye,closer,pictures:more={}}){
-  const log={mind:[],hand:[],eye:[],closer:[]},events=[];
+function studio({mind,hand,eye,closer,shape,pictures:more={}}){
+  const log={mind:[],hand:[],eye:[],closer:[],shape:[]},events=[];
   const models={close(){},role:({name})=>({warm(){},async ask(input,{signal,text=()=>{}}={}){
-    const act={mind,hand,eye,closer}[name];
+    const act={mind,hand,eye,closer,shape}[name];
     if(!act)return '{}';
-    const said=typeof input==='string'?JSON.parse(input):input;log[name].push(said);
+    const said=typeof input!=='string'?input:name==='shape'?input:JSON.parse(input);log[name].push(said); // the sculptor is asked in plain words
     const out=await act(said,signal);text(out);return out;
   }})};
   const pictures={search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id,...more};
@@ -700,4 +732,270 @@ test('A saved journey is named by what it is about, and Download puts it into th
     assert.equal((await post('journey/keep',{name:'sextant.html'})).status,409,'no downloads folder, nothing written');
     assert.ok(!fs.existsSync(into));
   }finally{stop.abort();app.close();fs.rmSync(into,{recursive:true,force:true})}
+});
+// A real JPEG of 24 by 16 pixels, with nothing in it but its pixels.
+const smallJpeg=Buffer.from('/9j/4AAQSkZJRgABAQAASABIAAD/wAARCAAQABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9sAQwAGBgYGBgYKBgYKDgoKCg4SDg4ODhIXEhISEhIXHBcXFxcXFxwcHBwcHBwcIiIiIiIiJycnJycsLCwsLCwsLCws/9sAQwEHBwcLCgsTCgoTLh8aHy4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u/90ABAAC/9oADAMBAAIRAxEAPwDx620Tp8tdBbaJ0+Wu+ttE6fLW/baJ0+WuzE515nk5LxDtqcDbaJ0+Wr39if7NeoW2idPlq9/Yn+zXi1M613P03C8Q/u1qf//Z','base64');
+test('A picture the viewer brings is kept for the run and served like any other, with nothing fetched for it',async()=>{
+  const real=globalThis.fetch;let fetched=0;globalThis.fetch=async(...a)=>{fetched++;return real(...a)};
+  const g=gallery({book:'/nonexistent/never.json',count:false});
+  try{
+    const id=g.bring({type:'image/jpeg',data:smallJpeg});
+    assert.match(id,/^[\w-]{6,60}$/);assert.equal(g.bring({type:'image/jpeg',data:smallJpeg}),id,'the same picture brought twice is one picture');
+    assert.deepEqual(g.address(id),{id,own:true},'no title, author, licence, page or address of its own');assert.deepEqual(g.share(g.address(id)),{id,own:true});
+    assert.ok((await g.get(id)).data.equals(smallJpeg));assert.equal((await g.get(id)).type,'image/jpeg');assert.ok((await g.large(id)).data.equals(smallJpeg));
+    const file=await g.file(g.address(id));assert.ok(fs.readFileSync(file).equals(smallJpeg),'Eye is given the very bytes');assert.equal(g.size(file).w,24);
+    // Many found pictures later it is still there: it cannot be fetched again.
+    for(let i=0;i<150;i++)g.share({id:'found'+i,url:'https://upload.wikimedia.org/x'+i+'.jpg'});
+    assert.ok((await g.get(id)).data.equals(smallJpeg));assert.equal(fetched,0,'nothing was fetched for it');
+  }finally{globalThis.fetch=real;g.close()}
+});
+test('Only a real JPEG of sensible size is taken as a picture of the viewer\'s own',async()=>{
+  const kept=[],shown=[];
+  const models={close(){},role:()=>({warm(){},async ask(input,{text=()=>{}}={}){text('');return ''}})};
+  const app=await start({memory:null,models,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id,bring:p=>{kept.push(p);return 'own'+kept.length+'xyz'}},atlas:{valid:()=>true,get:async()=>Buffer.alloc(0)}});
+  app.flow.show=x=>{shown.push(x)};
+  const origin=new URL(app.url).origin,post=(body,o=origin)=>fetch(app.url+'picture',{method:'POST',headers:{'Content-Type':'application/json',Origin:o},body:typeof body==='string'?body:JSON.stringify(body)});
+  try{
+    const png=Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452','hex'),Buffer.alloc(16)]),silly=Buffer.from(smallJpeg);
+    // The size stands in the frame header (SOF0): 2 by 16 pixels is no picture.
+    const sof=silly.indexOf(Buffer.from([0xff,0xc0]));silly.writeUInt16BE(2,sof+7);
+    for(const [why,body] of [['a PNG',{image:png.toString('base64')}],['not base64',{image:'**'}],['no image',{words:'x'}],['silly dimensions',{image:silly.toString('base64')}],['a JPEG head only',{image:Buffer.from('ffd8ff','hex').toString('base64')}]])
+      assert.equal((await post(body)).status,400,why);
+    assert.equal((await post('{"image":"'+'A'.repeat(4200001)+'"}')).status,413,'over the size limit');
+    assert.equal((await post({image:Buffer.concat([smallJpeg,Buffer.alloc(3*2**20)]).toString('base64')})).status,413,'more than 3 MB');
+    assert.equal((await post({image:smallJpeg.toString('base64')},'https://example.com')).status,403,'another site may not bring pictures');
+    assert.equal(kept.length,0,'nothing refused is kept');assert.equal(shown.length,0);
+    const r=await post({image:smallJpeg.toString('base64'),words:'  what is this?  ',at:3});assert.equal(r.status,200);
+    assert.deepEqual(await r.json(),{id:'own1xyz'});assert.ok(kept[0].data.equals(smallJpeg));assert.equal(kept[0].type,'image/jpeg');
+    assert.deepEqual(shown,[{picture:'own1xyz',words:'what is this?',at:3}]);
+  }finally{app.close()}
+  // A store that cannot keep such a picture says so.
+  const other=await start({memory:null,models,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id},atlas:{valid:()=>true,get:async()=>Buffer.alloc(0)}});
+  try{assert.equal((await fetch(other.url+'picture',{method:'POST',headers:{'Content-Type':'application/json',Origin:new URL(other.url).origin},body:JSON.stringify({image:smallJpeg.toString('base64')})})).status,409)}finally{other.close()}
+});
+test('A picture the viewer brings is on the screen before anyone is asked, and the writer speaks about it there',async()=>{
+  const g=gallery({book:'/nonexistent/never.json',count:false});let seenAt=-1,image=null;
+  const s=studio({mind:async()=>'',hand:async r=>{
+    if(!Array.isArray(r))return r.viewerSays?'':row();
+    seenAt=s.events.length;image=r.find(p=>p.type==='localImage');const said=JSON.parse(r[0].text);
+    assert.equal(said.viewerSays,'what is this?');assert.match(said.viewerShows,/attached/);
+    return '{"wants":"To know what the machine in their picture is.","see":"difference engine"}\n'+JSON.stringify({focus:'Engine',say:'A calculating engine of brass wheels.',key:'brass wheels',color:'#b08040',world:{air:'#2a2018'},river:'lattice',ground:'plain',
+      tour:[{part:[100,100,300,400],say:'Columns of figure wheels hold the numbers.'},{part:[600,500,300,300],say:'The crank turns them all.'},{part:[0,0,5,5],say:'Too small to be a part.'}],marks:[{at:[500,500],text:'wheels'}]})+'\n'+row({focus:'Babbage',say:'Charles Babbage designed it in the 1820s.'});
+  },pictures:{bring:g.bring,file:g.file,address:g.address,share:g.share,get:g.get}});
+  const c=s.open({});
+  try{
+    const id=g.bring({type:'image/jpeg',data:smallJpeg});
+    await c.show({picture:id,words:'what is this?',at:undefined});
+    const steps=s.events.filter(([e])=>e==='step').map(([,d])=>d),first=steps.findIndex(x=>x.photo?.id===id);
+    assert.equal(first,0,'the picture is the first scene');const mine=steps[0];
+    assert.ok(s.events.findIndex(([e,d])=>e==='step'&&d===mine)<seenAt,'it was published before the writer was asked');
+    assert.equal(mine.from,'viewer');assert.deepEqual(Object.keys(mine.photo).sort(),['id','marks','own','plain','tour']);assert.equal(mine.source,undefined,'no credit');
+    assert.ok(image&&fs.readFileSync(image.path).equals(smallJpeg),'the writer saw the picture itself');
+    // The first step changed that scene; the next one is a scene of its own; none shows the same picture twice.
+    assert.equal(mine.say,'A calculating engine of brass wheels.');assert.equal(mine.key,'brass wheels');assert.equal(mine.world.air,'#2a2018');
+    assert.deepEqual(mine.photo.tour.map(t=>t.say),['Columns of figure wheels hold the numbers.','The crank turns them all.']);assert.deepEqual(mine.photo.marks,[{at:[.5,.5],text:'wheels'}]);
+    assert.ok(s.events.some(([e,d])=>e==='patch'&&d.id===mine.id&&d.patch.say===mine.say));
+    assert.deepEqual(steps.map(x=>x.focus),['Engine','Babbage']);assert.equal(steps.filter(x=>x.photo?.id===id).length,1);
+    assert.deepEqual(c.journey().length,0);c.air(mine.id);assert.equal(c.journey()[0].question,'what is this?','their words are the question of the journey');
+  }finally{c.close();g.close()}
+});
+test('A journey carries the viewer\'s own picture as it was shown, and nothing of where it was kept',async()=>{
+  const g=gallery({book:'/nonexistent/never.json',count:false}),id=g.bring({type:'image/jpeg',data:smallJpeg}),file=await g.file(g.address(id));
+  const files={'index.html':'<title>Flow</title>\n<script src="main.js"></script>\n</html>','main.js':'','journey.js':'','scene.js':''};
+  try{
+    const step={id:4,era:2,from:'viewer',focus:'Engine',say:'A calculating engine.',photo:{...g.share(g.address(id)),tour:[{part:[.1,.1,.3,.3],say:'Its wheels.'}],marks:[]},made:Date.now(),done:true};
+    const j=await journey({steps:[step],look:{theme:'dark'},version:'0.0.1',pictures:{get:x=>g.get(x),mask:()=>null},read:n=>files[n]});
+    const data=JSON.parse(/window\.FLOW_JOURNEY=(.*?)<\/script>/s.exec(j.html)[1]);
+    assert.deepEqual(data.steps[0].photo,{id,own:true,tour:[{part:[.1,.1,.3,.3],say:'Its wheels.'}],marks:[]});
+    assert.equal(data.photos[id].data,smallJpeg.toString('base64'));
+    for(const sentinel of [file,path.basename(file),path.dirname(file),os.tmpdir(),'file:'])assert.ok(!j.html.includes(sentinel),'the journey carries '+sentinel);
+  }finally{g.close()}
+});
+
+test('A figure may play through its moments, checked as strictly as one figure is',()=>{
+  const numbers=new Map(),frames=[{at:'1950',items:[['Asia',1.4],['Africa',.23],['Europe',.55]]},{at:'1990',items:[['Asia',3.2],['Africa',.63]]},{at:'2020',items:[['Asia',4.6],['Africa',1.4],['Europe',.75]]}];
+  const f=chart({kind:'bars',title:'People',unit:'bn',frames},numbers);
+  assert.deepEqual(f.frames.map(m=>m.at),['1950','1990','2020']);
+  assert.deepEqual(f.frames[1].items,[{n:'Asia',v:3.2},{n:'Africa',v:.63},{n:'Europe',v:0}],'a name a moment lacks is 0 there, in one order');
+  assert.deepEqual(f.items,f.frames[2].items,'it rests on the last moment');assert.equal(f.form,'bars');
+  for(const kind of ['radial','rings','bubbles','treemap'])assert.ok(chart({kind,frames},numbers)?.frames,kind);
+  assert.deepEqual(chart({kind:'bars',ordered:true,frames:[{at:'a',items:[['x',1],['y',5]]},{at:'b',items:[['x',2],['y',6]]}]},numbers).items.map(i=>i.n),['x','y'],'an order that means something is kept');
+  const refused={'one moment':[frames[0]],'nine moments':Array.from({length:9},(_,i)=>({at:String(i),items:[['a',1],['b',2]]})),'a moment twice':[frames[0],{...frames[1],at:'1950'}],'a moment without a name':[frames[0],{items:frames[1].items}],
+    'parts within parts':[frames[0],{at:'x',items:[['Asia',[['China',1],['India',1]]],['Africa',1]]}],'a moment with one amount':[frames[0],{at:'x',items:[['Asia',1]]}],'thirteen names':[frames[0],{at:'x',items:Array.from({length:13},(_,i)=>['n'+i,1])}]};
+  for(const [why,list] of Object.entries(refused))assert.equal(chart({kind:'bars',frames:list},numbers),undefined,why);
+  assert.equal(chart({kind:'lines',frames},numbers),undefined,'a line is time already');
+  // A scatter keeps the points every moment has.
+  const pts=n=>[['a',1,2],['b',2,3],['c',3,1],['d',4,4],...(n?[['e',5,5]]:[])];
+  const sc=chart({kind:'scatter',x:'income',y:'years',frames:[{at:'1960',items:pts(1)},{at:'2020',items:pts(0).map(([k,x,y])=>[k,x*2,y+1])}]},numbers);
+  assert.deepEqual(sc.frames[1].points.map(p=>p.n),['a','b','c','d']);assert.deepEqual(sc.points,sc.frames[1].points);
+  assert.equal(chart({kind:'scatter',frames:[{at:'1',items:pts(0)},{at:'2',items:pts(0).slice(1)}]},numbers),undefined,'too few points in common');
+  // Numbers read from a page are taken as they are: no moments are made up around them.
+  numbers.set('d1',{unit:'',items:[{n:'a',v:1},{n:'b',v:2}]});assert.equal(chart({kind:'bars',data:'d1',frames},numbers).frames,undefined);
+});
+test('A curtain asks for a second photograph with two labels; a dial for a range or a few stops',()=>{
+  assert.deepEqual(pairOf({see:'Potsdamer Platz Berlin today',wiki:'Potsdamer Platz',labels:['1945','today'],x:1}),{see:'Potsdamer Platz Berlin today',wiki:'Potsdamer Platz',labels:['1945','today']});
+  for(const bad of [null,{see:'x'},{see:'x',labels:['a']},{see:'x',labels:['a','a']},{see:'',labels:['a','b']},{see:'x',labels:['a','']}])assert.equal(pairOf(bad),undefined,JSON.stringify(bad));
+  assert.deepEqual(dialOf({ask:'For how many?',name:'people',min:1,max:12,step:1,at:4.4,unit:''}),{ask:'For how many?',name:'people',min:1,max:12,step:1,at:4});
+  assert.deepEqual(dialOf({ask:'Budget?',name:'budget',min:0,max:1,step:.1,at:.3,unit:'k€'}),{ask:'Budget?',name:'budget',min:0,max:1,step:.1,at:.3,unit:'k€'},'no binary dust');
+  assert.deepEqual(dialOf({ask:'Which year?',name:'year',stops:['1900','1950','2000'],at:1}),{ask:'Which year?',name:'year',stops:['1900','1950','2000'],at:1});
+  assert.equal(dialOf({ask:'Which?',name:'n',stops:['a','b'],at:5}).at,0,'a stop that is not there is the first');
+  for(const bad of [{name:'n',min:0,max:1},{ask:'a',min:0,max:1},{ask:'a',name:'n',min:2,max:1},{ask:'a',name:'n',min:0,max:1,step:0},{ask:'a',name:'n',min:0,max:1e6,step:1},{ask:'a',name:'n',stops:['x']},{ask:'a',name:'n',stops:['x','x']},{ask:'a',name:'n',stops:Array.from({length:8},(_,i)=>'s'+i)}])
+    assert.equal(dialOf(bad),undefined,JSON.stringify(bad));
+});
+// Two photographs for one place: the first by its "see", the second by the curtain's. Eye takes what it is shown, or not.
+function pairStudio({second=[{id:'p2',url:'https://x.example/p2.jpg',title:'The square today',author:'B',license:'CC BY'}],eye=()=>1,shows=()=>'yes',hand,sizes}={}){
+  const first={id:'p1',url:'https://x.example/p1.jpg',title:'The square in 1945',author:'A',license:'CC0'},looked=[],states=[];
+  const s=studio({mind:async()=>'',hand:hand||(async r=>r.viewerSays?row({see:'square 1945',focus:'The square',say:'The square in ruins and the square rebuilt.',versus:{see:'square today',labels:['1945','today']}}):''),
+    eye:async r=>{const asked=JSON.parse(r[0].text);looked.push(asked.subject);states.push(asked.state);return JSON.stringify({pick:eye(asked.subject),shows:shows(asked.subject),core:[500,400],part:[100,100,300,300],tour:[{part:[500,500,300,300],say:'A wall still standing.'}],true:'unclear'})},
+    pictures:{search:async q=>q==='square 1945'?[first]:q==='square today'?second:[],file:async p=>sizes?p.id:import.meta.filename,share:({url,...rest})=>rest,address:()=>first,...(sizes?{size:f=>sizes[f]}:{})}});
+  return {s,looked,states};
+}
+test('The second picture of a curtain is found and looked at like the first, and never shown unchecked',async()=>{
+  const both=pairStudio(),c=both.s.open({});c.connect('en');await c.say('the square then and now');await tick(40);
+  let step=c.snapshot().steps.find(x=>x.focus==='The square');
+  assert.equal(step.photo.id,'p1');assert.deepEqual(step.versus,{photo:{id:'p2',title:'The square today',author:'B',license:'CC BY',core:[.5,.4]},labels:['1945','today']});
+  assert.deepEqual(both.looked.sort(),['square 1945','square today'],'Eye looked at both');assert.equal(step.photo.tour,undefined,'a curtain has no tour');
+  const first=both.s.events.findIndex(([e,d])=>e==='patch'&&d.id===step.id&&d.patch.photo?.id==='p1'),second=both.s.events.findIndex(([e,d])=>e==='patch'&&d.patch.versus);
+  assert.ok(first>=0&&first<second,'the first picture is not held back for the second');c.close();
+  // Not found, refused by Eye, or the same picture again: the scene is one picture.
+  for(const [why,o] of [['nothing found',{second:[]}],['Eye refused it',{eye:q=>q==='square today'?0:1}],['the same picture',{second:[{id:'p1',url:'https://x.example/p1.jpg',title:'The square in 1945',author:'A',license:'CC0'}]}]]){
+    const t=pairStudio(o),d=t.s.open({});d.connect('en');await d.say('the square then and now');await tick(40);
+    step=d.snapshot().steps.find(x=>x.focus==='The square');assert.equal(step.photo?.id,'p1',why);assert.equal(step.versus,undefined,why);
+    assert.ok(!t.s.events.some(([e,x])=>e==='patch'&&x.patch.versus),why+': nothing unchecked reached the page');d.close();
+  }
+  // Only beside a photograph: never over a figure.
+  const fig=pairStudio({hand:async r=>r.viewerSays?row({see:'square 1945',focus:'The square',say:'Fewer people live there.',fig:{kind:'bars',items:[['a',1],['b',2]]},versus:{see:'square today',labels:['1945','today']}}):''}),e=fig.s.open({});
+  e.connect('en');await e.say('people');await tick(40);assert.equal(e.snapshot().steps.find(x=>x.focus==='The square').pair,undefined);e.close();
+  // Old photographs are small: each half of a curtain may be 640 px on its longer side, not less.
+  for(const [why,p1,stands] of [['a small photograph of 1945',{w:800,h:560},true],['too small even for half a frame',{w:600,h:420},false]]){
+    const t=pairStudio({sizes:{p1,p2:{w:1600,h:1000}}}),d=t.s.open({});d.connect('en');await d.say('the square then and now');await tick(40);
+    step=d.snapshot().steps.find(x=>x.focus==='The square');assert.equal(!!step.versus,stands,why);assert.equal(step.photo?.id,stands?'p1':undefined,why);d.close();
+  }
+});
+test('Each half of a curtain is taken only when Eye says plainly that it shows that moment, and never from a fallback list',async()=>{
+  // Live, a modern aerial photograph came on screen as "1945": Eye had picked it with "true":"unclear". Now each half
+  // is asked for its moment, and a picture whose moment Eye cannot tell stays out.
+  const told=pairStudio(),c=told.s.open({});c.connect('en');await c.say('the square then and now');await tick(40);
+  assert.ok(c.snapshot().steps.find(x=>x.focus==='The square').versus,'a plain yes for both halves makes a curtain');
+  assert.deepEqual(told.states.sort(),['1945','today'],'Eye is told which moment each half stands for');c.close();
+  for(const [why,shows] of [['the second moment unclear',q=>q==='square today'?'unclear':'yes'],['the first moment unclear',q=>q==='square 1945'?'unclear':'yes'],['no word about the moment',()=>undefined],['another moment',q=>q==='square today'?'no':'yes']]){
+    const t=pairStudio({shows}),d=t.s.open({});d.connect('en');await d.say('the square then and now');await tick(40);
+    const step=d.snapshot().steps.find(x=>x.focus==='The square');assert.equal(step.versus,undefined,why);
+    assert.ok(!t.s.events.some(([e,x])=>e==='patch'&&x.patch.versus),why+': nothing unchecked reached the page');d.close();
+  }
+  // The picture fetched while the answer was understood, and the writer's broader subject, are no fallback for either half.
+  const aerial={id:'a1',url:'https://x.example/a1.jpg',title:'Aerial view of the square, 2019',author:'C',license:'CC BY'},city={id:'b1',url:'https://x.example/b1.jpg',title:'Berlin skyline',author:'D',license:'CC BY'},seen=[];
+  const s=studio({mind:async()=>'',hand:async r=>r.viewerSays?JSON.stringify({wants:'The square in 1945 and today.',see:'aerial square'})+'\n'+row({see:'square 1945',or:'Berlin',focus:'The square',say:'The square in ruins and the square rebuilt.',versus:{see:'square today',labels:['1945','today']}}):'',
+    eye:async r=>{const asked=JSON.parse(r[0].text);seen.push(...asked.titles);return JSON.stringify({pick:1,shows:'yes',core:[500,400],true:'unclear'})},
+    pictures:{search:async q=>{if(q!=='aerial square')await tick(30);return q==='aerial square'?[aerial]:q==='Berlin'?[city]:[]},file:async()=>import.meta.filename,share:({url,...rest})=>rest,address:()=>aerial}});
+  const d=s.open({});d.connect('en');await d.say('the square then and now');await tick(120);
+  const step=d.snapshot().steps.find(x=>x.focus==='The square');
+  assert.deepEqual(seen,[],'Eye was offered a fallback: '+seen.join(' / '));assert.notEqual(step.photo?.id,'a1');assert.equal(step.versus,undefined);d.close();
+});
+test('A curtain takes the place of a form sculpted only so that its scene was not empty, also on air',async()=>{
+  const first={id:'p1',url:'https://x.example/p1.jpg',title:'The square in 1945',author:'A',license:'CC0'},second={id:'p2',url:'https://x.example/p2.jpg',title:'The square today',author:'B',license:'CC BY'};
+  // The pictures are slow, the sculptor slower still: the scene goes on air with nothing but its insurance form.
+  const s=studio({mind:async()=>'',hand:async r=>r.viewerSays?row({see:'square 1945',focus:'The square',say:'The square in ruins and the square rebuilt.',versus:{see:'square today',labels:['1945','today']}}):'',
+    shape:()=>new Promise(()=>{}),eye:async()=>JSON.stringify({pick:1,shows:'yes',core:[500,400],true:'unclear'}),
+    pictures:{search:async q=>{await tick(3400);return q==='square 1945'?[first]:q==='square today'?[second]:[]},file:async()=>import.meta.filename,share:({url,...rest})=>rest,address:()=>first}}),c=s.open({});
+  c.connect('en');await c.say('the square then and now');let step;
+  for(let t=0;t<40&&!step?.form;t++){await tick(100);step=c.snapshot().steps.find(x=>x.focus==='The square')}
+  assert.ok(step?.form,'insured with a form');c.air(step.id);
+  await tick(1500);step=c.snapshot().steps.find(x=>x.focus==='The square');
+  assert.equal(step.versus?.photo.id,'p2');assert.equal(step.form,null);assert.ok(s.events.some(([e,d])=>e==='patch'&&d.patch.versus&&d.patch.form===null),'the page is told the form is gone');c.close();
+});
+test('A dial set by the viewer reaches the writer, who may answer in place, and the dial keeps its value',async()=>{
+  const recipe={focus:'Pancakes',say:'For four people: two eggs and a cup of flour.',color:'#d8b070',list:{rows:[['Eggs','2'],['Flour','1 cup']]},dial:{ask:'For how many?',name:'people',min:1,max:12,step:1,at:4}};
+  const s=studio({mind:async()=>'',hand:async r=>r.viewerSet?JSON.stringify({inPlace:true,focus:'Pancakes',say:'For '+r.viewerSet.value+' people: three eggs and a cup and a half.',list:{rows:[['Eggs','3'],['Flour','1.5 cups']]}})+'\n':r.viewerSays?row(recipe):''});
+  const c=s.open({});c.connect('en');await c.say('pancakes');await tick(30);
+  const step=c.snapshot().steps.find(x=>x.focus==='Pancakes');c.air(step.id);
+  assert.deepEqual(step.dial,{ask:'For how many?',name:'people',min:1,max:12,step:1,at:4});
+  const n=c.snapshot().steps.length;
+  assert.deepEqual(await c.act({kind:'set',id:step.id,index:6.2}),{ok:true});await tick(30);
+  const heard=s.log.hand.findLast(r=>r.viewerSet);
+  assert.deepEqual(heard.viewerSet,{name:'people',value:6});assert.equal(heard.question,'For how many?');assert.match(heard.on.say,/four people/);
+  const now=c.snapshot().steps.find(x=>x.id===step.id);
+  assert.equal(now.say,'For 6 people: three eggs and a cup and a half.');assert.deepEqual(now.list.rows,[['Eggs','3'],['Flour','1.5 cups']]);assert.equal(now.dial.at,6);
+  assert.equal(c.snapshot().steps.length,n,'the answer is the same scene, not a new one');
+  assert.ok(s.events.some(([e,d])=>e==='patch'&&d.id===step.id&&d.patch.recast===1));
+  // What is not a value of this dial is not taken.
+  for(const index of ['six',null,undefined]){const before=s.log.hand.length;assert.deepEqual(await c.act({kind:'set',id:step.id,index}),{});await tick(10);assert.equal(s.log.hand.length,before)}
+  assert.deepEqual(await c.act({kind:'set',id:step.id,index:40}),{ok:true});await tick(20);assert.equal(c.snapshot().steps.find(x=>x.id===step.id).dial.at,12,'kept inside its range');
+  c.close();
+  // A dial of stops takes a stop's number only.
+  const t=studio({mind:async()=>'',hand:async r=>r.viewerSays?row({focus:'Year',say:'In 1950 it was smaller.',dial:{ask:'Which year?',name:'year',stops:['1900','1950','2000'],at:1}}):''}),d=t.open({});
+  d.connect('en');await d.say('a year');await tick(30);const y=d.snapshot().steps.find(x=>x.focus==='Year');
+  assert.deepEqual(await d.act({kind:'set',id:y.id,index:3}),{});assert.deepEqual(await d.act({kind:'set',id:y.id,index:1.5}),{});
+  assert.deepEqual(await d.act({kind:'set',id:y.id,index:2}),{ok:true});await tick(20);assert.deepEqual(t.log.hand.findLast(r=>r.viewerSet).viewerSet,{name:'year',value:'2000'});d.close();
+});
+test('A journey keeps a curtain with its second picture and depth, a figure\'s moments, and a dial as it was set',async()=>{
+  const files={'index.html':'<title>Flow</title>\n<script src="main.js"></script>\n</html>','main.js':'','journey.js':'','scene.js':''},bytes={p1:'one',p2:'two'};
+  const versus={photo:{id:'p2',title:'Today',author:'B',license:'CC BY',href:'https://commons.wikimedia.org/wiki/File:B.jpg',core:[.5,.5]},labels:['1945','today']};
+  const fig={kind:'amounts',form:'bars',unit:'bn',title:'People',items:[{n:'a',v:2},{n:'b',v:1}],frames:[{at:'1950',items:[{n:'a',v:1},{n:'b',v:1}]},{at:'2020',items:[{n:'a',v:2},{n:'b',v:1}]}]};
+  const dial={ask:'For how many?',name:'people',min:1,max:12,step:1,at:6};
+  assert.deepEqual(sealed(still({id:1,say:'Then and now.',versus,pair:{see:'x',labels:['a','b']}})),{id:1,say:'Then and now.',versus,done:true},'the second picture goes, the writer\'s request does not');
+  assert.deepEqual(still({id:2,say:'More.',fig}).fig,fig);assert.deepEqual(still({id:3,say:'For six.',dial}).dial,dial);
+  const steps=[{id:1,say:'Then and now.',photo:{id:'p1',title:'A',author:'A',license:'CC0'},versus},{id:2,say:'Gone.',photo:{id:'p3'},versus:{...versus,photo:{...versus.photo,id:'p4'}}}];
+  const j=await journey({steps,look:{theme:'dark'},version:'0.0.1',pictures:{get:id=>bytes[id]?{type:'image/jpeg',data:Buffer.from(bytes[id])}:id==='p3'?{type:'image/jpeg',data:Buffer.from('three')}:null,mask:()=>null,depth:id=>id==='p2'?{data:Buffer.from('deep')}:null},read:n=>files[n]});
+  const data=JSON.parse(/window\.FLOW_JOURNEY=(.*?)<\/script>/s.exec(j.html)[1]);
+  assert.ok(data.photos.p2&&data.depths.p2===Buffer.from('deep').toString('base64'),'the second picture and its depth go along');
+  assert.deepEqual(data.steps.map(x=>!!x.versus),[true,false],'a curtain whose second picture is gone is one picture');
+});
+test('A world may carry a sky, kept only in the shape the stage reads: numbers in their ranges, two falls, nothing else',()=>{
+  const sky={fall:[{amount:.85,speed:.954,size:.3,streak:.9,sway:.1,glow:0,color:'#E8EEF2'},{amount:.3,speed:.12,size:.4}],wind:{from:'right',strength:.5,gusts:.4},sun:{side:.2,height:.15,strength:.6,warmth:.9},flashes:.3,haze:.2,dim:.6};
+  assert.deepEqual(worldOf({air:'#1A2433',light:'above',sky}),{air:'#1a2433',light:'above',sky:{fall:[{amount:.85,speed:.95,size:.3,streak:.9,sway:.1,glow:0,color:'#e8eef2'},{amount:.3,speed:.12,size:.4}],wind:{from:'right',strength:.5,gusts:.4},sun:{side:.2,height:.15,strength:.6,warmth:.9},flashes:.3,haze:.2,dim:.6}});
+  // Out of range is brought into it; what is not a number, a side or a colour goes; so does what nobody asked for.
+  assert.deepEqual(worldOf({air:'#000000',sky:{fall:[{amount:3,speed:-7,size:'big',streak:.333333,color:'#fff',how:'hard'},{amount:.1},{amount:.2}],wind:{from:'up',strength:2,gusts:-1},sun:{height:9,strength:.5},flashes:NaN,haze:'0.5',dim:-1,rainbow:1}}).sky,
+    {fall:[{amount:1,speed:-1,streak:.33},{amount:.1}],wind:{strength:1,gusts:0},sun:{height:1,strength:.5}});
+  // A sky that shows nothing is no sky.
+  for(const bad of [{},[],'rain',null,{fall:[{amount:0,speed:1}]},{fall:{speed:.5}},{wind:{from:'left',strength:0}},{sun:{side:.5,height:.5}},{flashes:0,haze:0,dim:0},{fall:[1,'x',null]}])
+    assert.deepEqual(worldOf({air:'#102030',sky:bad}),{air:'#102030'},JSON.stringify(bad));
+  assert.deepEqual(worldOf({air:'#102030',sky:{fall:{amount:.4,speed:.7}}}).sky,{fall:[{amount:.4,speed:.7}]},'one fall without a list is still one fall');
+  assert.equal(worldOf({sky}),undefined,'a world is its air first');
+  // Each moment of a figure may carry its own sky, checked in the same way.
+  const f=chart({kind:'bars',unit:'m/s',frames:[{at:'09:00 -4°',items:[['wind',4],['gusts',9]],sky:{fall:[{amount:.4,speed:.1}],dim:.7}},{at:'12:00 -2°',items:[['wind',6],['gusts',11]],sky:{dim:0}},{at:'15:00 -5°',items:[['wind',2],['gusts',5]],sky:{sun:{strength:.6,height:2}}}]},new Map());
+  assert.deepEqual(f.frames.map(m=>m.sky),[{fall:[{amount:.4,speed:.1}],dim:.7},undefined,{sun:{strength:.6,height:1}}]);assert.ok(!('sky' in f.frames[1]));
+  assert.deepEqual(chart({kind:'scatter',frames:[{at:'a',items:[['p',1,2],['q',2,3],['r',3,1],['s',4,4]],sky:{haze:.5}},{at:'b',items:[['p',2,2],['q',3,3],['r',1,1],['s',2,4]]}]},new Map()).frames.map(m=>m.sky),[{haze:.5},undefined]);
+});
+// The open weather service, made up: a place is known by any name but Atlantis.
+function meteo(){
+  const calls=[];
+  const fetcher=async url=>{const u=new URL(url);calls.push(u.hostname+' '+(u.searchParams.get('name')||u.searchParams.get('latitude')));
+    return {ok:true,status:200,json:async()=>u.hostname.startsWith('geocoding')?(u.searchParams.get('name')==='Atlantis'?{}:{results:[{name:u.searchParams.get('name'),latitude:69.65,longitude:18.96,country:'Norway'}]})
+      :{timezone:'Europe/Oslo',current:{time:'2026-12-21T14:00',temperature_2m:-4.2,apparent_temperature:-9,weather_code:71,cloud_cover:100,precipitation:.3,snowfall:.2,wind_speed_10m:6,wind_direction_10m:200,wind_gusts_10m:11,is_day:0},hourly:{time:[]},daily:{time:[]}}}};
+  return {calls,fetcher};
+}
+test('The weather is looked up once per place in ten minutes, its facts reach the writer, and what is written from it carries the credit by code',{timeout:5000},async()=>{
+  const m=meteo(),snow={air:'#1a2433',sky:{fall:[{amount:.3,speed:.12,size:.35,sway:.6}],dim:.7}};
+  const s=studio({mind:async()=>'',hand:async r=>r.viewerSays?JSON.stringify({need:{weather:r.viewerSays.replace(/^weather in /,'')}})+'\n'
+    :r.webAnswered?.weatherAt?row({focus:'Tromsø now',say:r.webAnswered.weatherAt.now.temp+' °C and '+r.webAnswered.weatherAt.now.sky+' in '+r.webAnswered.weatherAt.place+', '+s.log.hand.length+'.',world:snow})
+    :r.webAnswered?row({focus:'Which place',say:'Which place do you mean?'}):''});
+  const c=s.open({fetcher:m.fetcher});c.connect('en');await c.say('weather in Tromsø');await tick(60);
+  assert.deepEqual(m.calls,['geocoding-api.open-meteo.com Tromsø','api.open-meteo.com 69.650']);
+  const facts=s.log.hand.find(r=>r.webAnswered?.weatherAt).webAnswered;
+  assert.equal(facts.weatherAt.place,'Tromsø, Norway');assert.equal(facts.weatherAt.now.temp,-4);assert.equal(facts.weatherAt.now.sky,'light snow');assert.equal(facts.weatherAt.localTime,'2026-12-21 14:00');
+  assert.equal(facts.weatherAt.source,undefined,'the credit is put on by code, not left to the writer');
+  const step=c.snapshot().steps.find(x=>x.focus==='Tromsø now');
+  assert.match(step.say,/^-4 °C and light snow in Tromsø, Norway/);assert.deepEqual(step.source,{title:'Open-Meteo',href:'https://open-meteo.com/',live:true},'the open data is credited on the step itself');
+  assert.deepEqual(step.world,snow,'its sky stands as composed');
+  // Asked again, under any spelling of the same name, within ten minutes: nobody is asked.
+  await c.say('weather in tromsø');await tick(60);assert.equal(m.calls.length,2);
+  await c.say('weather in Oslo');await tick(60);assert.equal(m.calls.length,4,'another place is asked for');
+  const real=Date.now;Date.now=()=>real()+601000;try{await c.say('weather in Tromsø');await tick(60)}finally{Date.now=real}
+  assert.equal(m.calls.length,6,'after ten minutes the weather is asked for again');
+  // No such place: the writer hears so, and nothing is credited to the service.
+  await c.say('weather in Atlantis');await tick(60);
+  assert.equal(s.log.hand.at(-1).webAnswered.found,false);assert.match(s.log.hand.at(-1).webAnswered.note,/Ask the viewer/);
+  assert.equal(c.snapshot().steps.find(x=>x.focus==='Which place').source,undefined);c.close();
+});
+test('A journey keeps the sky of a scene and the sky of each moment of its figure, whole',async()=>{
+  const sky={fall:[{amount:.4,speed:.75,size:.2,streak:.7}],wind:{from:'right',strength:.5,gusts:.4},dim:.6};
+  const fig={kind:'amounts',form:'bars',unit:'m/s',items:[{n:'wind',v:2},{n:'gusts',v:5}],frames:[{at:'09:00 3°',items:[{n:'wind',v:4},{n:'gusts',v:9}],sky},{at:'12:00 5°',items:[{n:'wind',v:2},{n:'gusts',v:5}],sky:{sun:{side:.5,height:.4,strength:.7,warmth:.4}}}]};
+  const scene={id:1,say:'Rain and 12 °C in Lisbon.',world:{air:'#2a3440',sky},fig,source:{title:'Open-Meteo',href:'https://open-meteo.com/'}};
+  const kept=sealed(still(scene));
+  assert.deepEqual(kept.world,scene.world);assert.deepEqual(kept.fig.frames.map(f=>f.sky),[sky,fig.frames[1].sky]);assert.deepEqual(kept.source,scene.source);
+  const files={'index.html':'<title>Flow</title>\n<script src="main.js"></script>\n</html>','main.js':'','journey.js':'','scene.js':''};
+  const j=await journey({steps:[scene],look:{theme:'dark'},version:'0.0.1',pictures:{get:()=>null,mask:()=>null,depth:()=>null},read:n=>files[n]});
+  const data=JSON.parse(/window\.FLOW_JOURNEY=(.*?)<\/script>/s.exec(j.html)[1]);
+  assert.deepEqual(data.steps[0].world,scene.world);assert.deepEqual(data.steps[0].fig.frames[0].sky,sky);
 });

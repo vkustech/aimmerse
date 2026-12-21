@@ -56,9 +56,16 @@
   // stays there, dimmed, until the next one. The line only shows it: it takes no focus and nothing typed.
   // After a jump along the timeline the question is simply there.
   let typing=0;
+  // A question of two or three lines makes the foot of the page taller. The page is told, so the credit under the
+  // line stays inside the window and the sentence above moves up to make room.
+  const room=()=>{
+    const foot=document.querySelector('body>footer'),root=document.documentElement.style;if(!foot)return;
+    root.removeProperty('--foot');const tall=foot.offsetHeight,usual=parseFloat(getComputedStyle(foot).minHeight)||0;
+    if(tall>usual+1)root.setProperty('--foot',tall+'px');
+  };
   J.asked=(text,atOnce)=>{
     const line=document.getElementById('line');if(!line)return;
-    const mine=++typing,fit=()=>{line.style.height='auto';line.style.height=line.scrollHeight+'px'};
+    const mine=++typing,fit=()=>{line.style.height='auto';line.style.height=line.scrollHeight+'px';room()};
     if(!text||atOnce){line.value=text||'';fit();line.classList.toggle('typed',!!text);return}
     const pace=Math.min(38,1600/text.length/1.3);let n=0;
     line.classList.remove('typed');

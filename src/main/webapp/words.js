@@ -1,7 +1,9 @@
 'use strict';
 // Everything readable is real text in the page, placed by the moving picture.
-function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,onTake,onView,onOffer=()=>{},sheet,say,edited=()=>false}){
-  let leaf,pins=[],board,card,sheetOf,tipBox,hair;
+function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,onTake,onView,onOffer=()=>{},onFrame=()=>{},onDial=()=>{},sheet,say,edited=()=>false}){
+  let leaf,pins=[],board,card,sheetOf,tipBox,hair,curtain,figTags=[];
+  // In a saved journey nobody is there to answer a dial: it shows the value it had and takes none.
+  const replay=!!self.FLOW_JOURNEY;
   const node=(tag,name,text)=>{const n=document.createElement(tag);n.className=name;if(text!==undefined)n.textContent=text;return n};
   const link=(text,href)=>{const a=node('a','',text);a.href=href;a.target='_blank';a.rel='noreferrer';return a};
   // A sentence (not a card, which keeps its own place) stands on its last line: a credit, a note or a button that comes
@@ -44,13 +46,14 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     Object.assign(n.style,{left:(r.left-h.left)+'px',top:(r.top-h.top)+'px',right:'auto',bottom:'auto',translate:'none',width:Math.ceil(r.width+1)+'px',maxWidth:'none',fontSize:c.fontSize,textAlign:c.textAlign});
   }
   function leave(){
-    const old=leaf,gone=pins;leaf=null;card=null;pins=[];tip();
+    const old=leaf,gone=pins;leaf=null;card=null;pins=[];figTags=[];tip();
+    if(curtain){const c=curtain.node;curtain=null;c.classList.add('gone');setTimeout(()=>c.remove(),600)}
     if(sheetOf){const s=sheetOf;sheetOf=null;s.classList.remove('on');setTimeout(()=>s.remove(),500)}
     if(board){const b=board;board=null;b.classList.remove('on');setTimeout(()=>b.remove(),600)}
     if(old){freeze(old);dissolve(old);old.classList.add('gone');setTimeout(()=>old.remove(),1150)}
     for(const p of gone){p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700)}
   }
-  function pin(node,place,after=0,keep){host.append(node);pins.push({node,place,due:performance.now()+after,free:keep?.free,graph:keep?.graph,links:keep?.links||0});return node}
+  function pin(node,place,after=0,keep){host.append(node);pins.push({node,place,due:performance.now()+after,free:keep?.free,graph:keep?.graph,links:keep?.links||0,alt:keep?.alt});return node}
   function chart({kind,unit,items}){
     const n=items.length,high=kind==='share'?100:Math.max(...items.map(i=>i[1]))||1;
     if(kind==='bars'){
@@ -132,6 +135,13 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       });
       leaf.classList.add('coded');leaf.append(all);
     }
+    // A value the viewer sets on a thread: the question above it, the value over the bead. Once let go, the writer is told.
+    if(step.dial){
+      const d=step.dial,box=node('div','dial'),ask=node('p','ask',d.ask);
+      const t=makeThread({...(d.stops?{stops:d.stops}:{min:d.min,max:d.max,step:d.step}),at:d.at,label:d.ask,fixed:replay,
+        say:v=>d.stops?d.stops[Math.round(v)]:format(v)+(d.unit?' '+d.unit:''),onSet:v=>{if(v!==d.at){d.at=v;onDial(step,v)}}});
+      box.append(ask,t.node);leaf.append(box);leaf.dial=t;
+    }
     host.append(leaf);leaf.step=step;stand();fit(leaf);
     // A number among the key words counts up to itself as it arrives.
     if(!still.matches)for(const w of leaf.querySelectorAll('.w.k')){
@@ -150,24 +160,32 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   function annotate(step){
     if(!leaf||leaf.step!==step)return;
     if(card)return card.draw();
-    const sign=JSON.stringify([step.chart?.key,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length]);
+    const sign=JSON.stringify([step.chart?.key,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length,stage.curtain!==null&&step.versus?.photo?.id]);
     if(leaf.sign===sign)return;
     leaf.sign=sign;
-    leaf.querySelector('.source')?.remove();leaf.querySelector('.sides')?.remove();leaf.querySelector('.way')?.remove();if(sheetOf&&step.chart?.form!=='table'){sheetOf.remove();sheetOf=null}
+    leaf.querySelector('.source')?.remove();leaf.querySelector('.sides')?.remove();leaf.querySelector('.way')?.remove();figTags=[];if(sheetOf&&step.chart?.form!=='table'){sheetOf.remove();sheetOf=null}
     pins=pins.filter(p=>{if(p.door)return true;p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700);return false});
     const from=node('p','source');
-    if(step.photo){const credit=(step.photo.guest?step.photo.author:step.photo.work?step.photo.author:'Photo: '+[step.photo.author,step.photo.license].filter(Boolean).join(', '))+(edited(step)?', '+say.edited:'');from.append(step.photo.href?link(credit,step.photo.href):node('span','',credit))}
+    // A picture the viewer brought is theirs: there is nobody to credit.
+    if(step.photo&&!(step.photo.own&&!step.photo.author)){const credit=(step.photo.guest?step.photo.author:step.photo.work?step.photo.author:'Photo: '+[step.photo.author,step.photo.license].filter(Boolean).join(', '))+(edited(step)?', '+say.edited:'');from.append(step.photo.href?link(credit,step.photo.href):node('span','',credit))}
     if(step.atlas){
       const {span,raise,credit,globe}=step.atlas,w=span>=10?Math.round(span).toLocaleString(document.documentElement.lang):span.toFixed(1);
       from.append(node('span','',(globe?say.globe:say.width(w))+(raise?' · '+say.raised(raise):'')));from.append(link(credit,'https://www.openstreetmap.org/copyright'));
     }
     // A picture whose credit is its own host names that host once; the copy with a link stays.
+    // The second picture of a curtain is credited in the same line as the first.
+    const v=stage.curtain!==null&&step.versus?.photo;if(v){const credit='Photo: '+[v.author,v.license].filter(Boolean).join(', ');from.append(v.href?link(credit,v.href):node('span','',credit))}
     if(step.source){const name=(step.source.live?'':'Wikipedia: ')+step.source.title,same=step.photo&&from.firstChild?.textContent===name?from.firstChild:null,shown=step.source.href?link(name,step.source.href):node('span','',name);if(!same)from.append(shown);else if(same.tagName!=='A'&&step.source.href)same.replaceWith(shown)}
     if(step.chart){
       // The same numbers in another shape, or as plain numbers; and the way back up.
       const c=step.chart,sides=node('p','sides forms');
       for(const f of c.all){const b=node('button','',say['form_'+f]);b.type='button';b.ariaPressed=String(f===c.form);b.onclick=e=>{e.stopPropagation();if(f!==c.form)onForm(step,f)};sides.append(b)}
       if(c.path.length){const way=node('p','way');[null,...c.path].forEach((n,i,all)=>{const b=node(i<all.length-1?'button':'span','',n?n.n:step.fig.title||say.whole);if(i<all.length-1){b.type='button';b.onclick=e=>{e.stopPropagation();onUp(step,i)}}way.append(b)});leaf.append(way)}
+      // A figure that plays: its moments on a thread, the one shown named over the bead.
+      if(step.fig.frames){
+        const f=step.fig;leaf.frames??=makeThread({stops:f.frames.map(m=>m.at),at:f.pos??0,smooth:true,label:f.title||step.focus||'',say:v=>f.frames[Math.round(v)].at,onMove:v=>onFrame(step,v)});
+        leaf.frames.node.classList.add('frames');leaf.append(leaf.frames.node);
+      }
       leaf.append(sides);
       if(sheetOf){sheetOf.remove();sheetOf=null}
       if(c.form==='table'){
@@ -220,17 +238,37 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
         pin(n,()=>{const p=stage.onBody(i);if(!p)return null;n.style.setProperty('--near',Math.min(1.5,Math.max(.6,2.6/p[2])).toFixed(2));return [...place(p,-.5,-.5),p[2]]},400,{free:true,graph:!!step.model.graph,links});
       });
     }
-    else if(step.chart){
-      for(const t of step.chart.texts){
-        const n=node('span','tag fig'+(t.dim?' dim':''),t.text);n.style.fontSize=t.size.toFixed(1)+'px';n.style.fontWeight=t.weight;if(t.sub)n.append(node('small','',t.sub));
-        pin(n,()=>place(stage.onShape([t.x,t.y,.02]),t.ax,t.ay),380+Math.random()*260,{free:t.free});
-      }
-    }
+    else if(step.chart)texts(step,true);
     else if(step.fig)chart(step.fig);
+    else if(stage.curtain!==null&&step.versus){
+      // A curtain: the bead on its line, which the viewer draws aside; on arrival it sweeps once from the right edge to
+      // the middle, so that the second picture is found. Each picture's name stands quietly at a lower corner of its side.
+      const sweep=!step.swept;step.swept=true;
+      if(!curtain)curtain=makeThread({min:0,max:1,at:sweep?1:step.split??.5,smooth:true,label:step.versus.labels.join(' / '),say:v=>step.versus.labels[v<.5?1:0],onMove:v=>{step.split=v;stage.split(v)}});
+      curtain.node.classList.add('curtain');if(!curtain.node.isConnected)host.append(curtain.node);if(sweep)setTimeout(()=>curtain?.glide(.5,1500),500);else stage.split(curtain.value);
+      step.versus.labels.forEach((l,i)=>{const n=node('span','tag side',l),[x,ax]=i?[1,-1]:[0,0];pin(n,()=>place(stage.onPane([x,1],true),ax,-1),900+i*200,{alt:()=>place(stage.onPane([x,0],true),ax,0)})});
+    }
     else for(const [i,m] of (step.photo&&!step.shape&&!step.model&&!step.mechanism?step.photo.marks||[]:[]).entries()){
       const n=node('span','mark '+over(step,m.at));n.append(node('b','',m.text));
       pin(n,()=>place(stage.onPhoto(m.at)),900+i*350);
     }
+  }
+  // The names and numbers of a figure, each tied to its mark. A figure that plays gives new ones as it moves: a name
+  // keeps its place in the page and only its words change; one that comes is new, one that goes fades.
+  function texts(step,fresh){
+    const list=step.chart.texts;
+    list.forEach((t,i)=>{
+      let tag=figTags[i];
+      if(!tag){const n=node('span','tag fig');tag=figTags[i]={n,t};pin(n,()=>place(stage.onShape([tag.t.x,tag.t.y,.02]),tag.t.ax,tag.t.ay),fresh?380+Math.random()*260:0,{free:t.free})}
+      tag.t=t;const sign=[t.text,t.sub,t.dim,t.size,t.weight].join('|');
+      if(tag.sign!==sign){tag.sign=sign;const n=tag.n;n.className='tag fig'+(t.dim?' dim':'')+(n.classList.contains('on')?' on':'');n.textContent=t.text;n.style.fontSize=t.size.toFixed(1)+'px';n.style.fontWeight=t.weight;if(t.sub)n.append(node('small','',t.sub))}
+    });
+    for(const tag of figTags.splice(list.length)){pins=pins.filter(p=>p.node!==tag.n);tag.n.classList.remove('on');setTimeout(()=>tag.n.remove(),700)}
+  }
+  function refigure(step){
+    if(!leaf||leaf.step!==step||!step.chart)return;
+    texts(step,false);
+    if(leaf.frames&&!leaf.frames.held)leaf.frames.set(step.fig.pos??0);
   }
   // The next subject, named where it already gathers in the present one.
   // If the sentence already names what comes next, that word shows the way: a
@@ -267,8 +305,14 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   let pointer=null;addEventListener('pointermove',e=>{pointer=[e.clientX,e.clientY]},{passive:true});
   function follow(){
     const now=performance.now(),taken=[];
+    // The curtain's thread lies across the pane at its middle: the bead stands on the line the picture draws.
+    if(curtain){const a=stage.onPane([0,.5]),b=stage.onPane([1,.5]),n=curtain.node;
+      const at=stage.curtain!==null&&stage.onPane([stage.curtain,.5]);
+      if(a&&b&&at&&b[0]-a[0]>40){n.style.transform='translate('+a[0].toFixed(1)+'px,'+(a[1]-22).toFixed(1)+'px)';const w=(b[0]-a[0]).toFixed(1)+'px';if(n.style.width!==w)n.style.width=w;n.style.setProperty('--bx',(at[0]-a[0]).toFixed(1)+'px');n.style.setProperty('--by',(at[1]-a[1]+22).toFixed(1)+'px');n.classList.add('on')}else n.classList.remove('on')}
     if(leaf){
       const b=leaf.getBoundingClientRect();taken.push(b);
+      // The foot (the line, a journey's timeline and its credit) is no place for a name: one that would lie there gives way.
+      const f=document.querySelector('body>footer')?.getBoundingClientRect();if(f?.height)taken.push({left:0,right:innerWidth,top:f.top,bottom:innerHeight});
       // What is happening right now in a story of moving bodies.
       const beats=(leaf.step?.model||leaf.step?.mechanism)?.beats,story=beats?.length&&stage.story;
       if(story){
@@ -306,7 +350,10 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
           if(!side&&pointer&&Math.hypot(pointer[0]-x,pointer[1]-y)<r*1.6)side=['under','above','right','left'].find(s=>inside(sides[s]))||'under';
           if(side&&ok){p.side=side;[x,y]=sides[side];near.push(boxOf(sides[side]))}else ok=false;
         }
-        else if(size){x=Math.min(Math.max(x+size[0]*at[2],8),innerWidth-size[0]-8);y+=size[1]*at[3];
+        else if(size){
+          // A name with another place to go gives the sentence room by going there.
+          if(p.alt&&leaf){const box=(q,w,h)=>({left:q[0]+w*q[2],right:q[0]+w*q[2]+w,top:q[1]+h*q[3],bottom:q[1]+h*q[3]+h});if(hits(box(at,...size),[taken[0]])){const o=p.alt();if(o){x=o[0];y=o[1];at[2]=o[2];at[3]=o[3]}}}
+          x=Math.min(Math.max(x+size[0]*at[2],8),innerWidth-size[0]-8);y+=size[1]*at[3];
           // A name of a figure never stands on the sentence: there it gives way.
           if(ok&&leaf&&p.node.classList.contains('fig')&&hits({left:x,right:x+size[0],top:y,bottom:y+size[1]},[taken[0]]))ok=false;
           if(ok&&!p.free)taken.push({left:x-6,right:x+size[0]+6,top:y-4,bottom:y+size[1]+4});
@@ -348,7 +395,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     if(!row){row=node('p','offers');leaf.append(row)}
     row.replaceChildren(...step.offers.map((o,i)=>{const b=node('button','',o.label);b.type='button';b.onclick=e=>{e.stopPropagation();b.disabled=true;onOffer(step,i)};return b}));
   }
-  return {offer:offers,tip,spots,redraw:()=>{onTake.draw();card?.draw()},marks(){for(const p of pins)p.node.mark?.();card?.draw()},speak,annotate,leave,door,follow,get step(){return leaf?.step},
+  return {offer:offers,tip,spots,refigure,redraw:()=>{onTake.draw();card?.draw()},marks(){for(const p of pins)p.node.mark?.();card?.draw()},speak,annotate,leave,door,follow,get step(){return leaf?.step},
     ring(x,y){const n=node('i','ring');n.style.left=x+'px';n.style.top=y+'px';host.append(n);setTimeout(()=>n.remove(),1500)},
     box(){
       if(!leaf||leaf.classList.contains('gone'))return [0,0,0,0];

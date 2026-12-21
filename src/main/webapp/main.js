@@ -132,7 +132,7 @@
   const held=()=>holding&&!holding.dragging&&performance.now()-holding.at>320;
   let holding=null;
   const taking=gathering();
-  cast=makeWords($('air'),stage,{format:v=>number.format(v),onDoor:()=>{impatient=true},onOffer:(step,i)=>{act('offer',{index:i,id:step.id}).catch(()=>{});impatient=true},money,
+  cast=makeWords($('air'),stage,{format:v=>number.format(v),onFrame:(step,v)=>{const f=step.fig;if(!f?.frames)return;f.pos=v;f.taken=f.played=true;keep(step)},onDial:(step,v)=>{keep(step,14);if(now)now.asked=era;act('set',{id:step.id,index:v}).catch(()=>{})},onDoor:()=>{impatient=true},onOffer:(step,i)=>{act('offer',{index:i,id:step.id}).catch(()=>{});impatient=true},money,
     onThing:openThing,onTake:taking,onView:view,onForm:(step,f)=>{step.shown={...step.shown,form:f};redraw(step);act('turned').catch(()=>{})},onUp:(step,n)=>openPart(step,step.chart.path.slice(0,n)),onOpen:(step,v)=>{if(step.mechanism){if(!!step.bare===!v)return;step.bare=!v;step.fresh=true}else{stage.open(v);wear()}step.linger=stage.rest+2;act('turned').catch(()=>{})},edited:step=>C.edited(C.imageFor(C.worn(look,step),{paper:face.paper})),sheet:step=>makeSheet(step,{say:words,money,number:v=>number.format(v),basket:taking,press,back,order}),say:new Proxy({},{get:(_,k)=>words[k]})});
 
   async function fetchPicture(id){
@@ -276,16 +276,29 @@
     const out=[await cut(big,true),null];big.close?.();mask?.close?.();
     return out;
   }
+  // The second picture of a curtain, once the first is here: it never holds the first back. Its depth rises when it comes.
+  function second(step){
+    const v=step.versus?.photo;if(!v||!step.image||step.image.second?.id===v.id||step.loading2===v.id)return;
+    step.loading2=v.id;
+    fetchPicture(v.id).then(b=>printed(v.id,b)).then(bitmap=>{
+      if(step.versus?.photo?.id!==v.id||!step.image){bitmap.close?.();return}
+      const img=step.image={...step.image,second:{id:v.id,bitmap},depth2:undefined};
+      if(now?.step===step)step.fresh=true;
+      depthOf(v.id).then(d=>{if(d&&step.image===img)img.depth2=d;else d?.close?.()});
+    }).catch(()=>{}).finally(()=>{if(step.loading2===v.id)step.loading2=null});
+  }
   async function picture(step){
     if(step.map)return chart(step);
     if(step.things){if(step.things.length)return gather(step);return}
+    second(step);
     const photo=step.photo;
     if(!photo||step.image?.id===photo.id||step.loading===photo.id)return;
     const form=step.form||step.build||step.shape||step.model||step.fig;
     step.loading=photo.id;
     try{
-      const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:photo.crop?await detail(photo):await Promise.all([fetchPicture(photo.id).then(b=>printed(photo.id,b,photo.work)),(photo.work&&photo.part?outline(photo.id,photo.part,6000).then(m=>m&&!boxy(m,photo.part)?m:null).then(m=>m||outline(photo.id)):outline(photo.id))]);
-      const scene=photo.part!==false&&(mask||photo.work&&photo.part)&&!form&&!shredded(mask)?await layered(bitmap,mask,photo).catch(()=>null):null;
+      const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:photo.crop?await detail(photo):await Promise.all([fetchPicture(photo.id).then(b=>printed(photo.id,b,photo.work)),(step.versus?null:photo.work&&photo.part?outline(photo.id,photo.part,6000).then(m=>m&&!boxy(m,photo.part)?m:null).then(m=>m||outline(photo.id)):outline(photo.id))]);
+      // A curtain scene is never lifted into layers: its two pictures stand in one pane.
+      const scene=photo.part!==false&&!step.versus&&(mask||photo.work&&photo.part)&&!form&&!shredded(mask)?await layered(bitmap,mask,photo).catch(()=>null):null;
       if(step.photo?.id===photo.id){const own=step.image={id:photo.id,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air),frame:(photo.work||plateFor(step))&&!photo.logo?frameOf(bitmap,riverOf(step),photo.work?0:({left:1,right:-1})[(look.mine?.includes('textPlace')?null:step.frame?.text)||C.worn(look,step).textPlace]||0):undefined};if(!form&&!own.frame)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(!form&&!photo.logo&&!photo.crop)depthOf(photo.id).then(d=>{if(d&&step.image===own)own.depth=d;else d?.close?.()});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
     }catch(error){if(photo.crop)console.warn('detail',error?.message);if(step.photo?.id===photo.id)step.photo=null}
     finally{if(step.loading===photo.id)step.loading=null}
@@ -348,8 +361,20 @@
   function chartOf(s){
     if(!s.fig||s.fig.kind==='share')return;
     const key=[s.shown?.form,(s.shown?.path||[]).map(n=>n.n).join('/'),Math.round(innerWidth/40),Math.round(innerHeight/40),tongue].join('|');
-    if(s.chart?.key!==key){const show=amounts(s.fig);s.fig.show=(v,u)=>u===undefined?show(v):amounts(s.fig,u)(v);s.chart=Object.assign(Figures.layout(s.fig,{form:s.fig.form,...s.shown,...stage.frame(),own:s.color,say:words,show:s.fig.show}),{key})}
+    // A figure on the screen that is laid out anew (another size of window, another form) is built anew where it stands.
+    if(s.chart?.key!==key){if(s.chart&&now?.step===s)s.fresh=true;const show=amounts(s.fig);s.fig.show=(v,u)=>u===undefined?show(v):amounts(s.fig,u)(v);s.chart=Object.assign(laid(s),{key})}
     return s.chart;
+  }
+  // A figure that plays is laid out at the moment it has reached (fig.pos, 0 at first).
+  const laid=s=>Figures.layout(s.fig.frames?Figures.at(s.fig,s.fig.pos??0,!s.fig.taken):s.fig,{form:s.fig.form,...s.shown,...stage.frame(),own:s.color,say:words,show:s.fig.show});
+  // It plays through its moments once by itself when it has arrived, about 1.6 s each, and rests on the last; a pause
+  // holds it. From then on the bead is the viewer's. Its marks move where they stand: nothing is built again.
+  function play(s,t){
+    const f=s.fig,dt=Math.min(.1,(t-(f.ticked??t))/1000);f.ticked=t;
+    if(!f.played&&!paused&&!stage.busy&&stage.rest>1.2&&now.thing?.kind==='marks'){f.pos=Math.min(f.frames.length-1,(f.pos??0)+dt/1.6);if(f.pos>=f.frames.length-1)f.played=true}
+    if(f.pos===f.drawn||!s.chart||now.thing?.kind!=='marks')return;
+    f.drawn=f.pos;const c=Object.assign(laid(s),{key:s.chart.key});
+    if(stage.remark(now.thing,c)){s.chart=c;cast.refigure(s)}else{s.chart=null;s.fresh=true}
   }
   function redraw(step){step.fresh=true;step.view=(step.view||0)+1;keep(step);cast.tip()}
   // Whoever is looking at the numbers is not hurried on.
@@ -429,14 +454,16 @@
   }
   const visible=s=>!!(s.image||s.shape||s.fig||s.model||s.mechanism||s.atlas);
   // A story in time is watched to its end.
-  const reading=s=>(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000:s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000+(s.offers?.length&&!s.card?6000:0); // a step that offers ways on gives time to take one
+  const reading=s=>(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000+(s.fig.frames?(s.fig.frames.length-1)*1600+3000:0):s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000+(s.offers?.length&&!s.card?6000:0); // a step that offers ways on gives time to take one
   const sizes={small:.76,near:1,wide:1.2};
   // A picture grows only where the sentence stands beside it, never under it.
   const sized=s=>{const k=sizes[s.frame?.picture]||1,side=(look.mine?.includes('textPlace')?null:s.frame?.text)||C.worn(look,s).textPlace;return k>1&&side!=='left'&&side!=='right'?1:k};
   // The real photograph stands as a plate beside a machine, and beside any built thing whose writer asked for it.
   const plateFor=s=>(s.frame?.photo==='plate'||!!(s.mech||s.mechanism)&&s.frame?.photo!=='behind')&&!!s.photo&&!s.photo.lent&&!s.photo.logo&&!s.list;
-  const thing=s=>stage.make({size:sized(s),frame:s.image?.frame,arrive:s.arrive,plate:plateFor(s),place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.image?.mask,depth:s.image?.depth,scene:s.image?.scene,work:!!s.photo?.work,plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:s.shape,model:s.model,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
-  const same=(s,t)=>t.shape===s.shape&&t.model===s.model&&t.mechanism===(s.bare?undefined:s.mechanism)&&t.atlas===s.atlas&&t.image===s.image?.bitmap&&(s.fig?.kind==='share'||!s.fig?t.fig===s.fig:t.chart===chartOf(s));
+  const thing=s=>stage.make({size:sized(s),frame:s.image?.frame,arrive:s.arrive,plate:plateFor(s),place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.versus?null:s.image?.mask,depth:s.image?.depth,scene:s.versus?null:s.image?.scene,second:curtained(s)?s.image.second.bitmap:undefined,core2:s.versus?.photo?.core,depth2:curtained(s)?s.image.depth2:undefined,work:!!s.photo?.work,plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:s.shape,model:s.model,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
+  // A curtain stands only between a photograph and its second picture, both here, with nothing built in front.
+  const curtained=s=>!!(s.versus&&s.image?.second&&s.image.second.id===s.versus.photo?.id&&!s.fig&&!s.shape&&!s.model&&!s.mechanism);
+  const same=(s,t)=>(t.photo2?1:0)===(curtained(s)?1:0)&&t.shape===s.shape&&t.model===s.model&&t.mechanism===(s.bare?undefined:s.mechanism)&&t.atlas===s.atlas&&t.image===s.image?.bitmap&&(s.fig?.kind==='share'||!s.fig?t.fig===s.fig:t.chart===chartOf(s));
 
   // The channel never stops, so nothing may pile up: a scene that can no longer
   // be returned to gives back its pictures and is let go.
@@ -477,6 +504,8 @@
   const presets={dark:{ground:'#07090c',paper:0,ink:'#f4f2ec',dim:'rgba(244,242,236,.66)',rule:'rgba(244,242,236,.34)',trouble:'#ffc48c'},
     light:{ground:'#f3f1ec',paper:1,ink:'#1b1d20',dim:'#575b61',rule:'rgba(27,29,32,.3)',trouble:'#9a4300'}};
   let face=presets.dark;
+  // The sky last given to the stage by a figure's moment; a scene dressed anew gives it again.
+  let skyGiven=null;const calm={};
   function wear(){
     // A sentence spoken ahead of its scene is already dressed for it: its place and size do not change when the scene comes.
     const cur=now?.step||(now?.words&&cast?.step)||null;
@@ -493,6 +522,7 @@
     Object.assign(root.dataset,{theme:face.paper>.5?'light':'dark',font:w.font,place,status:w.status?'on':'off'});tinted.content=face.ground;
     stage.look({paper:face.paper,ground:face.ground,ink:face.ink,glow:w.glow,density:w.density,pace:w.pace,river:w.river==='auto'?null:w.river,side:place==='left'?1:place==='right'?-1:0,top:place==='top',image:C.imageFor(w,{paper:face.paper}),imageMine:look.mine.includes('image'),world:w.ground&&face.paper>.5?null:world,melt:w.melt,depth:w.depth,weave:w.weave,follow:w.follow,
       dress:(({hue,saturation,accent,second,light,ground,brand,brandGround,brandWeight,air})=>({air,hue,saturation,accent,second,light,ground,brand,brandGround,brandWeight}))({...w,air:world?.air})});
+    skyGiven=null;
     accent();
   }
   // The accent of the page: a chosen colour exactly, or the picture's own, made
@@ -519,6 +549,12 @@
   }
   function conduct(t){
     if(now?.step?.image?.depth&&now.thing?.kind==='photo')stage.relief(now.thing,now.step.image.depth);
+    if(now?.step?.image?.depth2&&now.thing?.photo2)stage.relief(now.thing,now.step.image.depth2,false,true);
+    if(now?.step?.fig?.frames)play(now.step,t);
+    // A moment of a figure may have its weather: the sky follows the bead to the nearest moment, the stage eases it.
+    {const f=now?.step?.fig,fr=f?.frames,own=fr?.some(m=>m.sky)&&fr[Math.round(Math.min(fr.length-1,Math.max(0,f.pos??0)))],sky=own?own.sky||now.step.world?.sky||calm:null;if(sky&&sky!==skyGiven){skyGiven=sky;stage.sky(sky)}}
+    // The answer to a dial, if it comes as new steps rather than in place, goes on air as soon as it is ready.
+    if(now?.asked!==undefined&&queue[0]&&queue[0].from==='hand'&&era>now.asked&&settled(queue[0])&&visible(queue[0])){now.asked=undefined;impatient=true}
     if(now?.step?.image?.lines&&now.thing?.kind==='photo'){stage.grow(now.thing,now.step.image.lines);if(now.step.image.around)stage.grow(now.thing,now.step.image.around,'around')}
     for(const s of queue.slice(0,5))picture(s);
     if(now?.step){picture(now.step);self.FLOW_JOURNEY?.at?.(stage.busy?0:stage.rest*1000/reading(now.step))}
@@ -561,7 +597,7 @@
       if(stage.go(now.better,{stay:true})){now.thing=now.better;now.grown=true;now.better=null}
       return;
     }
-    if(now?.step?.photo?.tour&&walk(now.step,t))return;
+    if(now?.step?.photo?.tour&&!now.step.versus&&walk(now.step,t))return;
     // In a saved journey nothing more is written: when all has been seen, it goes round again.
     if(!next){if(self.FLOW_JOURNEY&&now?.step&&rest>1500)self.FLOW_JOURNEY.more();return}
     // Two scenes in a row never show the same picture: what was built goes on
@@ -593,7 +629,7 @@
   // Depth: the sentence floats in front of the picture, so it moves a little
   // against the hand and the turning view, as anything nearer would.
   const still=matchMedia('(prefers-reduced-motion: reduce)');let hand=[0,0],float=[0,0];
-  addEventListener('pointermove',e=>{hand=[e.clientX/innerWidth*2-1,e.clientY/innerHeight*2-1]},{passive:true});
+  addEventListener('pointermove',e=>{hand=[e.clientX/innerWidth*2-1,e.clientY/innerHeight*2-1];stage.torch(e.clientX,e.clientY)},{passive:true});
   function parallax(dt){
     const [yaw,pitch]=stage.orbit,want=[-(hand[0]*7+yaw*22),-(hand[1]*4-pitch*14)],k=Math.min(1,dt*3);
     float=float.map((v,i)=>v+(want[i]-v)*k);
@@ -639,8 +675,11 @@
       if(patch.photo===null&&!s.things)s.image=null;
       if(patch.things){s.image=s.spots=s.loading=null}
       // A detail's sentence comes after its picture: it is spoken when it arrives.
-      if(patch.say&&now?.step?.id===id&&now.step.detail){if(now.step!==s)Object.assign(now.step,{say:s.say,focus:s.focus});now.step.linger=(performance.now()-now.at)/1000;cast.leave();setTimeout(()=>{if(now?.step?.id===id)cast.speak(now.step)},450)}
-      if((patch.look||patch.brand)&&now?.step?.id===id){if(now.step!==s)Object.assign(now.step,{look:s.look,brand:s.brand});wear()}
+      // So does what a writer says about a picture the viewer brought, which is on the screen before any word about it.
+      // A dial answered in place: the scene keeps its place and takes its new words and contents there.
+      if(patch.recast&&now?.step?.id===id){const n=now.step;if(n!==s)for(const k of ['say','focus','key','fig','list','code','dial','recast'])n[k]=s[k];if(patch.fig){n.chart=null;n.fresh=true}now.asked=undefined;keep(n,12);cast.leave();setTimeout(()=>{if(now?.step===n)cast.speak(n)},450);return}
+      if(patch.say&&now?.step?.id===id&&(now.step.detail||now.step.from==='viewer'&&now.step.photo?.own)){if(now.step!==s)Object.assign(now.step,{say:s.say,focus:s.focus});now.step.linger=(performance.now()-now.at)/1000;cast.leave();setTimeout(()=>{if(now?.step?.id===id)cast.speak(now.step)},450)}
+      if((patch.look||patch.brand||patch.world)&&now?.step?.id===id){if(now.step!==s)Object.assign(now.step,{look:s.look,brand:s.brand,world:s.world});wear()}
     });
     on('drop',({id})=>{trail('drop',id);queue=queue.filter(s=>s.id!==id);steps.delete(id);charted.delete(id)});
     on('turn',e=>{trail('turn',e.after,queue.map(s=>s.id).join());era=e.era;for(const s of queue)if(s.id>e.after)steps.delete(s.id);queue=queue.filter(s=>s.id<=e.after&&!s.again);if(coming){stage.drop(coming.thing);coming=null}});
@@ -677,6 +716,37 @@
     input.value='';typedAt=null;fit();
   });
   input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}if(e.key==='Escape'&&!(!input.value&&back()))input.blur()});
+
+  // ---- a picture of the viewer's own, dropped anywhere or pasted. It is drawn again before it leaves, so that only its
+  // pixels travel, never what the file carried besides (camera, place, dates, name): at most 2048 px on its longer
+  // side, over white where it is see-through. The words in the line go with it as what they ask about it.
+  const imageOf=list=>[...(list||[])].map(i=>i instanceof File?i:i.kind==='file'?i.getAsFile():null).find(f=>f&&/^image\/(?!svg)/.test(f.type));
+  async function bring(file){
+    const said=input.value.trim(),at=typedAt??now?.step?.id;
+    // Taken at once: what was waiting gives way, as for a line. Their words are not shown on their own: the scene with
+    // their picture, a moment later, carries them.
+    if(said)speak(/\p{Script=Cyrillic}/u.test(said)?'ru':'en');
+    queue=[];if(coming){stage.drop(coming.thing);coming=null}impatient=true;stage.hurry();stay(false);
+    log.said={at:performance.now(),text:said,picture:true};
+    input.value='';typedAt=null;fit();
+    try{
+      const bitmap=await createImageBitmap(file),k=Math.min(1,2048/Math.max(bitmap.width,bitmap.height)),w=Math.max(1,Math.round(bitmap.width*k)),h=Math.max(1,Math.round(bitmap.height*k));
+      const c=new OffscreenCanvas(w,h),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(bitmap,0,0,w,h);bitmap.close();
+      let blob;for(const quality of [.9,.8,.7]){blob=await c.convertToBlob({type:'image/jpeg',quality});if(blob.size<=3*2**20)break}
+      const image=await new Promise((done,fail)=>{const r=new FileReader();r.onload=()=>done(String(r.result).split(',')[1]);r.onerror=fail;r.readAsDataURL(blob)});
+      const r=await post('picture',{image,words:said,at});if(!r.ok)throw Error(r.status);
+      line.mark('data',image.length);
+    }catch{if(!input.value){input.value=said;fit()}line.link(false)}
+  }
+  // While a picture is held over the page, the line lights up and says it may be let go.
+  let inviting;
+  const invite=on=>{clearTimeout(inviting);form.classList.toggle('inviting',on);input.placeholder=on?words.letGo:'';if(on)inviting=setTimeout(()=>invite(false),220)};
+  if(!self.FLOW_JOURNEY){
+    addEventListener('dragover',e=>{if(![...e.dataTransfer?.items||[]].some(i=>i.kind==='file'&&/^image\/(?!svg)/.test(i.type)))return;e.preventDefault();e.dataTransfer.dropEffect='copy';invite(true)});
+    addEventListener('drop',e=>{const file=imageOf(e.dataTransfer?.files);if(!file)return;e.preventDefault();invite(false);bring(file)});
+    // Pasted text stays text: a picture is taken only when the clipboard holds no words, or only the file's own name.
+    addEventListener('paste',e=>{const d=e.clipboardData,file=imageOf(d?.items);if(!file)return;const typed=d.getData('text/plain').trim();if(typed&&typed!==file.name)return;e.preventDefault();bring(file)});
+  }
 
   // ---- the hand: move to look around, hold to stay, tap to go there
   const glass=$('stage');
@@ -837,7 +907,7 @@
   // and decides what to make of it.
   let looking=0;
   addEventListener('dblclick',e=>{
-    if(e.target.closest('input,textarea,button,a,form,#line'))return;
+    if(e.target.closest('input,textarea,button,a,form,#line,.thread'))return;
     const picked=String(getSelection()||'').replace(/\s+/g,' ').trim().slice(0,80);
     const host=e.target.closest('tr,li,p,dd,dt,h1,h2,h3,.tag,.mark,.leaf')||e.target;
     const around=picked?String(host.textContent||'').replace(/\s+/g,' ').trim().slice(0,400):'';
@@ -892,7 +962,7 @@
   addEventListener('pointercancel',e=>{lift(e);holding=null});
   for(const name of ['gesturestart','gesturechange'])addEventListener(name,e=>e.preventDefault());
   addEventListener('keydown',e=>{
-    if(e.target===input||e.target.closest?.('#setup')){return}
+    if(e.target===input||e.target.closest?.('#setup,.thread')){return}
     if(e.key===' '){e.preventDefault();stay(!paused)}
     // In a saved journey the arrows go along its timeline, a scene at a time.
     else if(self.FLOW_JOURNEY?.step&&(e.key==='ArrowRight'||e.key==='ArrowLeft'))self.FLOW_JOURNEY.step(e.key==='ArrowRight'?1:-1);

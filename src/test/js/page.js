@@ -22,10 +22,13 @@ const picture={data:png(360,240,(x,y)=>round(x,y)?[200,90+y*90,40,255]:[245,245,
 const tiles={data:png(1200,800,(x,y)=>(Math.floor(x*12)+Math.floor(y*8))%2?[230,150,60,255]:[60,110,190,255]),type:'image/png'};
 const domeDepth=png(128,96,(x,y)=>{const g=Math.round(255*(.05+.9*(.5+.5*Math.cos(Math.min(1,Math.hypot((x-.5)*1.3,(y-.5)*1.6)/.42)*Math.PI))));return [g,g,g,255]});
 const domeUrl='https://i.example.com/dome.png',isDome=id=>Buffer.from(id,'hex').includes('dome');
-const known=new Set();
-const pictures={search:async q=>q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
-  article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>known.has(id)?{}:null,get:async id=>isDome(id)?tiles:Buffer.from(id,'hex').includes('fish')?fish:picture,mask:async id=>isDome(id)?null:mask};
-let n=0;const heard=[],ordered=[];
+// Two photographs of one place for a curtain: the first red, the second blue, so each side is told by its colour.
+const thenUrl='https://i.example.com/then.png',nowUrl='https://i.example.com/now.png',then={data:png(400,300,(x,y)=>[210,70+y*40,50,255]),type:'image/png'},now={data:png(300,400,(x,y)=>[40,90+y*40,215,255]),type:'image/png'};
+const isPair=(id,w)=>Buffer.from(id,'hex').includes(w);
+const known=new Set(),brought=new Map();
+const pictures={bring:({type,data})=>{const id='own'+String(brought.size+1).padStart(4,'0');brought.set(id,{type,data});known.add(id);return id},search:async q=>q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:q==='square then'?[{id:Buffer.from(thenUrl).toString('hex').slice(-24),url:thenUrl,title:'The square then',author:'A',license:'CC0'}]:q==='square now'?[{id:Buffer.from(nowUrl).toString('hex').slice(-24),url:nowUrl,title:'The square now',author:'B',license:'CC BY'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
+  article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>brought.has(id)?{id,own:true}:known.has(id)?{}:null,get:async id=>brought.get(id)||(isDome(id)?tiles:isPair(id,'then')?then:isPair(id,'now')?now:Buffer.from(id,'hex').includes('fish')?fish:picture),mask:async id=>isDome(id)?null:mask};
+let n=0;const heard=[],ordered=[],attached=[];
 const thought=()=>({see:'rye',focus:'Step '+ ++n,say:'A made-up sentence number '+n+' for this check.',color:'#b06a30',door:'x',fig:{kind:'bars',unit:'g',items:[['One',n%7+2],['Two',5]]}});
 // A sentence of 120 characters with eight rows under it: together taller than some windows.
 const long={see:'rye',focus:'A long list',color:'#b06a30',say:'Eight steps take a loaf from a jar of starter to a crust that sings as it cools on the rack overnight.',
@@ -33,15 +36,29 @@ const long={see:'rye',focus:'A long list',color:'#b06a30',say:'Eight steps take 
 // A star of eight parts with long names, as a joined source draws itself: names that must give way to each other.
 const eight={focus:'Eight parts',color:'#4080c0',say:'One source and seven ways to ask it.',graph:{nodes:[['s','vkusvill.ru'],['a','products search'],['b','product details'],['c','product barcode'],['d','product analogs'],['e','products discount'],['f','recipes'],['g','shops']],
   links:[['s','a'],['s','b'],['s','c'],['s','d'],['s','e'],['s','f'],['s','g'],['a','b']]}};
+// A figure of three moments, two photographs behind a curtain, and a dial the answer depends on.
+const played={focus:'Grown',say:'Each grew, the first most of all.',color:'#c08040',fig:{kind:'bars',title:'Grown',unit:'',frames:[{at:'early',items:[['One',10],['Two',20],['Three',5]]},{at:'middle',items:[['One',40],['Two',30],['Three',10]]},{at:'late',items:[['One',90],['Two',35],['Three',20]]}]}};
+// Weather composed from numbers: heavy rain in a wind from the right with lightning; then a world with no sky; then a day whose moments each have their own.
+const rain={focus:'Rain now',say:'Heavy rain and a strong wind, 12 °C.',color:'#6080a0',world:{air:'#2a3440',sky:{fall:[{amount:.9,speed:.9,size:.3,streak:.9,sway:.1}],wind:{from:'right',strength:.5,gusts:.4},flashes:.3,dim:.4}},fig:{kind:'bars',unit:'mm',items:[['Rain',8],['Usual',2]]}};
+const calmAgain={focus:'Calm again',say:'The air is still again.',color:'#6080a0',world:{air:'#203040'},fig:{kind:'bars',unit:'m/s',items:[['Wind',1],['Gusts',2]]}};
+const day={focus:'The day',say:'Rain in the morning, sun at noon, snow by evening.',color:'#7090b0',world:{air:'#203040'},fig:{kind:'bars',title:'Wind',unit:'m/s',frames:[
+  {at:'09:00 6°',items:[['Wind',8],['Gusts',14]],sky:{fall:[{amount:.8,speed:.9,size:.3,streak:.9}],wind:{from:'left',strength:.4,gusts:.4},dim:.5}},
+  {at:'12:00 9°',items:[['Wind',3],['Gusts',5]],sky:{sun:{side:.5,height:.7,strength:.8,warmth:.3}}},
+  {at:'15:00 1°',items:[['Wind',2],['Gusts',4]],sky:{fall:[{amount:.6,speed:.12,size:.4,sway:.6}],dim:.6}}]}};
+const curtain={see:'square then',focus:'The square',say:'The same square, then and now.',color:'#a05040',versus:{see:'square now',labels:['then','now']}};
+const dial={see:'rye',focus:'Pancakes',say:'For four people: four eggs.',color:'#d8b070',list:{rows:[['Eggs','4'],['Flour','2 cups']]},dial:{ask:'For how many?',name:'people',min:1,max:12,step:1,at:4}};
 const shop={focus:'Shop',say:'Everything by department.',color:'#5d9a4a',place:{tool:'find',args:{},tabs:[['Bread',{q:'bread'}],['Fruit',{q:'fruit'}],['Fish',{q:'fish'}]],sorts:[['Popular',{sort:'p'}],['Cheap',{sort:'c'}]],basket:true}};
 const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){
-  // Eye takes the photograph of tiles, whole, without a part to lift.
-  if(name==='eye')return JSON.stringify(input).includes('A dome of tiles')?'{"pick":1,"core":[500,500],"part":null,"true":"unclear"}':'';
-  const r=(name==='hand'||name==='mind')&&input[0]==='{'?JSON.parse(input):{};heard.push([name,r]);
+  // Eye takes the photograph of tiles, whole, without a part to lift; each half of a curtain plainly shows its moment.
+  if(name==='eye')return /A dome of tiles|The square (then|now)/.test(JSON.stringify(input))?'{"pick":1,"shows":"yes","core":[500,500],"part":null,"true":"unclear"}':'';
+  // A picture of the viewer's own comes as a part beside the words.
+  const words=Array.isArray(input)?input.find(p=>p.type==='text')?.text||'':input;if(Array.isArray(input))attached.push([name,input.find(p=>p.type==='localImage')?.path]);
+  const r=(name==='hand'||name==='mind')&&words[0]==='{'?JSON.parse(words):{};heard.push([name,r]);
   // A list keeps no chart beside it: its picture is a sculpted cloud.
-  if(name==='shape'&&String(input).includes('A long list'))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
+  if(name==='shape'&&/A long list|Pancakes/.test(String(input)))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
   if(name==='build')return '{"loop":8,"bodies":[["o","O",0.23,"#e5484d",[0,0,0]],["a","H",0.17,"#f4f4f4",[[0,-1.2,0,0],[3,-0.4,0.2,0]]],["b","H",0.17,"#f4f4f4",[[0,1.2,0,0],[3,0.4,0.2,0]]]],"links":[["o","a",1,3],["o","b",1,3]],"flashes":[[3,"o"]],"beats":[[0,"They meet."],[3,"They join."]]}';
-  const list=r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
+  const list=name==='hand'&&r.viewerSet?[{inPlace:true,focus:'Pancakes',say:'For '+r.viewerSet.value+' people: '+r.viewerSet.value+' eggs.',list:{rows:[['Eggs',String(r.viewerSet.value)],['Flour',r.viewerSet.value/2+' cups']]}}]
+    :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
   for(const row of list){await new Promise(x=>setTimeout(x,60));text(JSON.stringify(row)+'\n')}
   return '';
 }})};
@@ -55,6 +72,18 @@ async function pixels(page,clip){
     for(let k=0;k<d.length;k+=4){r+=d[k];g+=d[k+1];b+=d[k+2];low=Math.min(low,(d[k]*.3+d[k+1]*.55+d[k+2]*.15)/255)}
     const n=d.length/4*255;return {r:r/n,g:g/n,b:b/n,light:(r*.3+g*.55+b*.15)/n,low};
   },b64);
+}
+// How much a part of the page changes from one moment to the next: the mean difference of its pixels in two shots, 0-255.
+async function stirred(page,clip,gap=120){
+  let sum=0;
+  for(let round=0;round<3;round++){
+    const a=(await page.screenshot({clip})).toString('base64');await page.waitForTimeout(gap);const b=(await page.screenshot({clip})).toString('base64');
+    sum+=await page.evaluate(async([a,b])=>{
+      const read=async s=>{const i=new Image();i.src='data:image/png;base64,'+s;await i.decode();const c=new OffscreenCanvas(i.width,i.height),x=c.getContext('2d');x.drawImage(i,0,0);return x.getImageData(0,0,i.width,i.height).data};
+      const p=await read(a),q=await read(b);let d=0;for(let k=0;k<p.length;k+=4)d+=Math.abs(p[k]-q[k])+Math.abs(p[k+1]-q[k+1])+Math.abs(p[k+2]-q[k+2]);return d/(p.length/4)/3;
+    },[a,b]);
+  }
+  return sum/3;
 }
 const green=c=>c.g>c.r*1.3&&c.g>c.b*1.15,rgb=s=>{const [r,g,b]=s.match(/[\d.]+/g).map(Number);return {r,g,b}};
 const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:{current:100+i,currency:'EUR'},images:['https://i.example.com/'+q+i+'.png']}));
@@ -315,6 +344,99 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         await inside(1.4);await look(1);await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--scale').trim()==='1',null,{timeout:5000});
         ok(name+': a sentence with a long list stays whole inside the window, at 100 % and at 140 %');
       }
+      // A figure of moments plays them once by itself, values gliding between them, then rests; then the bead is the viewer's.
+      {
+        const n=await page.evaluate(()=>flowLog.steps.length);await page.mouse.move(2,2);await page.fill('#line','play the data');await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='Grown'&&document.querySelector('.leaf:not(.gone) .thread.frames'),n,{timeout:20000});
+        const seen=await page.evaluate(()=>new Promise(done=>{const t=document.querySelector('.leaf:not(.gone) .thread.frames'),out=[];const tick=()=>{out.push([+t.ariaValueNow,t.ariaValueText,[...document.querySelectorAll('.tag.fig.on')].map(n=>n.textContent).join('|')]);if(out.length<90)setTimeout(tick,100);else done(out)};tick()}));
+        const values=seen.map(v=>v[0]),between=seen.filter(v=>v[0]>.05&&v[0]<1.95&&Math.abs(v[0]-Math.round(v[0]))>.1);
+        assert.ok(values.every((v,i)=>!i||v>=values[i-1]-1e-6)&&values.at(-1)===2,'the moments do not play once, forward, to the last: '+values.join(' '));
+        assert.ok(between.length>5,'no values between moments: '+JSON.stringify(seen.slice(0,30)));
+        assert.ok(seen.some(([,,tags])=>/\b(1[1-9]|2[0-9]|3[0-9])\b/.test(tags.split('|')[1]||'')),'the numbers did not glide: '+JSON.stringify(seen.map(v=>v[2]).slice(0,40)));
+        assert.equal(seen.at(-1)[1],'late');await page.waitForTimeout(2000);assert.equal(await page.evaluate(()=>+document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueNow),2,'it did not rest on the last moment');
+        // By mouse: held between two moments the values are between them; let go, it settles on the nearest.
+        const box=await page.locator('.leaf:not(.gone) .thread.frames').boundingBox(),y=box.y+box.height-13;
+        await page.mouse.move(box.x+box.width*.9,y);await page.mouse.down();await page.mouse.move(box.x+box.width*.3,y,{steps:6});await page.waitForTimeout(400);
+        const held=await page.evaluate(()=>({v:+document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueNow,name:document.querySelector('.leaf:not(.gone) .thread.frames .name').textContent,one:document.querySelectorAll('.tag.fig.on')[1]?.textContent,steps:flowLog.steps.length}));
+        assert.ok(Math.abs(held.v-.6)<.08&&held.name==='middle','the bead does not follow the hand: '+JSON.stringify(held));
+        assert.ok(+held.one>10&&+held.one<40&&+held.one!==Math.round(+held.one/10)*10,'held between moments, the values are not between them: '+JSON.stringify(held));
+        await page.mouse.up();await page.waitForFunction(()=>+document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueNow===1,null,{timeout:3000});
+        // By keys: one moment at a time.
+        await page.locator('.leaf:not(.gone) .thread.frames').focus();await page.keyboard.press('ArrowRight');await page.waitForTimeout(500);
+        const keyed=await page.evaluate(()=>({v:+document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueNow,text:document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueText,one:document.querySelectorAll('.tag.fig.on')[1]?.textContent}));
+        assert.deepEqual(keyed,{v:2,text:'late',one:'90'},'an arrow key does not go a moment on');
+        const inside=await page.locator('.leaf:not(.gone) .thread.frames').evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&b.bottom<=innerHeight});
+        assert.ok(inside,'the thread leaves the window');assert.equal(await page.evaluate(()=>flowLog.steps.length),held.steps,'moving the bead moved on to another scene');
+        await page.evaluate(()=>document.activeElement?.blur());assert.deepEqual(broken,[]);
+        ok(name+': a figure of three moments plays once with values gliding between them, rests on the last, and follows the bead by mouse and by keys');
+      }
+      // A composed sky: the stage takes the scene's numbers and the air moves with them; a scene without a sky lets it go;
+      // a figure whose moments have skies changes the weather as the bead goes through them.
+      {
+        const say=async(text,focus)=>{const n=await page.evaluate(()=>flowLog.steps.length);await page.mouse.move(2,2);await page.fill('#line',text);await page.keyboard.press('Enter');
+          await page.waitForFunction(([n,f])=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus===f&&!flowStage.busy,[n,focus],{timeout:25000}).catch(async()=>{throw Error('"'+text+'" did not come on air: '+JSON.stringify(await page.evaluate(()=>flowLog.steps.slice(-2).map(s=>s.focus))))})};
+        const sky=()=>page.evaluate(()=>flowStage.skyNow.map(v=>Math.round(v*100)/100));
+        const reach=(test,why,timeout=8000)=>page.waitForFunction(test,null,{timeout}).catch(async()=>{throw Error(why+': '+JSON.stringify(await sky()))});
+        await say('the weather','Rain now');
+        await reach(()=>{const v=flowStage.skyNow;return v[0]>.85&&v[1]>.85&&v[3]>.85&&v[20]<-.45&&v[21]>.35&&v[26]>.25&&v[28]>.35},'the sky did not take the numbers of the scene');
+        // Held on this scene, the same air is measured in rain and, once the sky is let go by hand, at rest.
+        const pause=()=>page.evaluate(()=>document.getElementById('pause').click());await pause();assert.equal(await page.evaluate(()=>flowLog.state().paused),true);
+        const clip={x:Math.round(width*.5),y:Math.round(height*.05),width:Math.round(width*.45),height:Math.round(height*.28)},wet=await stirred(page,clip);
+        await page.evaluate(()=>flowStage.sky({}));await page.waitForTimeout(5000);const dry=await stirred(page,clip);
+        await pause();assert.equal(await page.evaluate(()=>flowLog.state().paused),false);assert.equal(await page.evaluate(()=>flowLog.steps.at(-1).focus),'Rain now');
+        // The river moves by itself at rest; rain adds its own movement on top (seen: 3.7 to 5.5 more, of 6 to 8).
+        assert.ok(wet>dry*1.2&&wet-dry>1.5,'the rain does not move the air: '+JSON.stringify({wet,dry}));
+        await say('calm again','Calm again');
+        await reach(()=>{const v=flowStage.skyNow;return v.every((x,i)=>i===22||i===23||Math.abs(x)<.03)},'a scene without a sky did not bring it to rest');
+        await say('the day ahead','The day');
+        await reach(()=>{const v=flowStage.skyNow;return Math.abs(v[0]-.6)<.04&&Math.abs(v[1]-.12)<.04&&v[28]>.55},'the figure did not rest on the sky of its last moment',20000);
+        const thread=page.locator('.leaf:not(.gone) .thread.frames'),box=await thread.boundingBox(),y=box.y+box.height-13;
+        await page.mouse.move(box.x+box.width*.95,y);await page.mouse.down();await page.mouse.move(box.x+box.width*.04,y,{steps:6});
+        await reach(()=>{const v=flowStage.skyNow;return v[0]>.75&&v[1]>.85&&v[20]>.35},'dragging the bead to the morning did not bring its rain');await page.mouse.up();
+        await thread.focus();await page.keyboard.press('ArrowRight');
+        await reach(()=>{const v=flowStage.skyNow;return v[24]>.75&&v[0]<.03&&Math.abs(v[23]-.7)<.03},'the noon of the figure did not bring its sun');
+        await page.evaluate(()=>document.activeElement?.blur());assert.deepEqual(broken,[]);
+        ok(name+': a composed sky takes the scene\'s numbers and moves the air ('+wet.toFixed(1)+' against '+dry.toFixed(1)+' at rest), a scene without one lets it go, and a figure\'s moments bring their own weather as the bead moves');
+      }
+      // A curtain: two pictures in one pane; the line sweeps in once, and the bead draws it aside.
+      {
+        const n=await page.evaluate(()=>flowLog.steps.length);await page.fill('#line','a curtain');await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='The square'&&flowStage.curtain!==null&&!flowStage.busy,n,{timeout:25000})
+          .catch(async()=>{throw Error('no curtain: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1)?.focus,curtain:flowStage.curtain,kind:flowStage.thing.kind})))+JSON.stringify(app.flow.snapshot().steps.slice(-2).map(s=>[s.focus,s.photo?.id,!!s.versus])))});
+        await page.waitForFunction(()=>Math.abs(flowStage.curtain-.5)<.01,null,{timeout:6000}).catch(async()=>{throw Error('the curtain did not sweep to the middle: '+await page.evaluate(()=>flowStage.curtain))});
+        await page.locator('#pause').click();await page.waitForTimeout(600);
+        const at=async x=>{const p=await page.evaluate(x=>flowStage.onPane([x,.5]),x);return pixels(page,{x:p[0]-6,y:p[1]-6,width:12,height:12})},red=c=>c.r>c.b*1.6,blue=c=>c.b>c.r*1.6;
+        const before=[await at(.38),await at(.62)];
+        assert.ok(red(before[0])&&blue(before[1]),'each side does not show its own picture: '+JSON.stringify(before));
+        const bead=await page.locator('.thread.curtain .bead').boundingBox(),to=await page.evaluate(()=>flowStage.onPane([.9,.5]));
+        await page.mouse.move(bead.x+bead.width/2,bead.y+bead.height/2);await page.mouse.down();await page.mouse.move(to[0],bead.y+bead.height/2,{steps:8});await page.mouse.up();await page.waitForTimeout(500);
+        const after=await at(.62),split=await page.evaluate(()=>flowStage.curtain);
+        assert.ok(split>.8&&red(after),'dragging the bead did not draw the curtain aside: '+JSON.stringify({split,after}));
+        const labels=await page.$$eval('.tag.side.on',l=>l.map(n=>n.textContent));assert.deepEqual(labels.sort(),['now','then']);
+        assert.match(await page.locator('.leaf:not(.gone) .source').textContent(),/Photo: A, CC0.*Photo: B, CC BY/,'the second picture is not credited in the same line');
+        await page.locator('.thread.curtain').focus();await page.keyboard.press('Home');await page.waitForTimeout(300);assert.equal(await page.evaluate(()=>flowStage.curtain),0,'keys do not move the curtain');
+        await page.evaluate(()=>document.activeElement?.blur());await page.locator('#pause').click();assert.deepEqual(broken,[]);
+        ok(name+': a curtain sweeps in, shows each picture on its side ('+before.map(c=>c.r>c.b?'red':'blue').join(' | ')+'), and its bead draws it aside by mouse and keys');
+      }
+      // A dial: the viewer sets a value; the writer hears it and answers in place, in the same scene.
+      {
+        const n=await page.evaluate(()=>flowLog.steps.length);await page.fill('#line','a dial');await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='Pancakes'&&document.querySelector('.leaf:not(.gone) .dial .thread'),n,{timeout:25000});
+        await page.waitForTimeout(1200);const scene=await page.evaluate(()=>({id:flowLog.steps.at(-1).id,count:flowLog.steps.length,ask:document.querySelector('.leaf:not(.gone) .dial .ask').textContent,value:document.querySelector('.leaf:not(.gone) .dial .thread').ariaValueText}));
+        assert.deepEqual([scene.ask,scene.value],['For how many?','4']);
+        const box=await page.locator('.leaf:not(.gone) .dial .thread').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width,'the dial leaves the window');
+        const since=heard.length;await page.locator('.leaf:not(.gone) .dial .thread').focus();for(let i=0;i<3;i++)await page.keyboard.press('ArrowRight');
+        const set=await (async()=>{for(let t=0;t<60;t++){const h=heard.slice(since).findLast(([w,r])=>w==='hand'&&r.viewerSet);if(h)return h[1];await page.waitForTimeout(100)}})();
+        assert.deepEqual(set?.viewerSet,{name:'people',value:7},'the writer did not hear the value set');
+        await page.waitForFunction(()=>/For 7 people: 7 eggs/.test(document.querySelector('.leaf:not(.gone)')?.textContent||''),null,{timeout:9000}).catch(async()=>{throw Error('the answer did not land in place: '+await page.evaluate(()=>document.querySelector('.leaf:not(.gone)')?.textContent))});
+        const after=await page.evaluate(()=>({id:flowLog.steps.at(-1).id,count:flowLog.steps.length,rows:[...document.querySelectorAll('.leaf:not(.gone) .list li')].map(l=>l.textContent),value:document.querySelector('.leaf:not(.gone) .dial .thread')?.ariaValueText}));
+        assert.deepEqual([after.id,after.count],[scene.id,scene.count],'the answer came as a new scene');assert.deepEqual(after.rows,['Eggs7','Flour3.5 cups']);assert.equal(after.value,'7','the dial did not keep its value');
+        // By mouse, at the very end of the thread: the most it takes.
+        const again=await page.locator('.leaf:not(.gone) .dial .thread').boundingBox();await page.mouse.click(again.x+again.width-1,again.y+again.height-13);
+        await page.waitForFunction(()=>/For 12 people/.test(document.querySelector('.leaf:not(.gone)')?.textContent||''),null,{timeout:9000});
+        await page.evaluate(()=>document.activeElement?.blur());assert.deepEqual(broken,[]);
+        ok(name+': a dial set by keys and by mouse reaches the writer (7, then 12), and the answer lands in the same scene with the dial as set');
+      }
       // A photograph whose depth the server already has stands as a relief from its first frame: it bends as the view swings
       // round it, and a flat one does not. The depth is given before the picture is ever loaded, so both come together.
       if(name==='desktop'){
@@ -338,6 +460,40 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         assert.ok(deep>flat*1.5&&deep>still*3,'the relief does not bend as the view swings: '+JSON.stringify({deep,flat,still}));
         assert.deepEqual(broken,[]);await page.locator('#pause').click();assert.equal(await page.evaluate(()=>flowLog.state().paused),false);
         ok(name+': a photograph whose depth came with it stands as a relief from the start and bends as the view swings ('+deep.toFixed(3)+' against '+flat.toFixed(3)+' flat, '+still.toFixed(3)+' still)');
+      }
+      // A picture of the viewer's own, pasted or dropped, is on the screen within moments; the words in the line go with it
+      // as their question and the line is emptied. Text pasted into the line stays text.
+      if(name==='desktop'){
+        const give=(how,extra)=>page.evaluate(async([how,extra])=>{
+          const c=new OffscreenCanvas(320,240),x=c.getContext('2d');x.fillStyle='#c04020';x.fillRect(0,0,320,240);x.fillStyle='#2040c0';x.fillRect(80,60,160,120);
+          const d=new DataTransfer();if(how!=='text')d.items.add(new File([await c.convertToBlob({type:'image/png'})],'IMG_0001.png',{type:'image/png'}));if(extra)d.setData('text/plain',extra);
+          const line=document.getElementById('line'),glass=document.getElementById('stage'),send=(at,type,e)=>{at.dispatchEvent(e);return e.defaultPrevented};
+          if(how!=='drop')return {taken:send(line,'paste',new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))};
+          const over=send(glass,'dragover',new DragEvent('dragover',{dataTransfer:d,bubbles:true,cancelable:true})),inviting={on:document.getElementById('form').classList.contains('inviting'),says:line.placeholder};
+          return {over,inviting,taken:send(glass,'drop',new DragEvent('drop',{dataTransfer:d,bubbles:true,cancelable:true})),after:document.getElementById('form').classList.contains('inviting')};
+        },[how,extra]);
+        for(const [how,words] of [['paste','what is this?'],['drop','']]){
+          await page.waitForFunction(()=>!flowStage.busy,null,{timeout:9000}).catch(()=>{});await page.mouse.move(2,2);
+          await page.fill('#line',words);const n=heard.length,was=await page.evaluate(()=>flowLog.steps.at(-1)?.id),t0=Date.now(),given=await give(how);
+          assert.ok(given.taken,how+': the picture was not taken');assert.equal(await page.inputValue('#line'),'',how+': the line was not emptied');
+          if(how==='drop')assert.ok(given.over&&given.inviting.on&&given.inviting.says==='Let it go'&&!given.after,'no quiet sign that a picture may be let go here: '+JSON.stringify(given));
+          await page.waitForFunction(was=>{const s=flowLog.steps.at(-1);return s?.id!==was&&s?.by==='viewer'&&s.photo&&flowStage.thing.kind==='photo'},was,{timeout:3000}).catch(async()=>{throw Error(how+': the picture was not on air within 3 s: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1),kind:flowStage.thing.kind})))+' page errors '+broken)});
+          const onAir=Date.now()-t0;
+          const asked=await (async()=>{for(let t=0;t<60;t++){const h=heard.slice(n).find(([w,r])=>w==='hand'&&r.viewerShows);if(h)return h[1];await page.waitForTimeout(100)}})();
+          assert.ok(asked,how+': the writer was not asked about the picture');assert.equal(asked.viewerSays,words||undefined,how+': the words of the line did not go with it');
+          assert.ok(attached.some(([w,p])=>w==='hand'&&p),how+': the picture was not attached for the writer');
+          await page.waitForFunction(w=>document.querySelector('.leaf:not(.gone)')?.textContent.includes('as asked: '+(w||'nothing')),words,{timeout:9000}).catch(async()=>{throw Error(how+': the writer\'s sentence did not land on the picture: '+await page.evaluate(()=>document.querySelector('.leaf:not(.gone)')?.textContent))});
+          assert.ok(!/undefined|Photo:/.test(await page.evaluate(()=>document.querySelector('.leaf:not(.gone) .source')?.textContent||'')),how+': a credit for the viewer\'s own picture');
+          assert.deepEqual(broken,[]);ok(name+': a '+(how==='drop'?'dropped':'pasted')+' picture is on air in '+onAir+' ms, '+(words?'with "'+words+'" as its question':'with no words')+', and the writer\'s sentence lands on it');
+        }
+        // Words in the clipboard are pasted as words; a file's own name beside its picture is no words.
+        await page.fill('#line','');
+        const text=await give('text','some words'),both=await give('paste','some words');
+        assert.ok(!text.taken&&!both.taken,'pasted text was taken for a picture: '+JSON.stringify([text,both]));
+        const last=await page.evaluate(()=>flowLog.steps.at(-1)?.id);
+        await page.fill('#line','typed');const named=await give('paste','IMG_0001.png');assert.ok(named.taken&&await page.inputValue('#line')==='','a picture with only its file name was not taken');
+        await page.waitForFunction(last=>flowLog.steps.at(-1)?.id!==last&&flowLog.steps.at(-1)?.by==='viewer',last,{timeout:5000});assert.deepEqual(broken,[]);
+        ok(name+': text pasted into the line stays text; a picture with only its file name is a picture');
       }
       // Three dots in the corner open the owner's settings: the look changes at a press, the models are named, what is kept is counted.
       {
@@ -418,6 +574,68 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
             .catch(async()=>{throw Error('the replay does not stand the photograph as a relief: '+JSON.stringify(await view.evaluate(()=>({now:FLOW_JOURNEY.now,kind:flowStage.thing.kind,relief:flowLog.state().relief,missed:FLOW_JOURNEY.missed}))))});
           assert.deepEqual(seen.errors,[],'the saved journey broke');
           ok(name+': the saved journey carries the depth of its photograph, and plays it as a relief');
+        }
+        // In the replay the figure plays and follows the bead, the curtain sweeps and moves, and the dial shows its value and takes none.
+        {
+          const go=async focus=>{const i=await view.evaluate(f=>FLOW_JOURNEY.steps.findIndex(s=>s.focus===f),focus);assert.ok(i>=0,'the journey lacks '+focus);const r=await view.locator('#times').boundingBox();await view.mouse.click(r.x+(i+.5)/count*r.width,r.y+r.height/2);await view.waitForFunction(i=>FLOW_JOURNEY.now===i&&!flowStage.busy,i,{timeout:20000});await view.mouse.move(2,2)};
+          await go('Grown');await view.waitForFunction(()=>+document.querySelector('.leaf:not(.gone) .thread.frames')?.ariaValueNow===2,null,{timeout:12000}).catch(async()=>{throw Error('the replayed figure did not play: '+await view.evaluate(()=>document.querySelector('.leaf:not(.gone) .thread.frames')?.ariaValueNow))});
+          await view.locator('.leaf:not(.gone) .thread.frames').focus();await view.keyboard.press('Home');await view.waitForTimeout(400);
+          assert.equal(await view.evaluate(()=>document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueText),'early');await view.evaluate(()=>document.activeElement?.blur());
+          await go('The square');await view.waitForFunction(()=>Math.abs(flowStage.curtain-.5)<.01,null,{timeout:8000});
+          await view.locator('.thread.curtain').focus();await view.keyboard.press('End');await view.waitForTimeout(300);assert.equal(await view.evaluate(()=>flowStage.curtain),1);await view.evaluate(()=>document.activeElement?.blur());
+          await go('Pancakes');const fixed=await view.evaluate(()=>{const t=document.querySelector('.leaf:not(.gone) .dial .thread');return {fixed:t?.ariaDisabled,tab:t?.tabIndex,value:t?.ariaValueText}});
+          assert.deepEqual(fixed,{fixed:'true',tab:-1,value:'12'},'the replayed dial is not fixed at its value');
+          const box=await view.locator('.leaf:not(.gone) .dial .thread').boundingBox();await view.mouse.click(box.x+5,box.y+box.height-13);await view.waitForTimeout(400);
+          assert.equal(await view.evaluate(()=>document.querySelector('.leaf:not(.gone) .dial .thread').ariaValueText),'12','the replayed dial moved');
+          assert.deepEqual(seen.errors,[]);ok(name+': in the saved journey the figure plays and scrubs, the curtain sweeps and moves, and the dial stays at 12');
+        }
+        // In the replay the skies come back as they were: the rain's numbers, the rest after it, the weather of each moment.
+        {
+          const go=async focus=>{const i=await view.evaluate(f=>FLOW_JOURNEY.steps.findIndex(s=>s.focus===f),focus);assert.ok(i>=0,'the journey lacks '+focus);const r=await view.locator('#times').boundingBox();await view.mouse.click(r.x+(i+.5)/count*r.width,r.y+r.height/2);await view.waitForFunction(i=>FLOW_JOURNEY.now===i&&!flowStage.busy,i,{timeout:20000});await view.mouse.move(2,2)};
+          const reach=(test,why,timeout=8000)=>view.waitForFunction(test,null,{timeout}).catch(async()=>{throw Error(why+': '+JSON.stringify(await view.evaluate(()=>flowStage.skyNow.map(v=>Math.round(v*100)/100))))});
+          await go('Rain now');await reach(()=>{const v=flowStage.skyNow;return v[0]>.85&&v[20]<-.45&&v[26]>.25},'the replayed rain lacks its sky');
+          await go('Calm again');await reach(()=>flowStage.skyNow.every((x,i)=>i===22||i===23||Math.abs(x)<.03),'the replay did not let the sky go');
+          await go('The day');await reach(()=>Math.abs(flowStage.skyNow[0]-.6)<.04,'the replayed figure did not rest on its last sky',20000);
+          await view.locator('.leaf:not(.gone) .thread.frames').focus();await view.keyboard.press('Home');
+          await reach(()=>flowStage.skyNow[0]>.75&&flowStage.skyNow[1]>.85,'the replayed figure did not bring its morning rain');await view.evaluate(()=>document.activeElement?.blur());
+          assert.deepEqual(seen.errors,[]);ok(name+': in the saved journey the rain, the calm after it and the weather of each moment come back');
+        }
+        // The name of the next scene by its ring never lies on the foot: the timeline and the credit under it.
+        {
+          const lying=()=>view.evaluate(()=>{const f=document.querySelector('body>footer').getBoundingClientRect();return [...document.querySelectorAll('.mark.door.on')].filter(n=>{const r=n.getBoundingClientRect(),b=n.querySelector('b')?.getBoundingClientRect();return Math.max(r.bottom,b?.bottom||0)>f.top+1}).map(n=>n.textContent)});
+          // The ring and the name come once a scene has rested and the next is there; a scene without them is passed by.
+          // It is made whether or not it may show: here it may already stand low, where the fix keeps it hidden.
+          let door=false;for(let i=0;i<8&&!door;i++){door=await view.waitForFunction(()=>[...document.querySelectorAll('.mark.door')].some(n=>n.style.transform),null,{timeout:14000}).then(()=>true,()=>false);if(!door){await view.keyboard.press('ArrowRight');await view.mouse.move(2,2)}}
+          if(!door)throw Error('no name of the next scene was shown in the replay: '+JSON.stringify(await view.evaluate(()=>({now:FLOW_JOURNEY.now,kind:flowStage.thing.kind,doors:[...document.querySelectorAll('.mark.door')].map(n=>n.className+' '+n.style.transform)}))));
+          // The foot is made to reach over the ring: the name must give way, not lie on it.
+          const at=await view.evaluate(()=>new DOMMatrix([...document.querySelectorAll('.mark.door')].find(n=>n.style.transform).style.transform).f);
+          await view.evaluate(at=>{document.querySelector('body>footer').style.minHeight=Math.ceil(innerHeight-at+12)+'px'},at);
+          const found=[];for(let i=0;i<12;i++){await view.waitForTimeout(150);found.push(...await lying())}
+          await view.evaluate(()=>{document.querySelector('body>footer').style.minHeight=''});
+          assert.deepEqual(found,[],'the name of the next scene lies on the foot');assert.deepEqual(await lying(),[]);
+          ok(name+': in the saved journey the name of the next scene keeps clear of the timeline and its credit');
+        }
+        // A question of three lines keeps the credit inside the window, and the sentence (with its dial) clear of the foot.
+        {
+          await view.evaluate(()=>FLOW_JOURNEY.asked('A question long enough to need three lines in the line at the bottom: how did the people of every continent live, move and grow from 1950 to 2020, and why?',true));
+          await view.waitForTimeout(1500);
+          const fits=await view.evaluate(()=>{const made=document.querySelector('.made').getBoundingClientRect(),foot=document.querySelector('body>footer').getBoundingClientRect(),leaf=document.querySelector('.leaf:not(.gone)')?.getBoundingClientRect();return {made:made.bottom,height:innerHeight,foot:foot.top,leaf:leaf?.bottom,lines:Math.round(document.getElementById('line').scrollHeight/24)}});
+          assert.ok(fits.lines>=3,'the question is not three lines: '+JSON.stringify(fits));
+          assert.ok(fits.made<=fits.height,'the credit leaves the window: '+JSON.stringify(fits));assert.ok(fits.leaf===undefined||fits.leaf<=fits.foot+1,'the sentence lies on the foot: '+JSON.stringify(fits));
+          ok(name+': in the saved journey a question of three lines keeps the credit inside the window and the sentence above the foot');
+        }
+        // A saved journey takes no pictures: a drop or a paste there does nothing.
+        {
+          const before=await view.evaluate(()=>{window.posted=[];const real=fetch;window.fetch=(u,...a)=>{posted.push(String(u));return real(u,...a)};return flowLog.steps.length});
+          const left=await view.evaluate(async()=>{
+            const c=new OffscreenCanvas(64,64),d=new DataTransfer();c.getContext('2d').fillRect(0,0,8,8);d.items.add(new File([await c.convertToBlob({type:'image/png'})],'x.png',{type:'image/png'}));
+            const e=[new DragEvent('dragover',{dataTransfer:d,bubbles:true,cancelable:true}),new DragEvent('drop',{dataTransfer:d,bubbles:true,cancelable:true}),new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true})];
+            for(const x of e)document.getElementById('stage').dispatchEvent(x);return e.every(x=>!x.defaultPrevented);
+          });
+          await view.waitForTimeout(1500);
+          const after=await view.evaluate(()=>({posted:posted.filter(u=>/picture/.test(u)),inviting:document.getElementById('form').classList.contains('inviting'),viewer:flowLog.steps.filter(s=>s.by==='viewer'&&!FLOW_JOURNEY.steps.some(j=>j.id===s.id)).length}));
+          assert.ok(left&&!after.posted.length&&!after.inviting&&!after.viewer,'the saved journey took a picture: '+JSON.stringify(after));assert.deepEqual(seen.errors,[]);
+          ok(name+': a drop or a paste in the saved journey does nothing ('+before+' scenes seen)');
         }
         // Everything the page asked of its pictures was in the journey: no outline or picture is missing.
         assert.deepEqual(await view.evaluate(()=>FLOW_JOURNEY.missed),[]);await view.close();

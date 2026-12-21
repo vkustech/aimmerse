@@ -14,7 +14,9 @@ const key=(id,part)=>id+(part?'|'+part.map(v=>v.toFixed(3)).join(','):'');
 // era, the artist (the credit names the maker), the handle of a page's picture (guest), the source's own records
 // and anything not named here stay behind.
 const shownOf=['id','from','focus','say','work','color','river','map','fig','list','code','photo','shape','model','mechanism',
-  'place','things','source','frame','move','arrive','key','look','world','brand','brief','detail','bare','cut','tongue','question'];
+  'place','things','source','frame','move','arrive','key','look','world','brand','brief','detail','bare','cut','tongue','question',
+  // The second picture of a curtain with its two labels; a dial, shown at the value it had (a replay answers nobody).
+  'versus','dial'];
 // A note that the page only asks "was there one?" of: the page waits for what it ordered, the words stay behind.
 const ordered=['form','mech','build'];
 // What of a thing on a shelf the page shows or opens; the record, the source it came from and the rest stay behind.
@@ -129,6 +131,9 @@ async function journey({steps,look,language='en',version='',own=[],pictures,tile
         masks[t.picture]=m?b64(m.data):null;
       }
     }
+    // The second picture of a curtain comes with its depth, as the first does; the page asks no outline of it.
+    const v=s.versus?.photo;await take(v?.id);
+    if(v?.id&&photos[v.id]&&depths[v.id]===undefined&&bytes<most){const d=await Promise.resolve(pictures.depth?.(v.id)).catch(()=>null);if(d)depths[v.id]=b64(d.data)}
     const p=s.photo;
     // The depth the page measured for a photograph goes along: the journey has no model to measure it again.
     if(p?.id&&photos[p.id]&&depths[p.id]===undefined&&bytes<most){const d=await Promise.resolve(pictures.depth?.(p.id)).catch(()=>null);if(d)depths[p.id]=b64(d.data)}
@@ -143,7 +148,9 @@ async function journey({steps,look,language='en',version='',own=[],pictures,tile
     }
   }
   // A scene whose picture is gone cannot be shown as it was: it is left out, not shown bare.
-  const shown=scenes.filter(s=>!(s.photo?.id&&!photos[s.photo.id])).map(s=>s.things?{...s,things:s.things.filter(t=>!t.picture||photos[t.picture])}:s).filter(s=>!s.things||s.things.length||s.photo);
+  // A curtain whose second picture is gone is one picture, as it would have been without it.
+  const shown=scenes.filter(s=>!(s.photo?.id&&!photos[s.photo.id])).map(s=>s.things?{...s,things:s.things.filter(t=>!t.picture||photos[t.picture])}:s).filter(s=>!s.things||s.things.length||s.photo)
+    .map(s=>s.versus&&!photos[s.versus.photo?.id]?(({versus,...rest})=>rest)(s):s);
   for(const path of tilesFor(shown,tiles,asked,valid)){
     if(bytes>most)break;
     const data=await Promise.resolve(tile(path)).catch(()=>null);if(!data)continue;

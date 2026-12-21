@@ -24,22 +24,24 @@ const Figures=(()=>{
     return node?.c?{list:node.c,node,path}:{list:f.items,node:null,path:[]};
   }
   const total=list=>list.reduce((s,i)=>s+i.v,0);
-  // What does not fit is gathered, and can itself be opened.
-  function most(list,n,rest){
+  // What does not fit is gathered, and can itself be opened. A figure that plays keeps its names in one order, none
+  // gathered and none left out at zero: a mark that came and went would jump.
+  function most(list,n,rest,still){
+    if(still)return list;
     const s=[...list].sort((a,b)=>b.v-a.v).filter(i=>i.v>0);
     if(s.length<=n+1)return s;
     const tail=s.slice(n);return [...s.slice(0,n),{n:rest+' ('+tail.length+')',v:total(tail),c:tail,rest:true}];
   }
   function painter(f,path){
-    const list=path[0]?.rest?path[0].c:f.items||[],order=tree(f)?[...list].sort((a,b)=>b.v-a.v).map(i=>i.n):[],in1=path[0]?.rest?path[1]:path[0];
+    const list=path[0]?.rest?path[0].c:f.items||[],order=tree(f)?(f.frames?list:[...list].sort((a,b)=>b.v-a.v)).map(i=>i.n):[],in1=path[0]?.rest?path[1]:path[0];
     const own=n=>{const i=order.indexOf(n);return rgb(i>=0&&i<hues.length?hues[i]:grey)};
     // Inside one part everything keeps its hue; larger is lighter.
     return (name,rank=0,of=1)=>in1?shade(own(in1.n),1.10-.62*(of>1?rank/(of-1):0)):own(name);
   }
-  // Squarified: rows are added while they bring the tiles closer to squares.
+  // Squarified: rows are added while they bring the tiles closer to squares. A part at zero keeps a hair of room.
   function tiles(list,x,y,w,h){
     const out=[],sum=total(list);if(!sum||w<=0||h<=0)return out;
-    const k=w*h/sum;let rest=list.map(i=>({i,a:i.v*k}));
+    const k=w*h/sum;let rest=list.map(i=>({i,a:Math.max(i.v,sum*1e-4)*k}));
     while(rest.length){
       const side=Math.min(w,h),worst=r=>{const s=r.reduce((q,c)=>q+c.a,0);return Math.max(...r.map(c=>Math.max(side*side*c.a/(s*s),s*s/(side*side*c.a))))};
       let row=[rest[0]],n=1;while(n<rest.length&&worst([...row,rest[n]])<=worst(row)){row.push(rest[n]);n++}
@@ -68,17 +70,30 @@ const Figures=(()=>{
     }
     return placed;
   }
+  // A figure that plays, at a place p between its moments (0 .. the last): every value between its two neighbours.
+  // ease: the values glide out of one moment and settle into the next, as when it plays by itself.
+  function at(f,p,ease){
+    const fr=f.frames,i=Math.min(fr.length-2,Math.max(0,Math.floor(p))),u0=Math.min(1,Math.max(0,p-i)),u=ease?u0*u0*(3-2*u0):u0,a=fr[i],b=fr[i+1],mix=(x,y)=>x+(y-x)*u;
+    if(f.kind==='scatter')return {...f,points:a.points.map((q,k)=>{const r=b.points[k];return {n:q.n,x:mix(q.x,r.x),y:mix(q.y,r.y),...(q.size||r.size?{size:mix(q.size||0,r.size||0)}:{})}})};
+    return {...f,items:a.items.map((q,k)=>({n:q.n,v:mix(q.v,b.items[k].v)}))};
+  }
+  // What a playing figure reaches at any of its moments: its scale stays the same throughout, so a change is seen as one.
+  function peak(f){
+    if(!f.frames)return null;
+    if(f.kind==='scatter'){const all=f.frames.flatMap(m=>m.points);return {xs:all.map(p=>p.x),ys:all.map(p=>p.y),size:Math.max(0,...all.map(p=>p.size||0))}}
+    const values=f.frames.flatMap(m=>m.items.map(i=>i.v));return {high:Math.max(...values)||1,sum:Math.max(...f.frames.map(m=>total(m.items)))||1,values};
+  }
   const nice=(span,n)=>{const p=10**Math.floor(Math.log10(span/n)),e=span/n/p;return (e<1.5?1:e<3.5?2:e<7.5?5:10)*p};
   let pen;
   const wide=(text,size,weight=500)=>{pen??=new OffscreenCanvas(8,8).getContext('2d');pen.font=weight+' '+size+'px '+getComputedStyle(document.body).fontFamily;return pen.measureText(text).width};
 
   // px: how many units one page pixel takes.
   function layout(f,{form,path=[],w,h,px,say,show,own:lead}){
-    const marks=[],texts=[],all=forms(f);form=all.includes(form)?form:all[0];
+    const marks=[],texts=[],all=forms(f),top=peak(f),still=!!top;form=all.includes(form)?form:all[0];
     const open=inside(f,path),paint=painter(f,open.path),
       // One measure needs one colour: the subject's own for the largest, the same
       // hue held back for the rest. Many colours would promise a meaning they lack.
-      ink=(()=>{if(!/^#[0-9a-f]{6}$/i.test(lead||''))return;const c=rgb(lead),top=Math.max(...c,.01);return c.map(v=>.06+v/top*.82)})(),measure=(i,at,list,high)=>ink&&!open.path.length?ink.map(v=>v*(i.v>=high*.999?1:.60)+(i.v>=high*.999?0:.05)):paint(i.n,at,list.length),whole=tree(f)?total(open.list):0,gap=2.4*px;
+      ink=(()=>{if(!/^#[0-9a-f]{6}$/i.test(lead||''))return;const c=rgb(lead),top=Math.max(...c,.01);return c.map(v=>.06+v/top*.82)})(),measure=(i,at,list,high)=>ink&&!open.path.length?ink.map(v=>v*(first(i,at,high)?1:.60)+(first(i,at,high)?0:.05)):paint(i.n,at,list.length),first=(i,at,high)=>still?at===0:i.v>=high*.999,whole=tree(f)?total(open.list):0,gap=2.4*px;
     const share=v=>whole?v/whole:0;
     function mark(t,p,c,item,{alpha=1,quiet=false,weight}={}){marks.push({t,p:[...p,0,0,0,0,0,0].slice(0,6),c,alpha,quiet,item,weight});return marks.length-1}
     const item=(i,extra={})=>({name:i.n,value:i.v,share:share(i.v),path:[...open.path,...(extra.under||[]),i],opens:!!i.c?.length,node:i,...extra});
@@ -95,8 +110,8 @@ const Figures=(()=>{
       return false;
     }
     if(form==='treemap'){
-      const list=most(open.list,open.path.length?18:9,say.rest);
-      for(const g of tiles(list,-w/2,-h/2,w,h)){
+      const list=most(open.list,open.path.length?18:9,say.rest,still),grown=still?Math.sqrt(total(list)/top.sum):1;
+      for(const g of tiles(list,-w*grown/2,-h*grown/2,w*grown,h*grown)){
         const at=list.indexOf(g.i),c=g.i.rest&&!open.path.length?rgb(grey):paint(g.i.n,at,list.length),X=g.x+gap/2,Y=-(g.y+gap/2),gw=g.w-gap,gh=g.h-gap,head=21*px;
         const room=g.i.c?.length>1&&gw>74*px&&gh>64*px&&!g.i.rest;
         if(!room){const k=mark(RECT,[X+gw/2,Y-gh/2,gw/2,gh/2],c,item(g.i));label(g.i,k,X+gw/2,Y-gh/2,gw,gh,{corner:true});continue}
@@ -111,7 +126,7 @@ const Figures=(()=>{
       }
     }
     if(form==='rings'){
-      const list=most(open.list,8,say.rest),two=list.some(i=>i.c?.length>1&&!i.rest),side=Math.min(150*px,w*.24),R=Math.min(h/2-6*px,w/2-side),r0=R*(two?.36:.58),r1=two?R*.68:R,names=[];let a=0;
+      const list=most(open.list,8,say.rest,still),two=list.some(i=>i.c?.length>1&&!i.rest),side=Math.min(150*px,w*.24),R=Math.min(h/2-6*px,w/2-side),r0=R*(two?.36:.58),r1=two?R*.68:R,names=[];let a=0;
       for(const [at,i] of list.entries()){
         const d=share(i.v)*TAU,c=i.rest&&!open.path.length?rgb(grey):paint(i.n,at,list.length),cut=q=>Math.min(d*.3,gap/q),k=mark(ARC,[r0,r1-gap/2,a+cut(r1)/2,a+d-cut(r1)/2],c,item(i));
         const mid=a+d/2,pc=Math.round(share(i.v)*100);
@@ -131,13 +146,13 @@ const Figures=(()=>{
       text(show(whole),0,0,{size,weight:600,sub:open.node?open.node.n:say.whole});
     }
     if(form==='bubbles'){
-      const list=most(open.list,open.path.length?22:14,say.rest),ps=packed(list,w/h),x0=Math.min(...ps.map(p=>p.x-p.r)),x1=Math.max(...ps.map(p=>p.x+p.r)),y0=Math.min(...ps.map(p=>p.y-p.r)),y1=Math.max(...ps.map(p=>p.y+p.r)),k=Math.min(w/(x1-x0),h/(y1-y0))*.985;
-      for(const p of ps){const at=list.indexOf(p.i),x=(p.x-(x0+x1)/2)*k,y=(p.y-(y0+y1)/2)*k,r=p.r*k-gap/2,m=mark(DISC,[x,y,r],p.i.rest&&!open.path.length?rgb(grey):paint(p.i.n,at,list.length),item(p.i));label(p.i,m,x,y,r*1.56,r*1.1)}
+      const list=most(open.list,open.path.length?22:14,say.rest,still),ps=packed(list,w/h),x0=Math.min(...ps.map(p=>p.x-p.r)),x1=Math.max(...ps.map(p=>p.x+p.r)),y0=Math.min(...ps.map(p=>p.y-p.r)),y1=Math.max(...ps.map(p=>p.y+p.r)),k=Math.min(w/(x1-x0),h/(y1-y0))*.985*(still?Math.sqrt(total(list)/top.sum):1);
+      for(const p of ps){const at=list.indexOf(p.i),x=(p.x-(x0+x1)/2)*k,y=(p.y-(y0+y1)/2)*k,r=Math.max(0,p.r*k-gap/2),m=mark(DISC,[x,y,r],p.i.rest&&!open.path.length?rgb(grey):paint(p.i.n,at,list.length),item(p.i));label(p.i,m,x,y,r*1.56,r*1.1)}
     }
     if(form==='bars'||form==='radial'){
-      const n=form==='radial'?7:Math.max(3,Math.min(12,Math.floor(h/(30*px)))),list=f.ordered&&open.list.length<=n+1?open.list:most(open.list,n,say.rest),high=f.unit==='%'&&!open.path.length?Math.max(100*(list.every(i=>i.v<=100)&&total(list)<=101?0:1),...list.map(i=>i.v)):Math.max(...list.map(i=>i.v));
+      const n=form==='radial'?7:Math.max(3,Math.min(12,Math.floor(h/(30*px)))),list=still||f.ordered&&open.list.length<=n+1?open.list:most(open.list,n,say.rest),high=f.unit==='%'&&!open.path.length?Math.max(100*(list.every(i=>i.v<=100)&&total(list)<=101?0:1),...list.map(i=>i.v),still?top.high:0):still?top.high:Math.max(...list.map(i=>i.v));
       if(form==='bars'){
-        const step=Math.min(h/list.length,84*px),s=Math.min(21,Math.max(13,step/px*.34)),left=Math.min(w*.40,Math.max(...list.map(i=>wide(i.n,s)))*px+14*px),right=Math.max(...list.map(i=>wide(show(i.v),s,600)))*px+12*px,long=w-left-right,thick=Math.min(step*.5,36*px),y0=(list.length-1)/2*step;
+        const step=Math.min(h/list.length,84*px),s=Math.min(21,Math.max(13,step/px*.34)),left=Math.min(w*.40,Math.max(...list.map(i=>wide(i.n,s)))*px+14*px),right=Math.max(...(still?top.values:list.map(i=>i.v)).map(v=>wide(show(v),s,600)))*px+12*px,long=w-left-right,thick=Math.min(step*.5,36*px),y0=(list.length-1)/2*step;
         for(const [at,i] of list.entries()){
           const y=y0-at*step,l=Math.max(3*px,long*i.v/high),x=-w/2+left,k=mark(RECT,[x+l/2,y,l/2,thick/2,1],i.rest&&!open.path.length?rgb(grey):measure(i,at,list,Math.max(...list.map(q=>q.v))),item(i));
           let t=i.n;while(t.length>3&&wide(t,s)*px>left-12*px)t=t.slice(0,-2).trimEnd()+'…';
@@ -173,7 +188,7 @@ const Figures=(()=>{
       return {form,all,marks,texts,columns,frame:[x0,yy0,x1,yy1],path:[],w,h,px};
     }
     if(form==='scatter'){
-      const xs=f.points.map(p=>p.x),ys=f.points.map(p=>p.y),pad=(l,r)=>[l-(r-l)*.06,r+(r-l)*.06],[a,b]=pad(Math.min(...xs),Math.max(...xs)),[c,d]=pad(Math.min(...ys),Math.max(...ys)),left=64*px,x0=-w/2+left,y0=-h/2+50*px,x1=w/2-10*px,y1=h/2-24*px,X=v=>x0+(v-a)/((b-a)||1)*(x1-x0),Y=v=>y0+(v-c)/((d-c)||1)*(y1-y0),big=Math.max(...f.points.map(p=>p.size||0));
+      const xs=still?top.xs:f.points.map(p=>p.x),ys=still?top.ys:f.points.map(p=>p.y),pad=(l,r)=>[l-(r-l)*.06,r+(r-l)*.06],[a,b]=pad(Math.min(...xs),Math.max(...xs)),[c,d]=pad(Math.min(...ys),Math.max(...ys)),left=64*px,x0=-w/2+left,y0=-h/2+50*px,x1=w/2-10*px,y1=h/2-24*px,X=v=>x0+(v-a)/((b-a)||1)*(x1-x0),Y=v=>y0+(v-c)/((d-c)||1)*(y1-y0),big=still?top.size:Math.max(...f.points.map(p=>p.size||0));
       for(const [s,e,at,vertical] of [[a,b,X,false],[c,d,Y,true]]){const st=nice((e-s)||1,4);for(let v=Math.ceil(s/st)*st+0;v<=e;v=Math.round((v+st)/st)*st+0){vertical?mark(LINE,[x0,at(v),x1,at(v),.5*px],rgb('#8a8880'),null,{alpha:.36,quiet:true,weight:.02}):0;vertical?text(show(v,''),x0-8*px,at(v),{size:13,dim:true,ax:-1}):text(show(v,''),at(v),y0-8*px,{size:13,dim:true,ay:0})}}
       text(f.y,x0,y1+20*px,{size:14,ax:0,dim:true});text(f.x,x1,-h/2+9*px,{size:14,ax:-1,dim:true});
       for(const p of [...f.points].sort((q,r)=>(r.size||0)-(q.size||0))){const r=(big?5+15*Math.sqrt((p.size||0)/big):6)*px,k=mark(DISC,[X(p.x),Y(p.y),r],rgb(hues[0]),{name:p.n,dot:true,rows:[[f.x,show(p.x,'')],[f.y,show(p.y,'')],...(p.size?[[f.sizeName||'',show(p.size,'')]]:[])]},{weight:2});text(p.n,X(p.x)+r+6*px,Y(p.y),{size:13,ax:0,mark:k,free:true})}
@@ -214,6 +229,6 @@ const Figures=(()=>{
     if(f.kind==='flow')return {head:['',''],rows:f.links.map(l=>[l.from+' → '+l.to,l.v])};
     const {list}=inside(f,path),sum=total(list);return {head:['','','%'],rows:[...list].sort((a,b)=>b.v-a.v).map(i=>[i.n,i.v,sum?Math.round(i.v/sum*1000)/10:0]),share:true};
   }
-  return {layout,hit,column,forms,inside,rows,tiles,packed,hues,types:{RECT,ARC,DISC,LINE,BAND}};
+  return {layout,at,peak,hit,column,forms,inside,rows,tiles,packed,hues,types:{RECT,ARC,DISC,LINE,BAND}};
 })();
 if(typeof module!=='undefined')module.exports=Figures;

@@ -6,6 +6,7 @@ import {parseArgs} from 'node:util';
 import {spawn,spawnSync} from 'node:child_process';
 import {start} from './server.js';
 import {models as claude,chosen} from './claude.js';
+import {models as router} from './router.js';
 import {split} from './args.js';
 
 const usage=`Usage: aimmerse [options] [prompt]
@@ -16,14 +17,27 @@ Whatever follows the options is a prompt, the first thing said to it:
   aimmerse --fresh how does a sextant work
 
 Options:
-  --llm <name>     who writes: codex (default) or claude
+  --llm <name>     who writes: codex (default), claude, or api: any endpoint
+                   that speaks the OpenAI chat API (a router, a gateway, a
+                   local server)
+  --api <url>      that endpoint, up to "/v1": https://openrouter.ai/api/v1,
+                   http://localhost:11434/v1 ... (implies --llm api; or set
+                   AIMMERSE_API_URL). Its key is read from AIMMERSE_API_KEY,
+                   never from the command line
   --model <id>     the model that writes and builds
                    (codex: gpt-6.2-sol, claude: claude-opus-5-5)
   --eye-model <id> the quick model that looks at pictures, searches and names
                    (codex: gpt-6.1-terra, claude: claude-haiku-5-5)
+                   With api, --model is required and both are named as the
+                   endpoint names them; the eye must take pictures as input
+                   and is the writing model unless another is given
+  --web-model <id> with api: a model of the endpoint that searches the web by
+                   itself. Without one nothing is searched; pages, pictures
+                   and sources are read directly all the same
   --port <n>       port on 127.0.0.1 (default 4319, or a free one if taken)
   --config <file>  JSON configuration: a live source, keys, references,
                    models: {"mind":id,"hand":id,"eye":id},
+                   api: {"url":...,"key":...,"web":id,"headers":{...}},
                    sources: [{"url":"https://.../mcp","headers":{...}}] are
                    MCP sources prepared with their access; the viewer opens
                    one by naming its address
@@ -34,6 +48,7 @@ Options:
                    (default $AIMMERSE_DOWNLOADS or ~/Downloads)
   --fresh          start from an empty screen instead of the last steps
   --no-open        print the address without opening the browser
+  --no-depth       leave photographs flat: fetch no depth model (see below)
   --quiet          print only the address, not what the models, pictures
                    and sources are doing
   -v, --version    print the version
@@ -44,8 +59,15 @@ small open model does it in the browser; it is fetched once (20 MB) into the
 data folder. AIMMERSE_CUT=off does without, AIMMERSE_CUT=model uses the model
 on macOS too. GITHUB_TOKEN, if set, lifts GitHub's hourly reading limit.
 
+Photographs get their depth from a second small open model that runs in the
+browser. It is fetched once (27 MB from huggingface.co, and its runtime, 15 MB
+from cdn.jsdelivr.net) into the data folder, and each file is checked before
+it is used. --no-depth or AIMMERSE_DEPTH=off does without.
+
 Requires Node.js 22.12+ and a browser with WebGL 2. With codex: a signed-in
-Codex CLI. With claude: ant auth login, or ANTHROPIC_API_KEY.`;
+Codex CLI. With claude: ant auth login, or ANTHROPIC_API_KEY (ANTHROPIC_BASE_URL
+points it at a gateway). With api: the endpoint's address and, if it wants
+one, its key.`;
 
 // A port that is taken by something else is no reason not to start.
 const free=port=>new Promise(resolve=>{
@@ -59,7 +81,7 @@ function browse(url){
 }
 async function main(argv=process.argv.slice(2)){
   let values;
-  const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},downloads:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},open:{type:'boolean',default:true},debug:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
+  const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},downloads:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},depth:{type:'boolean',default:true},api:{type:'string'},'web-model':{type:'string'},open:{type:'boolean',default:true},debug:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
   // Options come first; what follows them is the first thing said to the channel.
   const {head,prompt}=split(argv,options);
   try{({values}=parseArgs({args:head,allowNegative:true,options}))}
@@ -73,7 +95,9 @@ async function main(argv=process.argv.slice(2)){
   // What happens is told here, line by line, unless asked to be quiet.
   const log=!values.quiet;
   if(log)for(const name of ['log','warn']){const say=console[name].bind(console);console[name]=(...a)=>say(new Date().toTimeString().slice(0,8),...a)}
-  if(!['codex','claude'].includes(values.llm)){console.error('--llm must be codex or claude');return 2}
+  // An address given is the wish to use it.
+  if(values.api)values.llm='api';
+  if(!['codex','claude','api'].includes(values.llm)){console.error('--llm must be codex, claude or api');return 2}
   // Which model plays which part: the configuration first, the command line over it.
   const id=v=>typeof v==='string'&&/^[\w.:/-]{2,80}$/.test(v)?v:undefined,names={};
   for(const part of ['mind','hand','eye'])if(id(config.models?.[part]))names[part]=config.models[part];
@@ -82,6 +106,17 @@ async function main(argv=process.argv.slice(2)){
   // Without a writer nothing can be written: check it before going on air.
   let models;
   if(values.llm==='codex'&&spawnSync('codex',['--version'],{stdio:'ignore'}).error){console.error('The Codex CLI was not found. Install it and sign in (codex login), then start again.');return 1}
+  if(values.llm==='api'){
+    const api=config.api&&typeof config.api==='object'?config.api:{},url=values.api||api.url||process.env.AIMMERSE_API_URL;
+    if(!url){console.error('--llm api needs the address of the endpoint: --api <url>, or AIMMERSE_API_URL');return 2}
+    if(!names.mind&&!names.hand){console.error('--llm api needs --model: the writing model, as the endpoint names it');return 2}
+    names.mind??=names.hand;names.hand??=names.mind;names.eye??=names.mind;
+    const web=values['web-model']||api.web;if(web&&!id(web)){console.error('--web-model needs a model id');return 2}
+    models=router({url,key:process.env.AIMMERSE_API_KEY||api.key,writer:names.mind,eye:names.eye,web,headers:api.headers&&typeof api.headers==='object'?api.headers:{},effort:api.effort===true,debug:log});
+    try{await models.check()}
+    catch(error){console.error(error.message+'\nCheck --api and AIMMERSE_API_KEY.');return 1}
+    if(log)console.log('The endpoint is '+new URL(url).host+(web?'; searches with '+web:'; no model searches the web'));
+  }
   if(values.llm==='claude'){
     models=claude({debug:log});
     try{await models.check()}
@@ -89,7 +124,7 @@ async function main(argv=process.argv.slice(2)){
   }
   const port=wanted&&!await free(wanted)?0:wanted;
   if(port!==wanted)console.log('Port '+wanted+' is taken; using another one.');
-  const app=await start({port,debug:log,llm:values.llm,names,...(models?{models}:{}),config,...(values.data?{data:values.data}:{}),...(values.downloads?{downloads:values.downloads}:{}),...(values.fresh?{memory:null}:{}),...(prompt?{say:prompt.slice(0,8000)}:{})});
+  const app=await start({port,debug:log,depth:values.depth,llm:values.llm,names,...(models?{models}:{}),config,...(values.data?{data:values.data}:{}),...(values.downloads?{downloads:values.downloads}:{}),...(values.fresh?{memory:null}:{}),...(prompt?{say:prompt.slice(0,8000)}:{})});
   console.log('On air '+app.url);
   if(log){const writes=values.llm==='claude'?chosen('mind',names.mind):names.mind||'gpt-6.2-sol',looks=values.llm==='claude'?chosen('eye',names.eye):names.eye||'gpt-6.1-terra';console.log('Writes with '+values.llm+': '+writes+', looks with '+looks)}
   if(prompt&&log)console.log('Will ask: '+(prompt.length>90?prompt.slice(0,90)+'…':prompt));

@@ -25,7 +25,7 @@ const parts={
 // What each ability needs: the runtime is shared.
 const runs=['ort.wasm.min.js','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm'];
 const needs={outline:{files:[...runs,'u2netp.onnx'],telling:'Fetching the model that outlines subjects on this computer (20 MB, once)…',sorry:'Subjects will not be outlined for now: '},
-  depth:{files:[...runs,'depth.onnx'],telling:'Fetching the model that gives photographs their depth (27 MB, once)…',sorry:'Photographs will stay flat for now: '}};
+  depth:{files:[...runs,'depth.onnx'],telling:'Fetching the model that gives photographs their depth, once: 27 MB from huggingface.co and its runtime from cdn.jsdelivr.net (--no-depth does without)…',sorry:'Photographs will stay flat for now: '}};
 async function download(url){
   const res=await fetch(url,{redirect:'follow',signal:AbortSignal.timeout(180000)});
   if(!res.ok)throw Error(new URL(url).hostname+' answered '+res.status);
