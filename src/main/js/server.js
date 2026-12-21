@@ -57,16 +57,19 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   const prefix='/'+secret+'/',clients=new Set();
   // kit.js is mechanism.cjs itself: one definition for the server, the page and its worker.
   const fileOf=f=>f==='kit.js'?join(import.meta.dirname,'mechanism.cjs'):join(webapp,f);
+  // Both the live page and offline journeys carry the same favicon.
+  const icon='data:image/svg+xml;base64,'+fs.readFileSync(join(webapp,'../resources/icon.svg')).toString('base64');
   // One of the page's own files, as the page gets it.
   const served=name=>{
     let body=fs.readFileSync(fileOf(name),'utf8');
+    if(name==='index.html')body=body.replace('../resources/icon.svg',icon);
     // The safe maths functions have one definition, shared with the validator; colour arithmetic has one too.
     if(name==='stage.js')body+='\nwindow.SHAPE_HELPERS='+JSON.stringify(helpers)+';\nwindow.LOOK_COLOURS='+coloursSource+';\n';
     return body;
   };
   const asked=new Set(); // map tiles this run has shown
   let first=typeof say==='string'&&say.trim()?say.trim():null;
-  const build=createHash('sha1').update(shared.map(f=>fs.readFileSync(fileOf(f))).join()).digest('hex').slice(0,12);
+  const build=createHash('sha1').update(shared.map(served).join()).digest('hex').slice(0,12);
   let pulses=new Map(),flushing;
   // A viewer who has left is written to no more: a closed connection must never stop the channel.
   const write=(res,event,data)=>{if(res.writableEnded||res.destroyed){clients.delete(res);return}try{res.write('event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n')}catch{clients.delete(res)}};

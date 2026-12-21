@@ -767,6 +767,10 @@ test('A saved journey is named by what it is about, and Download puts it into th
     const kept=await (await post('journey/keep',{name:'sextant.html'})).json();
     assert.equal(kept.file,path.join(into,'sextant.html').replace(os.homedir(),'~'));
     const saved=fs.readFileSync(path.join(process.env.AIMMERSE_HOME,'journeys','sextant.html'));
+    const icon=fs.readFileSync(new URL('../../main/resources/icon.svg',import.meta.url)).toString('base64');
+    const href='href="data:image/svg+xml;base64,'+icon+'"';
+    assert.ok((await (await fetch(app.url)).text()).includes(href),'the live page embeds the project icon');
+    assert.ok(saved.includes(href),'the offline journey carries the same icon');
     assert.ok(fs.readFileSync(path.join(into,'sextant.html')).equals(saved),'the kept file is the saved one');
     assert.equal((await (await post('journey/keep',{name:'sextant.html'})).json()).file.endsWith('sextant-2.html'),true,'a file there already is not overwritten');
     // macOS may mark any file a program writes (com.apple.provenance); what must not be there is where it came from.
