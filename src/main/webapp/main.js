@@ -126,7 +126,7 @@
   }
   const melt=makeMelt();
   const steps=new Map(),past=[];let queue=[],now=null,coming=null,impatient=false,spoken=null,typedAt=null,era=0;
-  const log=window.flowLog={steps:[],gaps:[],said:null,state:()=>({paused,cut:cutMode,kept:steps.size,past:past.length,now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
+  const log=window.flowLog={steps:[],gaps:[],said:null,state:()=>({paused,cut:cutMode,depth:depthMode,relief:!!now?.thing?.depths,kept:steps.size,past:past.length,now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
   // A short trail of what the server did to the queue, for whoever looks into the page.
   const trail=(...e)=>{(log.trail??=[]).push(e);if(log.trail.length>60)log.trail.shift()};
   const held=()=>holding&&!holding.dragging&&performance.now()-holding.at>320;
@@ -183,6 +183,31 @@
     return cutKept.get(key).then(mask=>mask?createImageBitmap(mask):null);
   }
   liftHere.last=0;
+  // How far each part of a photograph is from the camera: a small grey picture, white where things are near. The
+  // server has it if the picture was measured before; otherwise a model in this page measures it, on another thread,
+  // and the server is given the result to keep. A picture never waits for its depth: it rises into it when it comes.
+  let depthMode='none',depthWork=null;const depthAsked=new Map(),depthKept=new Map();
+  function measureHere(id){
+    return fetchPicture(id).then(image=>new Promise(done=>{
+      if(!depthWork){
+        depthWork=new Worker('depth.js');
+        depthWork.onmessage=({data})=>{if(data.failed)depthMode='none';depthAsked.get(data.id)?.(data);depthAsked.delete(data.id)};
+        depthWork.onerror=()=>{depthMode='none';for(const end of depthAsked.values())end({});depthAsked.clear()};
+      }
+      const n=++measureHere.last;depthAsked.set(n,({depth,png})=>{if(depth&&png)post('depth',{id,png}).catch(()=>{});done(depth||null)});
+      depthWork.postMessage({id:n,image,threads:self.crossOriginIsolated?Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)):1},[image]);
+    })).catch(()=>null);
+  }
+  measureHere.last=0;
+  function depthOf(id){
+    if(!depthKept.has(id)){
+      depthKept.set(id,fetch('photo/'+id+'/depth').then(r=>r.status===200?r.blob().then(b=>createImageBitmap(b)):null).catch(()=>null).then(have=>have||(depthMode==='model'?measureHere(id):null)));
+      // Nothing measured, and nobody to measure it yet: it is asked again when the picture is next wanted.
+      depthKept.get(id).then(d=>{if(!d)depthKept.delete(id)});
+      if(depthKept.size>120)depthKept.delete(depthKept.keys().next().value);
+    }
+    return depthKept.get(id).then(d=>d?createImageBitmap(d):null);
+  }
   // The subject's outline, if there is one. The picture does not wait for it long; a model in the page is given a little more time than the computer needs.
   const outline=(id,part,most=2500)=>cutMode==='none'?Promise.resolve(null):Promise.race([(cutMode==='model'?liftHere(id,part):fetchPicture(id+'/mask'+(part?'?part='+part.map(v=>v.toFixed(3)).join(','):''))).catch(()=>null),new Promise(r=>setTimeout(r,cutMode==='model'?most*2.6:most,null))]);
   // A mask that shreds its subject (branches, grass, lace) does not step forward:
@@ -261,7 +286,7 @@
     try{
       const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:photo.crop?await detail(photo):await Promise.all([fetchPicture(photo.id).then(b=>printed(photo.id,b,photo.work)),(photo.work&&photo.part?outline(photo.id,photo.part,6000).then(m=>m&&!boxy(m,photo.part)?m:null).then(m=>m||outline(photo.id)):outline(photo.id))]);
       const scene=photo.part!==false&&(mask||photo.work&&photo.part)&&!form&&!shredded(mask)?await layered(bitmap,mask,photo).catch(()=>null):null;
-      if(step.photo?.id===photo.id){const own=step.image={id:photo.id,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air),frame:(photo.work||plateFor(step))&&!photo.logo?frameOf(bitmap,riverOf(step),photo.work?0:({left:1,right:-1})[(look.mine?.includes('textPlace')?null:step.frame?.text)||C.worn(look,step).textPlace]||0):undefined};if(!form&&!own.frame)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
+      if(step.photo?.id===photo.id){const own=step.image={id:photo.id,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air),frame:(photo.work||plateFor(step))&&!photo.logo?frameOf(bitmap,riverOf(step),photo.work?0:({left:1,right:-1})[(look.mine?.includes('textPlace')?null:step.frame?.text)||C.worn(look,step).textPlace]||0):undefined};if(!form&&!own.frame)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(!form&&!photo.logo&&!photo.crop)depthOf(photo.id).then(d=>{if(d&&step.image===own)own.depth=d;else d?.close?.()});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
     }catch(error){if(photo.crop)console.warn('detail',error?.message);if(step.photo?.id===photo.id)step.photo=null}
     finally{if(step.loading===photo.id)step.loading=null}
   }
@@ -410,7 +435,7 @@
   const sized=s=>{const k=sizes[s.frame?.picture]||1,side=(look.mine?.includes('textPlace')?null:s.frame?.text)||C.worn(look,s).textPlace;return k>1&&side!=='left'&&side!=='right'?1:k};
   // The real photograph stands as a plate beside a machine, and beside any built thing whose writer asked for it.
   const plateFor=s=>(s.frame?.photo==='plate'||!!(s.mech||s.mechanism)&&s.frame?.photo!=='behind')&&!!s.photo&&!s.photo.lent&&!s.photo.logo&&!s.list;
-  const thing=s=>stage.make({size:sized(s),frame:s.image?.frame,arrive:s.arrive,plate:plateFor(s),place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.image?.mask,scene:s.image?.scene,work:!!s.photo?.work,plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:s.shape,model:s.model,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
+  const thing=s=>stage.make({size:sized(s),frame:s.image?.frame,arrive:s.arrive,plate:plateFor(s),place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.image?.mask,depth:s.image?.depth,scene:s.image?.scene,work:!!s.photo?.work,plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:s.shape,model:s.model,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
   const same=(s,t)=>t.shape===s.shape&&t.model===s.model&&t.mechanism===(s.bare?undefined:s.mechanism)&&t.atlas===s.atlas&&t.image===s.image?.bitmap&&(s.fig?.kind==='share'||!s.fig?t.fig===s.fig:t.chart===chartOf(s));
 
   // The channel never stops, so nothing may pile up: a scene that can no longer
@@ -419,7 +444,7 @@
     const kept=new Set([entering.id,...past.map(s=>s.id),...queue.map(s=>s.id)]);if(coming)kept.add(coming.step.id);
     for(const [id,s] of steps){
       if(kept.has(id)||id>entering.id)continue;
-      for(const b of [s.image?.bitmap,s.image?.mask,s.walk?.first?.bitmap])try{b?.close?.()}catch{}
+      for(const b of [s.image?.bitmap,s.image?.mask,s.image?.depth,s.walk?.first?.bitmap])try{b?.close?.()}catch{}
       s.image=s.atlas=s.walk=null;steps.delete(id);
     }
     if(log.steps.length>600)log.steps.splice(0,log.steps.length-400);if(log.gaps.length>600)log.gaps.splice(0,200);if(log.slow?.length>600)log.slow.splice(0,200);
@@ -493,6 +518,7 @@
     const a=C.unhex(hex);root.style.setProperty('--onaccent',C.contrast(a,ground)>C.contrast(a,C.unhex(face.ink[0]==='#'?face.ink:'#f4f2ec'))?face.ground:face.ink);
   }
   function conduct(t){
+    if(now?.step?.image?.depth&&now.thing?.kind==='photo')stage.relief(now.thing,now.step.image.depth);
     if(now?.step?.image?.lines&&now.thing?.kind==='photo'){stage.grow(now.thing,now.step.image.lines);if(now.step.image.around)stage.grow(now.thing,now.step.image.around,'around')}
     for(const s of queue.slice(0,5))picture(s);
     if(now?.step){picture(now.step);self.FLOW_JOURNEY?.at?.(stage.busy?0:stage.rest*1000/reading(now.step))}
@@ -602,7 +628,7 @@
     on('hello',s=>{
       // A newer version of the page: take it. The channel itself goes on.
       if(build&&build!==s.build)return location.reload();
-      build=s.build;era=s.era;if(s.cut)cutMode=s.cut;if(s.look){look=s.look;wear()}
+      build=s.build;era=s.era;if(s.cut)cutMode=s.cut;if(s.depth)depthMode=s.depth;if(s.look){look=s.look;wear()}
       for(const step of s.steps)if(!steps.has(step.id)){steps.set(step.id,step);if(step.id>(now?.step?.id??s.air))queue.push(step)}
     });
     on('step',s=>{steps.set(s.id,s);queue.push(s)});
@@ -619,7 +645,7 @@
     on('drop',({id})=>{trail('drop',id);queue=queue.filter(s=>s.id!==id);steps.delete(id);charted.delete(id)});
     on('turn',e=>{trail('turn',e.after,queue.map(s=>s.id).join());era=e.era;for(const s of queue)if(s.id>e.after)steps.delete(s.id);queue=queue.filter(s=>s.id<=e.after&&!s.again);if(coming){stage.drop(coming.thing);coming=null}});
     on('pulse',line.pulse);
-    on('cut',mode=>{cutMode=mode});
+    on('cut',mode=>{cutMode=mode});on('depth',mode=>{depthMode=mode});
     on('look',l=>{look=l;wear()});
     // The line was only a wish about the screen: the step it interrupted returns.
     on('again',({id})=>{const s=steps.get(id);if(!s)return;queue=queue.filter(q=>!q.again);queue.unshift({...s,again:true});impatient=true});

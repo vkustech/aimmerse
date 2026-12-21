@@ -112,7 +112,7 @@ function tilesFor(scenes,tiles={},asked=[],valid=()=>true){
 // tiles: paths by step id, from the page; asked: every tile this run has shown; valid(kind,z,x,y): a tile that exists.
 // read(name): one of the page's own files, as the server gives it.
 async function journey({steps,look,language='en',version='',own=[],pictures,tile=async()=>null,tiles={},asked=[],valid,read,most=90e6}){
-  const scenes=steps.map(still).filter(Boolean).map(s=>sealed(s,own)),photos={},masks={},maps={};let bytes=0;
+  const scenes=steps.map(still).filter(Boolean).map(s=>sealed(s,own)),photos={},masks={},depths={},maps={};let bytes=0;
   const b64=data=>{bytes+=data.length;return Buffer.from(data).toString('base64')};
   const take=async id=>{
     if(!id||photos[id]!==undefined||bytes>most)return;
@@ -130,6 +130,8 @@ async function journey({steps,look,language='en',version='',own=[],pictures,tile
       }
     }
     const p=s.photo;
+    // The depth the page measured for a photograph goes along: the journey has no model to measure it again.
+    if(p?.id&&photos[p.id]&&depths[p.id]===undefined&&bytes<most){const d=await Promise.resolve(pictures.depth?.(p.id)).catch(()=>null);if(d)depths[p.id]=b64(d.data)}
     // The page asks for the outline of every picture that is not a logo, a plain one too (no part): it is kept for each.
     if(p?.id&&photos[p.id]&&!p.logo&&bytes<most){
       // The outline of the subject, and for a work of art the outline within the part that is spoken of.
@@ -153,7 +155,7 @@ async function journey({steps,look,language='en',version='',own=[],pictures,tile
   const data={version,title,language,look,steps:shown,
     photos:Object.fromEntries(Object.entries(photos).filter(([,v])=>v)),
     // An outline that was looked for and is not there is kept as 0: the page then knows it asked for nothing unforeseen.
-    masks:Object.fromEntries(Object.entries(masks).map(([k,v])=>[k,v||0])),tiles:maps};
+    masks:Object.fromEntries(Object.entries(masks).map(([k,v])=>[k,v||0])),depths,tiles:maps};
   // The page itself, with everything it loads written into it.
   let html=read('index.html');
   html=html.replace(/<title>[^<]*<\/title>/,'<title>'+title.replace(/[<>&]/g,' ')+'</title><meta name="generator" content="aimmerse '+version+'">')

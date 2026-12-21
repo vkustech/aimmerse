@@ -18,8 +18,13 @@ function png(w,h,paint){
 const hills=png(256,256,(x,y)=>{const h=32768+400+Math.round(300*Math.sin(x*12)*Math.cos(y*9));return [h>>8,h&255,0,255]}),atlas={valid:()=>true,get:async kind=>kind==='relief'?hills:Buffer.alloc(0)};
 const round=(x,y)=>Math.hypot(x-.5,y-.5)<.36;
 const picture={data:png(360,240,(x,y)=>round(x,y)?[200,90+y*90,40,255]:[245,245,245,255]),type:'image/png'},fish={data:png(360,240,(x,y)=>round(x,y)?[60,110,190,255]:[245,245,245,255]),type:'image/png'},mask={data:png(360,240,(x,y)=>round(x,y)?[255,255,255,255]:[0,0,0,255]),type:'image/png'};
+// A photograph of large tiles and a made-up depth for it: a soft dome, near in the middle. Tiles show any bending.
+const tiles={data:png(1200,800,(x,y)=>(Math.floor(x*12)+Math.floor(y*8))%2?[230,150,60,255]:[60,110,190,255]),type:'image/png'};
+const domeDepth=png(128,96,(x,y)=>{const g=Math.round(255*(.05+.9*(.5+.5*Math.cos(Math.min(1,Math.hypot((x-.5)*1.3,(y-.5)*1.6)/.42)*Math.PI))));return [g,g,g,255]});
+const domeUrl='https://i.example.com/dome.png',isDome=id=>Buffer.from(id,'hex').includes('dome');
 const known=new Set();
-const pictures={search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>known.has(id)?{}:null,get:async id=>Buffer.from(id,'hex').includes('fish')?fish:picture,mask:async()=>mask};
+const pictures={search:async q=>q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
+  article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>known.has(id)?{}:null,get:async id=>isDome(id)?tiles:Buffer.from(id,'hex').includes('fish')?fish:picture,mask:async id=>isDome(id)?null:mask};
 let n=0;const heard=[],ordered=[];
 const thought=()=>({see:'rye',focus:'Step '+ ++n,say:'A made-up sentence number '+n+' for this check.',color:'#b06a30',door:'x',fig:{kind:'bars',unit:'g',items:[['One',n%7+2],['Two',5]]}});
 // A sentence of 120 characters with eight rows under it: together taller than some windows.
@@ -30,11 +35,13 @@ const eight={focus:'Eight parts',color:'#4080c0',say:'One source and seven ways 
   links:[['s','a'],['s','b'],['s','c'],['s','d'],['s','e'],['s','f'],['s','g'],['a','b']]}};
 const shop={focus:'Shop',say:'Everything by department.',color:'#5d9a4a',place:{tool:'find',args:{},tabs:[['Bread',{q:'bread'}],['Fruit',{q:'fruit'}],['Fish',{q:'fish'}]],sorts:[['Popular',{sort:'p'}],['Cheap',{sort:'c'}]],basket:true}};
 const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){
+  // Eye takes the photograph of tiles, whole, without a part to lift.
+  if(name==='eye')return JSON.stringify(input).includes('A dome of tiles')?'{"pick":1,"core":[500,500],"part":null,"true":"unclear"}':'';
   const r=(name==='hand'||name==='mind')&&input[0]==='{'?JSON.parse(input):{};heard.push([name,r]);
   // A list keeps no chart beside it: its picture is a sculpted cloud.
   if(name==='shape'&&String(input).includes('A long list'))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
   if(name==='build')return '{"loop":8,"bodies":[["o","O",0.23,"#e5484d",[0,0,0]],["a","H",0.17,"#f4f4f4",[[0,-1.2,0,0],[3,-0.4,0.2,0]]],["b","H",0.17,"#f4f4f4",[[0,1.2,0,0],[3,0.4,0.2,0]]]],"links":[["o","a",1,3],["o","b",1,3]],"flashes":[[3,"o"]],"beats":[[0,"They meet."],[3,"They join."]]}';
-  const list=r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
+  const list=r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
   for(const row of list){await new Promise(x=>setTimeout(x,60));text(JSON.stringify(row)+'\n')}
   return '';
 }})};
@@ -308,6 +315,30 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         await inside(1.4);await look(1);await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--scale').trim()==='1',null,{timeout:5000});
         ok(name+': a sentence with a long list stays whole inside the window, at 100 % and at 140 %');
       }
+      // A photograph whose depth the server already has stands as a relief from its first frame: it bends as the view swings
+      // round it, and a flat one does not. The depth is given before the picture is ever loaded, so both come together.
+      if(name==='desktop'){
+        const id=Buffer.from(domeUrl).toString('hex').slice(-24);
+        assert.equal((await fetch(app.url+'photo/'+id+'/depth')).status,204);
+        const given=await fetch(app.url+'depth',{method:'POST',headers:{'Content-Type':'application/json',Origin:new URL(app.url).origin},body:JSON.stringify({id,png:domeDepth.toString('base64')})});assert.equal(given.status,200);
+        const n=await page.evaluate(()=>flowLog.steps.length);await page.mouse.move(2,2);await page.fill('#line','a dome');await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='Dome'&&flowStage.thing.kind==='photo'&&!flowStage.busy&&flowLog.state().relief===true,n,{timeout:25000})
+          .catch(async()=>{throw Error('the photograph did not come with its depth: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1)?.focus,kind:flowStage.thing.kind,busy:flowStage.busy,travel:flowStage.travel,relief:flowLog.state().relief})))+' page errors '+broken)});
+        assert.deepEqual(broken,[]);await page.locator('#pause').click();await page.waitForTimeout(3200);
+        const box=await page.evaluate(()=>{const a=flowStage.onPhoto([.3,.3],true),b=flowStage.onPhoto([.7,.7],true);return a&&b&&{x:a[0],y:a[1],width:b[0]-a[0],height:b[1]-a[1]}});
+        // How much the colours under the middle of the picture change: brightness is left out, as the light on a relief wanders.
+        const differ=(a,b)=>page.evaluate(async([a,b])=>{
+          const load=async s=>{const i=new Image();i.src='data:image/png;base64,'+s;await i.decode();const c=new OffscreenCanvas(i.width,i.height),x=c.getContext('2d');x.drawImage(i,0,0);return x.getImageData(0,0,i.width,i.height).data};
+          const p=await load(a),q=await load(b),share=(d,k)=>(d[k]+1)/(d[k]+d[k+1]+d[k+2]+3);let s=0;for(let k=0;k<p.length;k+=4)s+=Math.abs(share(p,k)-share(q,k));return s/(p.length/4)},[a,b].map(v=>v.toString('base64')));
+        const swing=dx=>page.evaluate(dx=>flowStage.swing(dx,0),dx),shot=()=>page.screenshot({clip:box});
+        const apart=async dx=>{await swing(dx);await page.waitForTimeout(1200);const a=await shot();await swing(-2*dx);await page.waitForTimeout(1200);const b=await shot();await swing(dx);await page.waitForTimeout(1200);return differ(a,b)};
+        const deep=await apart(.35),still=await apart(0);
+        // The same picture without its relief: it is held back from rising, then let rise again.
+        await page.evaluate(()=>{flowStage.thing.reliefAt=1e9});const flat=await apart(.35);await page.evaluate(()=>{flowStage.thing.reliefAt=-1e3});
+        assert.ok(deep>flat*1.5&&deep>still*3,'the relief does not bend as the view swings: '+JSON.stringify({deep,flat,still}));
+        assert.deepEqual(broken,[]);await page.locator('#pause').click();assert.equal(await page.evaluate(()=>flowLog.state().paused),false);
+        ok(name+': a photograph whose depth came with it stands as a relief from the start and bends as the view swings ('+deep.toFixed(3)+' against '+flat.toFixed(3)+' flat, '+still.toFixed(3)+' still)');
+      }
       // Three dots in the corner open the owner's settings: the look changes at a press, the models are named, what is kept is counted.
       {
         await page.locator('#more').click();await page.waitForSelector('#setup:not([hidden]) .pick button',{timeout:5000});
@@ -378,6 +409,16 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         await view.mouse.down();await view.mouse.up();await onAir(target,'a press on the line');
         await view.mouse.move(x,y-300);assert.equal(await view.evaluate(()=>document.getElementById('form').classList.contains('pointing')),false,'the name stays after the pointer left');
         ok(name+': pointing at the line names scene '+(target+1)+' of '+count+' ("'+named+'"), and a press goes to it');
+        // The photograph's depth went into the saved page, and the replay stands it as a relief without asking anybody.
+        {
+          const id=Buffer.from(domeUrl).toString('hex').slice(-24),at=await view.evaluate(id=>({has:!!FLOW_JOURNEY.depths?.[id],index:FLOW_JOURNEY.steps.findIndex(s=>s.photo?.id===id)}),id);
+          assert.ok(at.has&&at.index>=0,'the saved journey lacks the depth of the photograph: '+JSON.stringify(at));
+          const r=await view.locator('#times').boundingBox();await view.mouse.click(r.x+(at.index+.5)/count*r.width,r.y+r.height/2);
+          await view.waitForFunction(i=>FLOW_JOURNEY.now===i&&flowStage.thing.kind==='photo'&&flowLog.state().relief===true,at.index,{timeout:20000})
+            .catch(async()=>{throw Error('the replay does not stand the photograph as a relief: '+JSON.stringify(await view.evaluate(()=>({now:FLOW_JOURNEY.now,kind:flowStage.thing.kind,relief:flowLog.state().relief,missed:FLOW_JOURNEY.missed}))))});
+          assert.deepEqual(seen.errors,[],'the saved journey broke');
+          ok(name+': the saved journey carries the depth of its photograph, and plays it as a relief');
+        }
         // Everything the page asked of its pictures was in the journey: no outline or picture is missing.
         assert.deepEqual(await view.evaluate(()=>FLOW_JOURNEY.missed),[]);await view.close();
         ok(name+': the settings save what was seen ('+saved.scenes+' scenes'+(asked.length?', '+asked.length+' questions':'')+'), and the saved page plays by itself, asking nobody; its line shows "'+shown.line+'"');

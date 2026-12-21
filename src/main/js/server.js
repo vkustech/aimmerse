@@ -16,7 +16,7 @@ import {channel} from './channel.js';
 import {helpers} from './shape.js';
 import {coloursSource} from './look.js';
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
-const shared=['index.html','style.css','tongues.js','kit.js','mechanism.js','stage.js','things.js','atlas.js','qr.js','sheet.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','setup.js','cut.js','main.js'];
+const shared=['index.html','style.css','tongues.js','kit.js','mechanism.js','stage.js','things.js','atlas.js','qr.js','sheet.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','setup.js','cut.js','depth.js','main.js'];
 
 // The page is served from the webapp folder; what Flow remembers lives in its data folder.
 const webapp=join(import.meta.dirname,'..','webapp');
@@ -108,6 +108,12 @@ async function start({port=0,debug=false,data,downloads:given,llm='codex',models
     if(asked!=='model'&&await Promise.resolve(pictures.cuts()).catch(()=>false))return 'native';
     return await outline.prepare()?'model':'none';
   })().then(mode=>{cut=mode;if(debug)console.log('outlines:',mode);publish('cut',mode)},()=>{});
+  // Depth: a second small model in the page tells how far each part of a photograph is, on every computer. What it
+  // measures comes back here and is kept for this run, so a picture is measured once and a saved journey can carry it.
+  // AIMMERSE_DEPTH=off leaves photographs flat.
+  let relief='none';const depths=new Map();
+  if(process.env.AIMMERSE_DEPTH!=='off'&&typeof outline.prepareDepth==='function')Promise.resolve(outline.prepareDepth()).then(ok=>{relief=ok?'model':'none';if(debug)console.log('depth:',relief);if(ok)publish('depth',relief)},()=>{});
+  const png=data=>data.length>60&&data.length<=120000&&data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&data.toString('latin1',12,16)==='IHDR'&&data.readUInt32BE(16)<=512&&data.readUInt32BE(20)<=512;
   // How the screen looks is the viewer's, and is kept beside the last steps.
   const looks=memory&&join(dirname(memory),'look.json');let look;
   try{look=looks&&JSON.parse(fs.readFileSync(looks,'utf8'))}catch{}
@@ -149,7 +155,7 @@ async function start({port=0,debug=false,data,downloads:given,llm='codex',models
         res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8'});
         clients.add(res);res.on('error',()=>{});
         res.on('close',()=>{clients.delete(res);if(!clients.size)flow.disconnect()});
-        write(res,'hello',{...flow.snapshot(),build,cut});
+        write(res,'hello',{...flow.snapshot(),build,cut,depth:relief});
         if(clients.size===1)flow.connect(/^[a-z]{2}(-[A-Z]{2})?$/.test(url.searchParams.get('lang')||'')?url.searchParams.get('lang'):undefined);
         // A prompt given on the command line is said once, when the first viewer is there to see the answer.
         if(first){const text=first;first=null;flow.say(text)}
@@ -162,7 +168,8 @@ async function start({port=0,debug=false,data,downloads:given,llm='codex',models
         const data=await atlas.get(kind,z,x,y);asked.add(path);if(asked.size>900)asked.delete(asked.values().next().value);
         return res.writeHead(200,{'Content-Type':kind==='relief'?'image/png':'application/octet-stream','Content-Length':data.length,'Cache-Control':'private, max-age=86400'}).end(data);
       }
-      const photo=/^photo\/([\w-]{6,60})(\/mask|\/large)?$/.exec(path);
+      const photo=/^photo\/([\w-]{6,60})(\/mask|\/large|\/depth)?$/.exec(path);
+      if(photo?.[2]==='/depth'){const data=depths.get(photo[1]);return data?res.writeHead(200,{'Content-Type':'image/png','Content-Length':data.length,'Cache-Control':'private, max-age=3600'}).end(data):end(204)}
       if(photo){
         const v=(url.searchParams.get('part')||'').split(',').map(Number),area=v.length===4&&v.every(n=>n>=0&&n<=1)&&v[2]>.02&&v[3]>.02?v:undefined;
         const file=await (photo[2]==='/mask'?pictures.mask(photo[1],area):photo[2]==='/large'?pictures.large(photo[1]):pictures.get(photo[1]));
@@ -185,7 +192,7 @@ async function start({port=0,debug=false,data,downloads:given,llm='codex',models
     if(req.method!=='POST'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')return end(403);
     let raw='';req.setEncoding('utf8');
     // A saved journey brings the map tiles of its scenes along, so it may say more.
-    for await(const part of req){raw+=part;if(raw.length>(path==='journey'?400000:40000))return end(413)}
+    for await(const part of req){raw+=part;if(raw.length>(path==='journey'?400000:path==='depth'?170000:40000))return end(413)}
     const body=JSON.parse(raw);
     // The owner changes a setting: how the screen looks, who writes, what is kept.
     if(path==='setup'){
@@ -196,11 +203,19 @@ async function start({port=0,debug=false,data,downloads:given,llm='codex',models
       if(body.clear==='maps')emptied(home('tiles'));
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(setup()));
     }
+    // The page has measured a picture's depth: a small grey PNG of a picture this run really has. It is kept as it came.
+    if(path==='depth'){
+      if(typeof body.id!=='string'||!/^[\w-]{6,60}$/.test(body.id)||typeof body.png!=='string'||!/^[A-Za-z0-9+/]+=*$/.test(body.png))return end(400);
+      const data=Buffer.from(body.png,'base64');
+      if(!png(data)||!await Promise.resolve(pictures.get(body.id)).catch(()=>null))return end(400);
+      depths.set(body.id,data);if(depths.size>300)depths.delete(depths.keys().next().value);
+      return res.writeHead(200,{'Content-Type':'application/json'}).end('{}');
+    }
     // The viewer saves what they have seen as a page that plays by itself.
     if(path==='journey'){
       const steps=flow.journey();
       if(!steps.length)return end(409);
-      const made=await journey({steps,look:flow.snapshot().look,own:prepared.map(k=>{try{return new URL(k.url).host}catch{return ''}}).filter(Boolean),language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,pictures,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
+      const made=await journey({steps,look:flow.snapshot().look,pictures:{get:id=>pictures.get(id),mask:(id,part)=>pictures.mask?.(id,part),depth:id=>depths.has(id)?{data:depths.get(id)}:null},own:prepared.map(k=>{try{return new URL(k.url).host}catch{return ''}}).filter(Boolean),language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
         tile:p=>{const [,kind,z,x,y]=p.split('/');return atlas.get(kind,+z,+x,+y)},read:name=>name==='journey.js'||name==='scene.js'?fs.readFileSync(join(webapp,name),'utf8'):served(name)});
       if(!made.scenes)return end(409);
       // The name says what it is about, not when it was saved: the file travels to other people.

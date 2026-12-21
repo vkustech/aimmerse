@@ -4,6 +4,12 @@
 // fetched once, on first need, into the data folder, and only as exactly the
 // files named here: each is checked against its SHA-256 before it is kept or
 // served. Nothing about the viewer is sent to get them.
+//
+// Depth, on every computer. A second small open model, Depth Anything V2 Small
+// (Apache-2.0, the 8-bit build published by onnx-community, at one fixed
+// revision), tells how far each part of a photograph is from the camera. It
+// runs in the page the same way, on the same runtime, and is fetched and
+// checked the same way.
 import fs from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -14,33 +20,40 @@ const parts={
   'ort.wasm.min.js':{from:runtime+'ort.wasm.min.js',sha:'b8a78c408c40da65fdc8ba0846f7b2948e92a4c6d6b23cc8e4165e428ad95443',type:'text/javascript'},
   'ort-wasm-simd-threaded.mjs':{from:runtime+'ort-wasm-simd-threaded.mjs',sha:'30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3',type:'text/javascript'},
   'ort-wasm-simd-threaded.wasm':{from:runtime+'ort-wasm-simd-threaded.wasm',sha:'4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d',type:'application/wasm'},
-  'u2netp.onnx':{from:'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx',sha:'309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8',type:'application/octet-stream'}};
+  'u2netp.onnx':{from:'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx',sha:'309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8',type:'application/octet-stream'},
+  'depth.onnx':{from:'https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx',sha:'fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d',type:'application/octet-stream'}};
+// What each ability needs: the runtime is shared.
+const runs=['ort.wasm.min.js','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm'];
+const needs={outline:{files:[...runs,'u2netp.onnx'],telling:'Fetching the model that outlines subjects on this computer (20 MB, once)…',sorry:'Subjects will not be outlined for now: '},
+  depth:{files:[...runs,'depth.onnx'],telling:'Fetching the model that gives photographs their depth (27 MB, once)…',sorry:'Photographs will stay flat for now: '}};
 async function download(url){
   const res=await fetch(url,{redirect:'follow',signal:AbortSignal.timeout(180000)});
   if(!res.ok)throw Error(new URL(url).hostname+' answered '+res.status);
   return Buffer.from(await res.arrayBuffer());
 }
 function outliner({folder=home('outline'),fetcher=download,say=text=>console.log(text)}={}){
-  let ready,failedAt=-Infinity;
+  const state={outline:{failedAt:-Infinity},depth:{failedAt:-Infinity}};
   const right=(name,data)=>createHash('sha256').update(data).digest('hex')===parts[name].sha;
-  // True once all four files are here and are the right ones. A failure is tried again later, not at once.
-  function prepare(){
-    if(ready)return ready;
-    if(Date.now()-failedAt<600000)return Promise.resolve(false);
-    return ready=(async()=>{
+  // True once all the files of an ability are here and are the right ones. A failure is tried again later, not at once.
+  function gather(what){
+    const s=state[what],need=needs[what];
+    if(s.ready)return s.ready;
+    if(Date.now()-s.failedAt<600000)return Promise.resolve(false);
+    return s.ready=(async()=>{
       fs.mkdirSync(folder,{recursive:true});let told=false;
-      for(const [name,p] of Object.entries(parts)){
-        const file=join(folder,name);
+      for(const name of need.files){
+        const p=parts[name],file=join(folder,name);
         try{if(right(name,fs.readFileSync(file)))continue}catch{}
-        if(!told){told=true;say('Fetching the model that outlines subjects on this computer (20 MB, once)…')}
+        if(!told){told=true;say(need.telling)}
         const data=await fetcher(p.from);
         if(!right(name,data))throw Error(name+' is not the file that was expected');
         fs.writeFileSync(file+'.part',data);fs.renameSync(file+'.part',file);
       }
       return true;
-    })().catch(error=>{ready=undefined;failedAt=Date.now();say('Subjects will not be outlined for now: '+error.message);return false});
+    })().catch(error=>{s.ready=undefined;s.failedAt=Date.now();say(need.sorry+error.message);return false});
   }
-  return {prepare,names:Object.keys(parts),
+  const prepare=()=>gather('outline'),prepareDepth=()=>gather('depth');
+  return {prepare,prepareDepth,names:Object.keys(parts),
     file(name){if(!Object.hasOwn(parts,name))return null;try{const data=fs.readFileSync(join(folder,name));return right(name,data)?{data,type:parts[name].type}:null}catch{return null}}};
 }
 export {outliner};

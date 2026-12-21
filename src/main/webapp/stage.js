@@ -300,8 +300,8 @@ void main(){
     ink=vec4(tint*a2*.34,a2*.5);
   }
 }`;
-  const photoSource=common+lens+`uniform vec3 AT;uniform mat3 TURN;uniform vec2 BOX;uniform vec4 CUT;uniform sampler2D IMG;uniform float TIME,BREATH,HIGH,BUMP;uniform vec2 CORE;
-out vec2 uv;out vec2 pane;out float away;
+  const photoSource=common+lens+`uniform vec3 AT;uniform mat3 TURN;uniform vec2 BOX;uniform vec4 CUT;uniform sampler2D IMG;uniform float TIME,BREATH,HIGH,BUMP;uniform vec2 CORE;uniform sampler2D DEPTHS;uniform float RELIEF;uniform int RMODE;
+out vec2 uv;out vec2 pane;out float away;out vec2 lean;out vec2 slope;
 void main(){
   int cell=gl_VertexID/6,v=gl_VertexID%6;vec2 o=vec2(v==1||v==2||v==4?1.:0.,v==2||v==4||v==5?1.:0.);
   pane=(vec2(cell%72,cell/72)+o)/vec2(72.,54.);
@@ -310,10 +310,23 @@ void main(){
   float lum=dot(textureLod(IMG,uv,5.).rgb,vec3(.3,.55,.15)),rim=smoothstep(0.,.2,min(min(pane.x,1.-pane.x),min(pane.y,1.-pane.y)));
   // The body rises gently from its outline: a steep start would fold the mesh into teeth.
   float hi=HIGH>0.?clamp((textureLod(IMG,uv,4.6).a-.34)/.66,0.,1.):0.,up=hi*hi*(3.-2.*hi)*HIGH;
-  vec3 p=AT+TURN*sag(vec3((pane-.5)*BOX,(lum-.5)*BUMP*rim+up),BOX);
+  // Where the picture's own depth is known, it stands as it was in front of the camera: near things nearer.
+  // Brightness, which stood in for depth, steps aside. What lies behind a lifted figure stays flat at the cut
+  // (the depth there is the figure's); the figure itself takes its depth only inside its outline.
+  // The depth is read as coarsely as the mesh can follow it: finer, and combs and railings would ripple.
+  // A lifted figure is measured from its own middle, so it keeps its size and only gains a body; its depth holds
+  // right up to its outline, so no wall of stretched picture hangs from its edge.
+  float deep=0.;
+  if(RELIEF>0.){float hold=RMODE==1?rim*(1.-smoothstep(.25,.6,textureLod(IMG,uv,3.).a)):RMODE==2?smoothstep(.04,.3,textureLod(IMG,uv,3.).a):rim;
+    float mid=RMODE==2?textureLod(DEPTHS,CUT.xy+CUT.zw*.5,4.).r:.5;
+    deep=(textureLod(DEPTHS,uv,2.).r-mid)*RELIEF*BOX.y*hold;}
+  vec3 p=AT+TURN*sag(vec3((pane-.5)*BOX,(lum-.5)*BUMP*rim*(1.-min(1.,RELIEF*5.))+up+deep),BOX);
   gl_Position=see(p,away);
+  // For the ink: how the eye's line leans across the picture here, and how steep a step in depth is per step of picture.
+  vec3 sight=normalize(p);lean=vec2(dot(sight,TURN[0]),dot(sight,TURN[1]))/max(.25,abs(dot(sight,TURN[2])));
+  slope=RELIEF*BOX.y*vec2(CUT.z/BOX.x,-CUT.w/BOX.y);
 }`;
-  const photoInk=common+`in vec2 uv;in vec2 pane;in float away;uniform sampler2D IMG;uniform float SHOW,TIME,VEIL,SOFT,RATIO,SHADOW,PAPER,GRAIN;uniform vec4 FX;uniform vec3 TINT,SHADE;uniform int EDGE;uniform bool CUTOUT,RAISED;uniform float SOLO,TIDY,DROP,SWELL,HOLE,LITA;uniform vec4 LIT;uniform vec2 DEEP;uniform int LAYER,ARRIVE;uniform sampler2D MASK;uniform vec2 CORE;uniform vec3 WRAP;out vec4 color;
+  const photoInk=common+`in vec2 uv;in vec2 pane;in float away;in vec2 lean;in vec2 slope;uniform sampler2D IMG;uniform float SHOW,TIME,VEIL,SOFT,RATIO,SHADOW,PAPER,GRAIN;uniform vec4 FX;uniform vec3 TINT,SHADE;uniform int EDGE;uniform bool CUTOUT,RAISED;uniform float SOLO,TIDY,DROP,SWELL,HOLE,LITA;uniform vec4 LIT;uniform vec2 DEEP;uniform int LAYER,ARRIVE;uniform sampler2D MASK;uniform vec2 CORE;uniform vec3 WRAP;uniform sampler2D DEPTHS;uniform float RELIEF,LIGHTED;out vec4 color;
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);uvec2 u=uvec2(ivec2(i)+4096);
   float a=hash(u.x*1619u+u.y*31337u),b=hash((u.x+1u)*1619u+u.y*31337u),c=hash(u.x*1619u+(u.y+1u)*31337u),d=hash((u.x+1u)*1619u+(u.y+1u)*31337u);
   return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
@@ -339,6 +352,17 @@ void main(){
   float born=smoothstep(0.,.46,SHOW*1.74-reach*.55-n*.55);
   float a=rim*born*smoothstep(.5,1.7,away);
   if(a<.004)discard;
+  // A relief seen from the side shows what a camera never saw: the wall between a near thing and what is behind it.
+  // There the picture would be pulled like rubber. It is cut instead: a wall that would stretch is not drawn, so the
+  // near thing stands free and the river shows in the gap; a wall turned away from the eye is behind its thing anyway.
+  vec2 steep=vec2(0.);
+  if(RELIEF>0.&&!CUTOUT){
+    vec2 e=3./vec2(textureSize(DEPTHS,0));
+    steep=vec2(textureLod(DEPTHS,uv+vec2(e.x,0.),2.).r-textureLod(DEPTHS,uv-vec2(e.x,0.),2.).r,textureLod(DEPTHS,uv+vec2(0.,e.y),2.).r-textureLod(DEPTHS,uv-vec2(0.,e.y),2.).r);
+    float pull=1.+dot(steep/(2.*e)*slope,lean);
+    if(pull<=0.)discard;
+    a*=1.-smoothstep(1.55,2.5,pull);if(a<.004)discard;
+  }
   vec3 c=textureLod(IMG,uv,SOFT).rgb;if(SOFT<.1)c=texture(IMG,uv).rgb;
   // On paper a pale thing would vanish: it gets a thin soft shadow of its own outline.
   if(CUTOUT&&SHADOW>0.){float s=textureLod(IMG,uv,3.5).a;a=born*smoothstep(.5,1.7,away)*smoothstep(.05,.6,s)*.26*SHADOW;if(a<.004)discard;color=vec4(0.,0.,0.,a);return;}
@@ -373,6 +397,12 @@ void main(){
     vec2 e=3./vec2(textureSize(IMG,0));float du=textureLod(IMG,uv+vec2(e.x,0.),2.).a-textureLod(IMG,uv-vec2(e.x,0.),2.).a,dv=textureLod(IMG,uv+vec2(0.,e.y),2.).a-textureLod(IMG,uv-vec2(0.,e.y),2.).a;
     vec3 nn=normalize(vec3(-du*7.,dv*7.,1.)),l=normalize(vec3(sin(TIME*.35)*.8,.6,.75));
     float turnAway=pow(1.-nn.z,1.6);c*=mix(1.,.46+.64*max(dot(nn,l),0.),SWELL);c=mix(c,c*.55+WRAP*.10,min(1.,turnAway*1.5)*.7*SWELL);
+  }
+  // A picture with depth takes a little of the slow, wandering light, as a relief does: slopes that face it gain a
+  // touch, those that turn from it lose a touch. It is a sheen, never a new lighting: the picture keeps its own.
+  if(RELIEF>0.&&!CUTOUT){
+    vec3 nn=normalize(vec3(-steep.x*5.,steep.y*5.,1.)),l=normalize(vec3(sin(TIME*.35)*.8,.6,.75));
+    c*=1.+clamp(dot(nn,l)-l.z,-.3,.3)*.3*LIGHTED;
   }
   if(EDGE==2&&!CUTOUT&&!RAISED)c*=mix(.18,1.,smoothstep(0.,.05,edge-.03-n*.13));
   // A border that lights up suits the dark; on paper the picture only fades.
@@ -695,6 +725,7 @@ void main(){
     if(frame0)grow(m,frame0,'frame');
     if(thing.scene){gl.deleteTexture(m.photo);m.photo=texture(thing.scene.front);m.back=texture(thing.scene.back);m.part=thing.scene.part;m.thick=thing.scene.thick;m.rise=0;m.mask=null}
     if(thing.mask&&!thing.cut&&!thing.scene)m.mask=texture(thing.mask);
+    if(thing.depth)relief(m,thing.depth,true);
     if(thing.words){m.kind='words';m.cloud=spell(thing.words)}
     else if(thing.chart){
       m.kind='marks';const c=m.chart=thing.chart,n=m.n=c.marks.length;m.rows=new Float32Array(Math.max(1,n)*16);m.lit=-1;
@@ -730,13 +761,27 @@ void main(){
   const fxOf=m=>m.kind==='cut'&&!goodsFree?[Math.max(.7,fxNow[0]),fxNow[1],fxNow[2],0]:fxNow;
   const shadeOf=()=>paperNow>.5?inkC.map(v=>v*v):paperC.map(v=>v*v);
   function treated(p,m,suffix=''){load(p,'FX'+suffix,fxOf(m));load(p,'TINT'+suffix,tintNow);load(p,'SHADE'+suffix,shadeOf());load(p,'GRAIN'+suffix,grainNow)}
+  // A picture's depth: a grey picture of it, white where things are near. From then on the picture is a relief.
+  // (Kept as `depths`: `depth` is the grey picture itself, as the page handed it over.)
+  // One that comes with its picture stands from the first frame; one measured later rises into it.
+  const RELIEF=.22;
+  function relief(m,image,born){
+    if(!m||m.depths||!image||m.kind!=='photo'||!m.photo)return;
+    m.depths=texture(image);gl.bindTexture(gl.TEXTURE_2D,m.depths);for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+    m.reliefAt=born?-1e3:clock;
+    // A small copy stays on this side: a name pinned to a part of the picture stands at the height of that part.
+    try{const w=64,h=Math.max(8,Math.round(w*image.height/image.width)),x=new OffscreenCanvas(w,h).getContext('2d',{willReadFrequently:true});x.drawImage(image,0,0,w,h);const d=x.getImageData(0,0,w,h).data;m.heights={w,h,data:Uint8Array.from({length:w*h},(_,i)=>d[i*4])}}catch{}
+  }
+  // How far the relief has risen (0 to 1), and how near the picture is at a point of it (0 far, 1 near; .5 unknown).
+  const risen=m=>m.depths&&m.kind==='photo'&&!plated(m)?smooth(clamp((clock-m.reliefAt)/2.8,0,1))*(m.work?.6:1):0;
+  const nearness=(m,u,v)=>{const g=m.heights;if(!g)return .5;return g.data[clamp(Math.round(v*(g.h-1)),0,g.h-1)*g.w+clamp(Math.round(u*(g.w-1)),0,g.w-1)]/255};
   function grow(m,lines,as='lines'){
     if(!lines?.n||m[as])return;
     m[as]=gl.createTexture();m[as+'Of']=lines;if(as==='lines')m.grown=0;gl.bindTexture(gl.TEXTURE_2D,m[as]);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,lines.points+1,lines.n,0,gl.RGBA,gl.FLOAT,lines.data);
     for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
   }
   // The picture foreseen behind the present one fades out when it is no longer coming; it never vanishes at once.
-  function drop(m){if(m&&m===memory?.thing)return;if(m&&m===foretold&&foreseen>.02){fade();return}if(m&&m===ghost?.thing)return;if(m&&m===foretold)foretold=null;if(m?.lines)gl.deleteTexture(m.lines);if(m?.frame)gl.deleteTexture(m.frame);if(m?.around)gl.deleteTexture(m.around);if(m?.table)gl.deleteTexture(m.table);if(m?.lut)gl.deleteTexture(m.lut);m?.mech?.crowd?.drop();m?.mech?.drop();if(m?.mask)gl.deleteTexture(m.mask);if(m?.back)gl.deleteTexture(m.back);if(m?.photo)gl.deleteTexture(m.photo);if(m?.chart2)gl.deleteTexture(m.chart2);if(m?.cloud)gl.deleteTexture(m.cloud)}
+  function drop(m){if(m&&m===memory?.thing)return;if(m&&m===foretold&&foreseen>.02){fade();return}if(m&&m===ghost?.thing)return;if(m&&m===foretold)foretold=null;if(m?.lines)gl.deleteTexture(m.lines);if(m?.frame)gl.deleteTexture(m.frame);if(m?.around)gl.deleteTexture(m.around);if(m?.table)gl.deleteTexture(m.table);if(m?.lut)gl.deleteTexture(m.lut);m?.mech?.crowd?.drop();m?.mech?.drop();if(m?.mask)gl.deleteTexture(m.mask);if(m?.depths)gl.deleteTexture(m.depths);if(m?.back)gl.deleteTexture(m.back);if(m?.photo)gl.deleteTexture(m.photo);if(m?.chart2)gl.deleteTexture(m.chart2);if(m?.cloud)gl.deleteTexture(m.cloud)}
   // ---- bodies in time
   const patterns=['silk','vortex','waves','lattice','rings','storm'],weights=[1,0,0,0,0,0];let style=0;
   const hexes=h=>h.slice(1).match(/../g).map(v=>parseInt(v,16)/255);
@@ -1025,7 +1070,7 @@ void main(){
     const {halfW,halfH}=view(),pose=floatOf(node.thing,node.spot,true),t=pose.turn,h=halfH*2*1.22,wide=Math.min(h*ratio,halfW*2*1.15),drift=Math.sin(clock*.043)*.12*halfW;
     gl.useProgram(pane.program);lensOf(pane,basis);
     load(pane,'AT',sub(add(add(pose.at,t.slice(0,3),away*halfW*.62+drift),t.slice(3,6),halfH*.16),eye));load(pane,'TURN',t);load(pane,'BOX',[wide,wide/ratio]);load(pane,'CUT',[0,0,1,1]);load(pane,'CORE',[.5,.5]);load(pane,'TIME',clock*.5);load(pane,'SHOW',1);load(pane,'RATIO',ratio);load(pane,'BREATH',0);load(pane,'SOFT',1.1);load(pane,'VEIL',1);load(pane,'SOLO',amount);load(pane,'TIDY',0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,node.thing);
-    for(const k of ['CUTOUT','RAISED','LAYER','ARRIVE'])gl.uniform1i(pane.at(k),0);gl.uniform1i(pane.at('EDGE'),4);load(pane,'HOLE',0);load(pane,'LITA',0); // an echo stays a haze
+    for(const k of ['CUTOUT','RAISED','LAYER','ARRIVE'])gl.uniform1i(pane.at(k),0);gl.uniform1i(pane.at('EDGE'),4);load(pane,'HOLE',0);load(pane,'LITA',0);load(pane,'RELIEF',0); // an echo stays a haze
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,blank);gl.uniform1i(pane.at('MASK'),1);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(pane.at('IMG'),0);
     // Light on light: a trace never covers what it lies on.
     gl.blendFunc(gl.ONE,gl.ONE);gl.drawArrays(gl.TRIANGLES,0,72*54*6);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -1055,11 +1100,19 @@ void main(){
     load(pane,'LITA',m.kind==='cut'&&node===to&&travel>=1?litNow:0);if(litRect)load(pane,'LIT',litRect);
     gl.uniform1i(pane.at('CUTOUT'),m.kind==='cut'?1:0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,m);gl.uniform1i(pane.at('EDGE'),Math.max(0,edge));load(pane,'VEIL',plate?1.02:m.behind?m.kind==='mech'||m.kind==='marks'?.20:.30:1.06);load(pane,'SOFT',plate?0:m.behind?2.6:0);
     gl.uniform1i(pane.at('ARRIVE'),node===to&&travel<1?ARRIVALS[m.arrive]||0:0);
+    // Its depth, if it has been measured: it rises into the picture over a few seconds, never at a jump.
+    const relief=risen(m);
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,m.depths||blank);gl.uniform1i(pane.at('DEPTHS'),2);load(pane,'RELIEF',relief*RELIEF);gl.uniform1i(pane.at('RMODE'),0);
+    // A painting keeps the light its painter gave it. Within a relief near parts hide far ones, as bodies do:
+    // the picture is drawn with depth of its own, cleared before it and left behind after it.
+    load(pane,'LIGHTED',m.work?0:1);
+    const cast=()=>{if(relief>0){gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true)}gl.drawArrays(gl.TRIANGLES,0,72*54*6);if(relief>0){gl.disable(gl.DEPTH_TEST);gl.depthMask(false)}};
+    if(relief>0){gl.depthMask(true);gl.clear(gl.DEPTH_BUFFER_BIT);gl.depthMask(false)}
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,m.photo);gl.uniform1i(pane.at('IMG'),0);
     gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform1i(pane.at('RAISED'),0);load(pane,'SOLO',1);load(pane,'TIDY',m.work&&m.kind==='photo'||plate?1:0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'BUMP',.24);load(pane,'MELT',meltNow);load(pane,'DRIFT',clock);
     if(m.work||plate)load(pane,'BREATH',0);
-    if(m.part&&m.kind==='photo')return drawLayers(m,pose,box,cut,node,show,basis);
+    if(m.part&&m.kind==='photo')return drawLayers(m,pose,box,cut,node,show,basis,relief,cast);
     const deep=m.mask&&m.kind==='photo';
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,m.mask||blank);gl.uniform1i(pane.at('MASK'),1);
     gl.uniform1i(pane.at('LAYER'),deep?1:0);
@@ -1068,24 +1121,25 @@ void main(){
       const t=pose.turn;load(pane,'SHADOW',paperNow);load(pane,'AT',sub(add(add(pose.at,t.slice(0,3),box[0]*.006),t.slice(3,6),-box[1]*.014),eye));
       gl.drawArrays(gl.TRIANGLES,0,72*54*6);load(pane,'SHADOW',0);load(pane,'AT',sub(pose.at,eye));
     }
-    gl.drawArrays(gl.TRIANGLES,0,72*54*6);
+    cast();
     if(!deep)return;
     // The subject stands nearer, so it moves more than what is behind it.
     const n=pose.turn.slice(6,9),near=.34,size=1-near/FOCUS*.72;
     load(pane,'AT',sub(add(pose.at,n,near),eye));load(pane,'BOX',box.map(v=>v*size));
     load(pane,'SOFT',0);load(pane,'VEIL',1.08);gl.uniform1i(pane.at('LAYER'),2);
-    gl.drawArrays(gl.TRIANGLES,0,72*54*6);
+    cast();
   }
   // The picture as a scene: what surrounds the thing steps back and fills the
   // view, the thing itself comes forward with a body of its own.
-  function drawLayers(m,pose,box,cut,node,show,basis){
-    const l=layersOf(m,box,cut),t=pose.turn,n=t.slice(6,9),mesh=()=>gl.drawArrays(gl.TRIANGLES,0,72*54*6),tex=v=>{gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,v)};
+  function drawLayers(m,pose,box,cut,node,show,basis,relief=0,cast=()=>gl.drawArrays(gl.TRIANGLES,0,72*54*6)){
+    const l=layersOf(m,box,cut),t=pose.turn,n=t.slice(6,9),mesh=cast,tex=v=>{gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,v)};
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,blank);gl.uniform1i(pane.at('MASK'),1);gl.uniform1i(pane.at('LAYER'),0);load(pane,'BUMP',0);load(pane,'BREATH',0);
     load(pane,'AT',sub(add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),eye));load(pane,'BOX',box.map(v=>v*l.rear[1]));load(pane,'TIDY',m.work?1:0);
     // A studio backdrop dissolves as the figure steps out; a real place stays behind it, softened.
-    if(l.R>0&&!(m.plain&&l.R>.98)){tex(m.back);load(pane,'VEIL',mix(1.06,.74,l.R));load(pane,'SOFT',l.R*.35);load(pane,'DROP',.55*l.R);load(pane,'HOLE',smooth(l.R*1.6));
+    if(l.R>0&&!(m.plain&&l.R>.98)){tex(m.back);gl.uniform1i(pane.at('RMODE'),1);load(pane,'RELIEF',relief*RELIEF*.8);load(pane,'VEIL',mix(1.06,.74,l.R));load(pane,'SOFT',l.R*.35);load(pane,'DROP',.55*l.R);load(pane,'HOLE',smooth(l.R*1.6));
       {const at0=add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),v=sub(eye,at0),far=Math.max(.2,v[0]*n[0]+v[1]*n[1]+v[2]*n[2]),px=(v[0]*t[0]+v[1]*t[1]+v[2]*t[2])/far,py=(v[0]*t[3]+v[1]*t[4]+v[2]*t[5])/far,d=.085*l.R;
         load(pane,'DEEP',[px*d/(box[0]*l.rear[1])*cut[2],-py*d/(box[1]*l.rear[1])*cut[3]])}const gone=Math.max(m.plain?1:0,m.work?0:.94*paperNow);if(gone)load(pane,'SOLO',1-gone*l.R);mesh();load(pane,'DROP',0);load(pane,'HOLE',0);load(pane,'SOLO',1)}
+    gl.uniform1i(pane.at('RMODE'),0);load(pane,'RELIEF',relief*RELIEF);
     if(node===to&&l.R>.02){echoes(node,basis,l.R);gl.uniform1i(pane.at('EDGE'),Math.max(0,edge));load(pane,'TURN',pose.turn);load(pane,'AT',sub(add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),eye));load(pane,'BOX',box.map(v=>v*l.rear[1]));load(pane,'CUT',cut);load(pane,'SHOW',show);load(pane,'TIME',clock);load(pane,'RATIO',box[0]/box[1]);load(pane,'SOLO',1);treated(pane,m)}
     load(pane,'WRAP',airNow);
     tex(m.photo);load(pane,'SOFT',0);load(pane,'VEIL',1.06);
@@ -1094,8 +1148,10 @@ void main(){
     // The curves that flow round the thing pass behind it.
     if(m.around&&l.R>.02&&followNow>.02&&strokeP.ready){strokesOf(node,basis,m.around,m.aroundOf,show*l.R,true,l.R);gl.useProgram(pane.program);tex(m.photo);gl.uniform1i(pane.at('IMG'),0);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}
     gl.uniform1i(pane.at('RAISED'),1);load(pane,'SOLO',Math.min(1,l.R/.2));load(pane,'SWELL',l.R);load(pane,'HIGH',l.lift[1]);load(pane,'VEIL',1.08);load(pane,'CORE',[.5,.5]);
+    // The figure that has stepped out keeps the depth it had in the picture: a real body, not a swollen outline.
+    gl.uniform1i(pane.at('RMODE'),2);load(pane,'RELIEF',relief*RELIEF*1.15);
     load(pane,'AT',sub(add(add(add(pose.at,t.slice(0,3),l.fore[0]),t.slice(3,6),l.fore[1]),n,l.lift[0]),eye));load(pane,'BOX',l.fore.slice(2));load(pane,'CUT',m.part);
-    mesh();gl.uniform1i(pane.at('RAISED'),0);
+    mesh();gl.uniform1i(pane.at('RAISED'),0);gl.uniform1i(pane.at('RMODE'),0);
   }
   // Real parts of a machine, sharing depth with everything else on the stage.
   function drawChart(node,show,basis){
@@ -1340,12 +1396,16 @@ void main(){
         // A name goes with the layer that its point belongs to.
         const l=layersOf(m,box,cut),t=pose.turn,[a,b]=[(q[0]-m.part[0])/m.part[2],(q[1]-m.part[1])/m.part[3]],on=a>=0&&a<=1&&b>=0&&b<=1;
         const w=on?l.fore.slice(2):box.map(v=>v*l.rear[1]),c=on?l.fore:[0,l.rear[0]],u=on?(a-.5)*w[0]:((q[0]-cut[0])/cut[2]-.5)*w[0],v=on?(.5-b)*w[1]:(.5-(q[1]-cut[1])/cut[3])*w[1];
-        return screenOf(add(add(add(pose.at,t.slice(0,3),c[0]+u),t.slice(3,6),c[1]+sagged(u,v,w[0],w[1])),t.slice(6,9),on?l.lift[0]+l.lift[1]*.5:l.rear[2]));
+        // On a relief the point stands where its part does: the figure's own depth, or the depth of what is behind it.
+        const R=risen(m)*RELIEF,high=R?on?(nearness(m,q[0],q[1])-nearness(m,m.part[0]+m.part[2]/2,m.part[1]+m.part[3]/2))*R*1.15*w[1]:(nearness(m,q[0],q[1])-.5)*R*.8*w[1]:0;
+        return screenOf(add(add(add(pose.at,t.slice(0,3),c[0]+u),t.slice(3,6),c[1]+sagged(u,v,w[0],w[1])),t.slice(6,9),(on?l.lift[0]+l.lift[1]*.5:l.rear[2])+high));
       }
       const x=(q[0]-cut[0])/cut[2],y=(q[1]-cut[1])/cut[3];
       if(!edge&&(x<.04||x>.96||y<.04||y>.96))return null;
       const t=pose.turn,v=[(x-.5)*box[0],sagged((x-.5)*box[0],(.5-y)*box[1],box[0],box[1])];
-      return screenOf(add(add(pose.at,t.slice(0,3),v[0]),t.slice(3,6),v[1]));
+      // A name on a relief stands at the height of its part, so it stays on it when the picture is turned.
+      const R=risen(m)*RELIEF,high=R?(nearness(m,q[0],q[1])-.5)*R*box[1]*smooth(Math.min(x,1-x,y,1-y)/.2):0;
+      return screenOf(add(add(add(pose.at,t.slice(0,3),v[0]),t.slice(3,6),v[1]),t.slice(6,9),high));
     },
     // The line of sight through a place on the page, in the thing's own units.
     ray(px,py){
@@ -1403,7 +1463,7 @@ void main(){
       const {o,d}=this.ray(x,y),t=-o[2]/d[2],at=[o[0]+d[0]*t,o[1]+d[1]*t],index=Figures.hit(m.chart,...at);
       return {index,item:index>=0?m.chart.marks[index].item:null,mark:m.chart.marks[index],column:Figures.column(m.chart,...at)};
     },
-    grow,letGo,light(i){if(to.thing.kind==='marks')to.thing.lit=i},
+    grow,relief,letGo,light(i){if(to.thing.kind==='marks')to.thing.lit=i},
     // One of several things under the hand: [centre x, centre y, half width, half height] on the picture, or nothing.
     glow(rect){litTo=rect?1:0;if(rect)litRect=rect},
     call(){wanted=1},

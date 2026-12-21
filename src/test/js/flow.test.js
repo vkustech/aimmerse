@@ -112,6 +112,63 @@ test('The outline model is kept and served only as exactly the files that were e
   assert.equal(await o.prepare(),false);assert.equal(asked.length,1,'a failure is not tried again at once');
   fs.rmSync(folder,{recursive:true,force:true});
 });
+test('The depth model is fetched and kept like the outline one, and the two fail and recover apart',async()=>{
+  const folder=path.join(os.tmpdir(),'flow-depth-'+process.pid),asked=[],said=[];let broken=true;
+  // A host that is down, then one that sends something else: neither leaves anything to serve.
+  const o=outliner({folder,fetcher:async url=>{asked.push(url);if(broken)throw Error('host is down');return Buffer.from('not the model')},say:t=>said.push(t)});
+  assert.ok(o.names.includes('depth.onnx')&&o.names.includes('u2netp.onnx'));assert.equal(o.file('depth.onnx'),null);
+  assert.equal(await o.prepareDepth(),false);assert.equal(asked.length,1);assert.match(said.at(-2),/depth/);assert.match(said.at(-1),/^Photographs will stay flat for now: host is down/);
+  // A failed depth does not keep outlines from being tried, nor the other way round.
+  broken=false;assert.equal(await o.prepare(),false);assert.equal(asked.length,2,'outlines were not tried after depth failed');assert.match(said.at(-1),/^Subjects will not be outlined.*not the file that was expected/);
+  assert.equal(await o.prepareDepth(),false);assert.equal(await o.prepare(),false);assert.equal(asked.length,2,'a failure is not tried again at once');
+  // Later both are tried again, each on its own; a wrong file stops each at once.
+  const now=Date.now;Date.now=()=>now()+601000;
+  try{assert.equal(await o.prepareDepth(),false);assert.equal(asked.length,3,'after the first wrong file nothing more is fetched');assert.match(said.at(-1),/^Photographs will stay flat.*not the file that was expected/);
+    assert.equal(await o.prepare(),false);assert.equal(asked.length,4)}finally{Date.now=now}
+  assert.ok(asked.every(u=>u.startsWith('https://')));
+  for(const name of o.names)assert.equal(o.file(name),null);
+  assert.deepEqual(fs.readdirSync(folder),[],'nothing of a wrong file stays');
+  fs.rmSync(folder,{recursive:true,force:true});
+});
+// A small grey PNG, the kind the page sends: white where things are near.
+function greyPng(w,h,paint=(x,y)=>(x+y)*4&255){
+  const raw=Buffer.alloc((w+1)*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)raw[y*(w+1)+1+x]=paint(x,y);
+  const part=(type,data)=>{const b=Buffer.alloc(data.length+12);b.writeUInt32BE(data.length);b.write(type,4);data.copy(b,8);b.writeUInt32BE(zlib.crc32(b.subarray(4,-4)),b.length-4);return b};
+  const head=Buffer.alloc(13);head.writeUInt32BE(w);head.writeUInt32BE(h,4);head[8]=8;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),part('IHDR',head),part('IDAT',zlib.deflateSync(raw)),part('IEND',Buffer.alloc(0))]);
+}
+test('The depth the page measured is kept for the run, only as a small PNG of a picture the run has',async()=>{
+  const models={close(){},role:()=>({warm(){},async ask(input,{text=()=>{}}={}){text('');return ''}})};
+  const was=process.env.AIMMERSE_DEPTH;delete process.env.AIMMERSE_DEPTH;
+  let app;
+  try{app=await start({memory:null,models,outline:{prepare:async()=>false,prepareDepth:async()=>true,file:()=>null,names:[]},
+    pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id,get:async id=>id==='picture1'||id==='picture2'?{type:'image/jpeg',data:Buffer.from('jpeg')}:null},atlas:{valid:()=>true,get:async()=>Buffer.alloc(0)}})}
+  finally{if(was===undefined)delete process.env.AIMMERSE_DEPTH;else process.env.AIMMERSE_DEPTH=was}
+  const origin=new URL(app.url).origin,post=(p,body)=>fetch(app.url+p,{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:typeof body==='string'?body:JSON.stringify(body)});
+  const stop=new AbortController();
+  try{
+    await tick(30);
+    // The page hears that photographs have depth here.
+    const live=await fetch(app.url+'live?lang=en',{signal:stop.signal}),reader=live.body.getReader(),decoder=new TextDecoder();let heard='';
+    while(!/event: hello\ndata: .*\n\n/.test(heard)){const {value,done}=await reader.read();if(done)break;heard+=decoder.decode(value,{stream:true})}
+    assert.equal(JSON.parse(/event: hello\ndata: (.*)\n\n/.exec(heard)[1]).depth,'model');
+    const small=greyPng(64,48);
+    assert.equal((await fetch(app.url+'photo/picture1/depth')).status,204,'a picture never measured has no depth');
+    assert.equal((await post('depth',{id:'picture1',png:small.toString('base64')})).status,200);
+    const got=await fetch(app.url+'photo/picture1/depth');assert.equal(got.status,200);assert.equal(got.headers.get('content-type'),'image/png');
+    assert.ok(Buffer.from(await got.arrayBuffer()).equals(small),'the depth comes back as it was given');
+    assert.equal((await fetch(app.url+'photo/picture2/depth')).status,204);
+    // Not a PNG, too wide, of a picture this run does not have, or not base64: refused, and nothing is kept.
+    const jpeg=Buffer.concat([Buffer.from('ffd8ffe000104a46494600','hex'),Buffer.alloc(200)]);
+    for(const [why,body] of [['not base64',{id:'picture2',png:'not*base64!'}],['a JPEG',{id:'picture2',png:jpeg.toString('base64')}],['wider than 512',{id:'picture2',png:greyPng(513,4).toString('base64')}],
+      ['an unknown picture',{id:'picture9',png:small.toString('base64')}],['a bad id',{id:'../x',png:small.toString('base64')}],['no png',{id:'picture2'}],['larger than 120 kB',{id:'picture2',png:greyPng(350,345,()=>Math.random()*256|0).toString('base64')}]])
+      assert.equal((await post('depth',body)).status,400,why);
+    assert.equal((await fetch(app.url+'photo/picture2/depth')).status,204,'a refused depth is not kept');
+    assert.equal((await post('depth','{"id":"picture2","png":"'+'A'.repeat(171000)+'"}')).status,413,'over the size limit');
+    // Another site may not give depths.
+    assert.equal((await fetch(app.url+'depth',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://example.com'},body:JSON.stringify({id:'picture2',png:small.toString('base64')})})).status,403);
+  }finally{stop.abort();app.close()}
+});
 test('Goods that a page describes for programs become things, and such pages can stand as a place',()=>{
   const html='<html><script type="application/ld+json">'+JSON.stringify({'@type':'ItemList',itemListElement:[
     {'@type':'ListItem',item:{'@type':'Product',name:'Walker &amp; sled',sku:'40806',image:['/img/40806.png?w=800'],url:'/product/walker-40806',brand:{name:'Bricks'},offers:{'@type':'Offer',price:'59.99',priceCurrency:'USD',availability:'https://schema.org/InStock'}}},
@@ -450,6 +507,18 @@ test('A journey keeps what was on the screen, in one page that asks nobody',asyn
   assert.equal(data.masks.p1,Buffer.from('png').toString('base64'));assert.equal(data.masks.p2,0);
   assert.equal(data.steps.find(s=>s.id===4).things[0].record,undefined);
 });
+test('A journey carries the depth the page measured for its photographs, and none for goods',async()=>{
+  const files={'index.html':'<title>Flow</title>\n<script src="main.js"></script>\n</html>','main.js':'','journey.js':'','scene.js':''},deep=Buffer.from('depth png'),asked=[];
+  const pictures={get:id=>({type:'image/jpeg',data:Buffer.from('jpeg '+id)}),mask:()=>null,depth:id=>{asked.push(id);return id==='flat1'?null:{data:deep}}};
+  const steps=[{id:1,say:'A deep one.',photo:{id:'deep1'}},{id:2,say:'A flat one.',photo:{id:'flat1'}},{id:3,say:'Rye on a shelf.',things:[{id:'a',name:'Rye',picture:'good1'}]},{id:4,say:'The deep one again.',photo:{id:'deep1',lent:true}}];
+  const j=await journey({steps,look:{theme:'dark'},version:'0.0.1',pictures,read:n=>files[n]});
+  const data=JSON.parse(/window\.FLOW_JOURNEY=(.*?)<\/script>/s.exec(j.html)[1]);
+  assert.deepEqual(data.depths,{deep1:deep.toString('base64')});assert.ok(data.photos.good1&&data.photos.flat1);
+  assert.deepEqual(asked.sort(),['deep1','flat1'],'goods are not asked for depth, and a picture only once');
+  // Pictures that know nothing of depth make a journey without it.
+  const plain=await journey({steps,look:{theme:'dark'},version:'0.0.1',pictures:{get:pictures.get,mask:()=>null},read:n=>files[n]});
+  assert.deepEqual(JSON.parse(/window\.FLOW_JOURNEY=(.*?)<\/script>/s.exec(plain.html)[1]).depths,{});
+});
 test('A journey shows each typed question with the first scene that answers it, and of an address only its host',async()=>{
   assert.equal(questionOf('https://mcp.vkusvill.ru/mcp?key=1 покажи сыр'),'mcp.vkusvill.ru покажи сыр');
   assert.equal(questionOf('x'.repeat(200)).length,160);
@@ -602,7 +671,7 @@ test('A journey carries nothing of how it was made: no notes, times, tools, reco
   assert.deepEqual(a.photo,{id:'p0',title:'Portrait of Ada',author:'Credit Author',license:'CC BY 4.0',href:'https://commons.wikimedia.org/wiki/File:Ada.jpg'});
   assert.equal(a.source,undefined);assert.deepEqual(a.model.deep,{deeper:{}});
   assert.deepEqual(b.source,{title:'vkusvill.ru',live:true});assert.deepEqual(b.things,[{id:'a',name:'Rye',picture:'p1',href:'https://shop.example.org/rye?id=1'}]);
-  assert.deepEqual(Object.keys(data).sort(),['language','look','masks','photos','steps','tiles','title','version']);
+  assert.deepEqual(Object.keys(data).sort(),['depths','language','look','masks','photos','steps','tiles','title','version']);
 });
 test('A saved journey is named by what it is about, and Download puts it into the downloads folder from the server',async()=>{
   const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){

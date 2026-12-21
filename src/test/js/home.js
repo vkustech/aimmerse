@@ -1,4 +1,5 @@
 // Tests keep their data in a folder of their own, never in the viewer's; what they put into "Downloads" too.
+// They fetch no model: depth is off unless a test turns it on with a stand-in of its own.
 import fs from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -12,3 +13,4 @@ if(!process.env.AIMMERSE_DOWNLOADS){
   process.env.AIMMERSE_DOWNLOADS=dir;
   process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));
 }
+process.env.AIMMERSE_DEPTH??='off';

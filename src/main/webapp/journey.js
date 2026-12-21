@@ -16,8 +16,10 @@
   // What the page asked for and the journey does not hold: nothing, if the journey was gathered whole. Tests read it.
   J.missed=[];const missed=path=>{if(J.missed.length<200&&!J.missed.includes(path))J.missed.push(path)};
   window.fetch=(url,options)=>{
-    const path=String(url),photo=/^photo\/([\w-]+)(\/mask|\/large)?(?:\?part=([\d.,]+))?$/.exec(path);
+    const path=String(url),photo=/^photo\/([\w-]+)(\/mask|\/large|\/depth)?(?:\?part=([\d.,]+))?$/.exec(path);
     if(photo){
+      // The depth of a photograph, if the journey was saved with it; without it the picture stays as flat as it was.
+      if(photo[2]==='/depth'){const d=J.depths?.[photo[1]];return d?answer(bytes(d),'image/png'):none(204)}
       if(photo[2]==='/mask'){const mask=J.masks[photo[1]+(photo[3]?'|'+photo[3]:'')];if(mask===undefined)missed(path);return mask?answer(bytes(mask),'image/png'):none(204)}
       const p=J.photos[photo[1]];if(!p)missed(path);return p?answer(bytes(p.data),p.type):none(404);
     }
