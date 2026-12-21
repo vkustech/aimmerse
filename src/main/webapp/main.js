@@ -3,9 +3,9 @@
 // made. Nothing here waits for a model while something is on the screen.
 (()=>{
   const $=id=>document.getElementById(id),input=$('line'),form=$('form'),send=$('send');
-  // Every word of the page, in each language it speaks (tongues.js).
-  const tongues=self.flowTongues;
-  let tongue,words,number,line,cast,setup;
+  // Every word of the page, in each language it speaks (languages.js).
+  const languages=self.flowLanguages;
+  let language,words,number,line,cast,setup;
   // Stay here: the scene on the screen is not replaced until the viewer says so, by
   // the same mark, the space bar or a new line. Everything in the scene goes on
   // working: turning, zooming, pressing, opening.
@@ -16,18 +16,18 @@
   }
   // The page speaks the language of the last line.
   function speak(to){
-    if(to===tongue)return;
-    tongue=to;words=tongues[to];document.documentElement.lang=to;
+    if(to===language)return;
+    language=to;words=languages[to];document.documentElement.lang=to;
     input.ariaLabel=words.say;send.ariaLabel=words.send;stay?.(paused);setup?.speak();
     number=new Intl.NumberFormat(to,{maximumFractionDigits:2});line?.speak(words);cast?.redraw();
-    try{localStorage.tongue=to}catch{}
+    try{localStorage.language=to}catch{}
   }
   // A saved journey switches the page's language the same way, scene by scene.
-  if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.speak=to=>{if(Object.hasOwn(tongues,to))speak(to)};
+  if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.speak=to=>{if(Object.hasOwn(languages,to))speak(to)};
   // Its timeline takes the viewer to another scene: what was waiting is forgotten, the scene asked for goes at once.
   if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.clear=()=>{queue=[];if(coming){stage.drop(coming.thing);coming=null}impatient=true};
-  let before;try{before=localStorage.tongue}catch{}
-  speak(Object.hasOwn(tongues,before||'')?before:/^ru/i.test(navigator.language)?'ru':'en');
+  let before;try{before=localStorage.language}catch{}
+  speak(Object.hasOwn(languages,before||'')?before:/^ru/i.test(navigator.language)?'ru':'en');
   const stage=makeStage($('stage'),window.SHAPE_HELPERS);
   if(!stage){$('air').textContent='WebGL 2 is needed to show the flow.';return}
   line=makeLine($('traffic'),$('doing'),$('ahead'),words);
@@ -35,7 +35,7 @@
   // A mark pressed with the pointer does not keep the focus: otherwise the next key (space, an arrow)
   // would draw the keyboard's frame round it and leave it there. Reached with Tab, a mark keeps its frame.
   addEventListener('click',e=>{if(e.detail>0){const b=e.target.closest?.('button,a');if(b&&document.activeElement===b)b.blur()}},true);
-  setup=makeSetup($('more'),$('setup'),{say:()=>words,tongue:()=>tongue,onShown:()=>wear(),tiles:()=>Object.fromEntries(charted)});setup.speak();
+  setup=makeSetup($('more'),$('setup'),{say:()=>words,language:()=>language,onShown:()=>wear(),tiles:()=>Object.fromEntries(charted)});setup.speak();
   const post=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
   // What the viewer has gathered stays with them through the whole flow, and
@@ -76,7 +76,7 @@
     corner.onclick=e=>{e.stopPropagation();jump(act('basket',{basket:held}))};
     return take;
   }
-  const money=(v,currency)=>new Intl.NumberFormat(tongue,{style:'currency',currency,currencyDisplay:'narrowSymbol',maximumFractionDigits:v%1?2:0}).format(v);
+  const money=(v,currency)=>new Intl.NumberFormat(language,{style:'currency',currency,currencyDisplay:'narrowSymbol',maximumFractionDigits:v%1?2:0}).format(v);
   // The viewer goes somewhere by hand: forget what was waiting, go at once.
   function jump(done){
     queue=[];if(coming){stage.drop(coming.thing);coming=null}
@@ -254,7 +254,7 @@
   const charted=new Map();
   function chart(step){
     if(step.atlas||step.charting)return;
-    step.charting=atlas.build(step.map,{seen:n=>line.mark('data',n),language:tongue}).then(a=>{step.atlas=a;if(a.tiles?.length){charted.set(step.id,a.tiles);if(charted.size>60)charted.delete(charted.keys().next().value)}},()=>{step.map=null;step.lost=true}).finally(()=>{step.charting=null});
+    step.charting=atlas.build(step.map,{seen:n=>line.mark('data',n),language:language}).then(a=>{step.atlas=a;if(a.tiles?.length){charted.set(step.id,a.tiles);if(charted.size>60)charted.delete(charted.keys().next().value)}},()=>{step.map=null;step.lost=true}).finally(()=>{step.charting=null});
   }
   // Layers are cut on another thread. Without them a picture simply stays whole.
   const cutter=new Worker('scene.js'),cuts=new Map();
@@ -359,11 +359,11 @@
   // ---- numbers. The layout belongs to the step; another form or part is a new one.
   const amounts=(f,unit=f.unit)=>v=>{
     if(unit==='bytes'){const i=Math.min(4,Math.max(0,Math.floor(Math.log(Math.max(1,v))/Math.log(1024))));return number.format(Number((v/1024**i).toPrecision(3)))+' '+words.bytes[i]}
-    const t=Math.abs(v)>=1e5?new Intl.NumberFormat(tongue,{notation:'compact',maximumSignificantDigits:3}).format(v):number.format(v);return unit==='%'?t+' %':t;
+    const t=Math.abs(v)>=1e5?new Intl.NumberFormat(language,{notation:'compact',maximumSignificantDigits:3}).format(v):number.format(v);return unit==='%'?t+' %':t;
   };
   function chartOf(s){
     if(!s.fig||s.fig.kind==='share')return;
-    const key=[s.shown?.form,(s.shown?.path||[]).map(n=>n.n).join('/'),Math.round(innerWidth/40),Math.round(innerHeight/40),tongue].join('|');
+    const key=[s.shown?.form,(s.shown?.path||[]).map(n=>n.n).join('/'),Math.round(innerWidth/40),Math.round(innerHeight/40),language].join('|');
     // A figure on the screen that is laid out anew (another size of window, another form) is built anew where it stands.
     if(s.chart?.key!==key){if(s.chart&&now?.step===s)s.fresh=true;const show=amounts(s.fig);s.fig.show=(v,u)=>u===undefined?show(v):amounts(s.fig,u)(v);s.chart=Object.assign(laid(s),{key})}
     return s.chart;
@@ -494,7 +494,7 @@
     stage.setDoor(s.photo?.door);now.placed=!!s.photo?.door||!s.photo;
     if(cast.step!==s){setTimeout(()=>{if(now?.step===s&&cast.step!==s)cast.speak(s)},s.card||s.again?500:1250)}
     taking.draw();
-    if(!s.again)post('air',{id:s.id,tongue}).catch(()=>{});
+    if(!s.again)post('air',{id:s.id,language}).catch(()=>{});
     // In a saved journey the scene speaks the language it was seen in, and its question is typed into the line.
     if(!s.again)self.FLOW_JOURNEY?.aired?.(s);
   }
@@ -660,7 +660,7 @@
   let live,hidden,build;
   function join(){
     if(live)return;
-    live=new EventSource('live?lang='+encodeURIComponent(tongue));
+    live=new EventSource('live?lang='+encodeURIComponent(language));
     const on=(name,fn)=>live.addEventListener(name,e=>{line.mark('data',e.data.length);fn(JSON.parse(e.data))});
     live.onopen=()=>line.link(true);
     live.onerror=()=>line.link(false);
@@ -808,7 +808,7 @@
   function ahead(dir,x,y){
     const s=now.step;if(s.ahead?.dir===dir&&performance.now()-s.ahead.at<2500)return;
     const map=mapAt(dir,x,y);if(Math.abs(map.span-s.map.span)<.01)return;
-    s.ahead={dir,at:performance.now(),map,ready:atlas.build(map,{seen:n=>line.mark('data',n),language:tongue})};s.ahead.ready.catch(()=>{});
+    s.ahead={dir,at:performance.now(),map,ready:atlas.build(map,{seen:n=>line.mark('data',n),language:language})};s.ahead.ready.catch(()=>{});
   }
   async function moveMap(dir,x,y){
     const s=now.step;ahead(dir,x,y);

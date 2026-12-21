@@ -14,7 +14,7 @@ const key=(id,part)=>id+(part?'|'+part.map(v=>v.toFixed(3)).join(','):'');
 // era, the artist (the credit names the maker), the handle of a page's picture (guest), the source's own records
 // and anything not named here stay behind.
 const shownOf=['id','from','focus','say','work','color','river','map','fig','list','code','photo','shape','model','mechanism',
-  'place','things','source','frame','move','arrive','key','look','world','brand','brief','detail','bare','cut','tongue','question',
+  'place','things','source','frame','move','arrive','key','look','world','brand','brief','detail','bare','cut','language','question',
   // The second picture of a curtain with its two labels; a dial, shown at the value it had (a replay answers nobody).
   'versus','dial'];
 // A note that the page only asks "was there one?" of: the page waits for what it ordered, the words stay behind.

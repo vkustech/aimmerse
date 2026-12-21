@@ -4,13 +4,13 @@
 // written on a sheet that the stage itself lays over the scene from the right
 // (stage.sheet): this file only sets the words on it. Everything about the flow
 // itself is said in the line.
-function makeSetup(dots,panel,{say,tongue,onShown=()=>{},tiles=()=>({})}){
+function makeSetup(dots,panel,{say,language,onShown=()=>{},tiles=()=>({})}){
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
   const button=(cls,text,press)=>{const b=node('button',cls,text);b.type='button';b.onclick=e=>{e.stopPropagation();press(b)};return b};
   let state=null,timer=null,asking=null,saved=null,saving=false,failed=false;
   const send=body=>fetch('setup',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(s=>{state=s;draw();return s}).catch(()=>{});
-  const many=n=>new Intl.NumberFormat(tongue(),{notation:'compact',maximumFractionDigits:1}).format(n);
-  const size=b=>b<1e6?many(Math.round(b/1e3))+' '+say().kb:new Intl.NumberFormat(tongue(),{maximumFractionDigits:b<1e8?1:0}).format(b/1e6)+' '+say().mb;
+  const many=n=>new Intl.NumberFormat(language(),{notation:'compact',maximumFractionDigits:1}).format(n);
+  const size=b=>b<1e6?many(Math.round(b/1e3))+' '+say().kb:new Intl.NumberFormat(language(),{maximumFractionDigits:b<1e8?1:0}).format(b/1e6)+' '+say().mb;
   function draw(){
     if(!state||panel.hidden)return;
     // What the owner is typing or about to confirm is not redrawn under their hands.
@@ -64,7 +64,7 @@ function makeSetup(dots,panel,{say,tongue,onShown=()=>{},tiles=()=>({})}){
         }));
       else row.append(node('span','',w.journeyAbout),button('empty',saving?w.journeySaving:w.journeySave,()=>{
         if(saving)return;saving=true;draw();
-        fetch('journey',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:tongue(),tiles:tiles()})}).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(s=>{saved=s},()=>{failed=true}).finally(()=>{saving=false;draw()});
+        fetch('journey',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:language(),tiles:tiles()})}).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(s=>{saved=s},()=>{failed=true}).finally(()=>{saving=false;draw()});
       }));
       group(w.journey,row,saved?node('p','fact dim',saved.kept?w.journeyKept(saved.kept):saved.file):failed?node('p','fact dim',w.journeyNone):null,saved?.lost?node('p','fact dim',w.journeyNotKept):null);
     }

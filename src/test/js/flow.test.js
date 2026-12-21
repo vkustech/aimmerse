@@ -601,13 +601,13 @@ test('A journey shows each typed question with the first scene that answers it, 
   assert.equal(questionOf('x'.repeat(200)).length,160);
   const s=studio({hand:async r=>r.viewerSays?row({say:'about '+r.viewerSays})+row({say:'more on '+r.viewerSays}):'',mind:async()=>''}),c=s.open({});
   c.connect('en');await tick(10);
-  // Each scene keeps the language it was seen in; a tongue the screen cannot speak is not kept.
-  const tongue={'who was ada lovelace':'en','where is lisbon':'ru'};
-  for(const line of ['who was ada lovelace','where is lisbon']){await c.say(line);await tick(20);for(const step of c.snapshot().steps.filter(x=>x.say.includes(line)))c.air(step.id,step.say.startsWith('more')?'xx':tongue[line])}
+  // Each scene keeps the language it was seen in; a language the screen cannot speak is not kept.
+  const language={'who was ada lovelace':'en','where is lisbon':'ru'};
+  for(const line of ['who was ada lovelace','where is lisbon']){await c.say(line);await tick(20);for(const step of c.snapshot().steps.filter(x=>x.say.includes(line)))c.air(step.id,step.say.startsWith('more')?'xx':language[line])}
   c.air(-1);
   const kept=c.journey().filter(x=>x.question);
-  assert.deepEqual(kept.map(x=>[x.say,x.question,x.tongue]),[['about who was ada lovelace','who was ada lovelace','en'],['about where is lisbon','where is lisbon','ru']]);
-  assert.ok(c.journey().filter(x=>x.say.startsWith('more')).every(x=>!('tongue' in x)));c.close();
+  assert.deepEqual(kept.map(x=>[x.say,x.question,x.language]),[['about who was ada lovelace','who was ada lovelace','en'],['about where is lisbon','where is lisbon','ru']]);
+  assert.ok(c.journey().filter(x=>x.say.startsWith('more')).every(x=>!('language' in x)));c.close();
 });
 test('A journey carries the map tiles of its own map scenes, and packs the vectors',async()=>{
   const scenes=[{id:1,say:'A map.',map:{}},{id:2,say:'Another map.',map:{}},{id:3,say:'No map.'}],valid=(kind,z,x,y)=>y<2**z;

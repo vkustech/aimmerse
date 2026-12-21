@@ -16,7 +16,7 @@ import {channel} from './channel.js';
 import {helpers} from './shape.js';
 import {coloursSource} from './look.js';
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
-const shared=['index.html','style.css','tongues.js','kit.js','mechanism.js','stage.js','things.js','atlas.js','qr.js','sheet.js','thread.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','setup.js','cut.js','depth.js','main.js'];
+const shared=['index.html','style.css','languages.js','kit.js','mechanism.js','stage.js','things.js','atlas.js','qr.js','sheet.js','thread.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','setup.js','cut.js','depth.js','main.js'];
 
 // The page is served from the webapp folder; what Flow remembers lives in its data folder.
 const webapp=join(import.meta.dirname,'..','webapp');
@@ -274,7 +274,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
       const did=await flow.act({kind:String(body.kind||''),id:body.id,thing:typeof body.thing==='string'?body.thing:undefined,index:body.index,basket:body.basket,what:words(body.what),around:words(body.around),where:words(body.where),point:Array.isArray(body.point)&&body.point.length===2&&body.point.every(Number.isFinite)?body.point:undefined});
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(did||{}));
     }
-    if(path==='air'){flow.air(body.id,body.tongue);return end(204)}
+    if(path==='air'){flow.air(body.id,body.language);return end(204)}
     // Something did not work for the viewer: the writers hear of it, in a few words.
     if(path==='trouble'){const words=v=>typeof v==='string'?v.slice(0,200):undefined;flow.trouble({kind:words(body.kind),what:words(body.what),where:words(body.where),detail:words(body.detail),id:body.id});return end(204)}
     if(path==='look'){

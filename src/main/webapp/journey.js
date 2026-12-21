@@ -104,7 +104,7 @@
   Object.defineProperty(J,'now',{get:()=>at});
   // A scene on air in a journey: in the language it was seen in, with the question it answers, and its place on the timeline.
   J.aired=s=>{
-    if(s.tongue&&J.speak)J.speak(s.tongue);
+    if(s.language&&J.speak)J.speak(s.language);
     const i=J.steps.findIndex(x=>x.id===s.id%round);
     if(i<0){if(s.question)J.asked(s.question);return}
     aim=null;
@@ -150,7 +150,7 @@
     }
     if(at>=0)place(at);
   };
-  try{localStorage.tongue=J.language}catch{}
+  try{localStorage.language=J.language}catch{}
   document.documentElement.classList.add('journey');
   addEventListener('DOMContentLoaded',()=>{
     const line=document.getElementById('line');

@@ -14,7 +14,7 @@ import {things,named,digest} from './sources.js';
 import * as looks from './look.js';
 import * as study from './study.js';
 import * as webTools from './web.js';
-import * as tongues from './tongues.js';
+import * as languages from './languages.js';
 import {home} from './home.js';
 import kit from './mechanism.cjs';
 import {questionOf} from './journey.js';
@@ -898,7 +898,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const colours=['#e9a23b','#4fa3e0','#5cc48a','#d9667b','#9a7bea','#3fc1c9'],host=info.host.replace(/^(www|mcp)\./,'');
     const bodies=[['source',host,.34,'#f1ede2',[0,0,0]],...tools.map((t,i)=>['t'+i,t.name.slice(shared).replace(/[_.-]+/g,' '),.15,colours[i%6],{around:'source',r:.95+.42*(i%3),period:9+3*(i%3),tilt:.25+.35*(i%3),phase:i/tools.length*6.28}])];
     const count=info.tools.length;
-    insert({focus:host,say:tongues.say(russian?'ru':'en','connected',{host,count}),color:'#4fa3e0',river:'rings',brief:true,
+    insert({focus:host,say:languages.say(russian?'ru':'en','connected',{host,count}),color:'#4fa3e0',river:'rings',brief:true,
       model:{...model({loop:16,bodies,links:tools.map((t,i)=>['source','t'+i,1])}),graph:true},source:{title:host,live:true}});
   }
   // A source named by the viewer joins the channel, and both writers learn it.
@@ -1413,12 +1413,12 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     },
     detailed:id=>details.has(id),
     foresee(id,at,crop){foresee(steps.find(s=>s.id===id),at,crop)},
-    air(id,tongue){
+    air(id,language){
       if(!Number.isSafeInteger(id)||!steps.some(s=>s.id===id))return;
       // A scene is remembered in the language it was seen in.
-      if(tongues.known(tongue)){heardIn.set(id,tongue);if(heardIn.size>100)heardIn.delete(heardIn.keys().next().value)}
+      if(languages.known(language)){heardIn.set(id,language);if(heardIn.size>100)heardIn.delete(heardIn.keys().next().value)}
       // What has been on the screen is remembered as it stood when it left, in order: a journey can be saved from it.
-      if(id!==showing){const was=steps.find(s=>s.id===showing);if(was&&!was.card)seen.push({...JSON.parse(JSON.stringify(was)),...(heardIn.has(was.id)?{tongue:heardIn.get(was.id)}:{})});while(seen.length>60)seen.shift();showing=id}
+      if(id!==showing){const was=steps.find(s=>s.id===showing);if(was&&!was.card)seen.push({...JSON.parse(JSON.stringify(was)),...(heardIn.has(was.id)?{language:heardIn.get(was.id)}:{})});while(seen.length>60)seen.shift();showing=id}
       air=Math.max(air,id);
       // Keep a short past for the way back; release the rest. Whoever walks in
       // and out of a place must find it alive, however much was opened there.
@@ -1445,7 +1445,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     // Everything seen so far in this run, oldest first, the scene on the screen included.
     journey(){
       const now=steps.find(s=>s.id===showing),told=new Set();
-      return [...seen,...(now&&!now.card?[{...JSON.parse(JSON.stringify(now)),...(heardIn.has(now.id)?{tongue:heardIn.get(now.id)}:{})}]:[])].map(s=>{if(told.has(s.era)||!questions.get(s.era))return s;told.add(s.era);return {...s,question:questions.get(s.era)}});
+      return [...seen,...(now&&!now.card?[{...JSON.parse(JSON.stringify(now)),...(heardIn.has(now.id)?{language:heardIn.get(now.id)}:{})}]:[])].map(s=>{if(told.has(s.era)||!questions.get(s.era))return s;told.add(s.era);return {...s,question:questions.get(s.era)}});
     },
     // The owner's own settings: how the screen looks, and who writes.
     relook(raw){const patch=looks.lookOf(raw);if(patch)relook(patch,'viewer');return look},

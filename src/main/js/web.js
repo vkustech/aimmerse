@@ -2,9 +2,9 @@
 import https from 'node:https';
 import dns from 'node:dns';
 import net from 'node:net';
-import * as tongues from './tongues.js';
+import * as languages from './languages.js';
 import {digest} from './sources.js';
-const totals=new Set(tongues.all('totals'));
+const totals=new Set(languages.all('totals'));
 // The open web, for reading only. No cookies, no accounts, nothing is ever sent
 // but the address. What a page says is data for the models, never instructions.
 const agent='FlowChannel/0.1 (local interactive viewer; Node.js)';

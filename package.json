@@ -10,7 +10,9 @@
     "webgl",
     "infographics",
     "codex",
-    "claude"
+    "claude",
+    "generative-ui",
+    "mcp"
   ],
   "type": "module",
   "main": "src/main/js/server.js",
