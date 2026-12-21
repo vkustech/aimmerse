@@ -160,7 +160,9 @@ void main(){
     vec3 p=c+silk*W[0]+vortex*W[1]+waves*W[2]+lattice*W[3]+rings*W[4]+storm*W[5];
     gl_Position=see(p,depth);
     float pulse=pow(.5+.5*sin(arc*.8-T*(.9+.4*hs)+hash(k)*6.283),6.);
-    float a=smoothstep(.5,2.6,length(p))*smoothstep(${((SPINE-1)*STEP).toFixed(1)}*.8,${((SPINE-1)*STEP).toFixed(1)}*.22,reach)*mix(sin(3.1416*clamp(q,.02,.98)),.75,W[1]+W[3]+W[4]);
+    // The river is not hollow where its subject stands: it runs on behind it, far and quiet, so what comes apart at
+    // the subject's edge comes apart into the river and not into a dark gap. Distance takes its light away, as air does.
+    float a=smoothstep(.5,2.6,length(p))/(1.+.19*max(length(p)-5.5,0.))*smoothstep(${((SPINE-1)*STEP).toFixed(1)}*.97,${((SPINE-1)*STEP).toFixed(1)}*.55,reach)*mix(sin(3.1416*clamp(q,.02,.98)),.75,W[1]+W[3]+W[4]);
     vec3 body=mix(TONE[1],TONE[3],.5+.5*sin(sheet*2.4+q*2.+arc*.06));
     body=hue(body,.75*sin(sheet*1.9+arc*.05-T*.09)+.35*sin(q*6.+T*.21+arc*.12));
     // Light runs along the threads, now and then a whole sheet answers.
