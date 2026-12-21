@@ -34,6 +34,74 @@ test('no more questions a minute than a service allows',()=>fetching(()=>answer(
   const ask=service('Narrow',0,undefined,()=>3),all=Array.from({length:5},(_,i)=>ask('https://a.example/'+i));all.forEach(p=>p.catch(()=>{}));
   await new Promise(r=>setTimeout(r,300));assert.equal(seen.length,3);
 }));
+// Before the test below, which leaves the library resting for the rest of this file.
+test('of photographs that fit equally well the clearly larger comes first; one that fits better keeps its place',()=>fetching(u=>{
+  const shot=(id,title,width,height)=>({id,title,width,height,thumbnail:'https://api.openverse.org/v1/images/'+id+'/thumb/',foreign_landing_url:'https://example.org/'+id,license:'by',license_version:'4.0',creator:'A'});
+  if(/openverse/.test(u))return answer({results:[shot('a','Red fox in snow',1400,900),shot('b','Red fox at dawn',4000,3000),shot('c','A fox',6000,4000),shot('d','Red fox resting',1500,950)]});
+  return answer({});
+},async()=>{
+  const g=gallery({book:'/nonexistent/never.json',count:false});
+  try{
+    const list=await g.search('red fox',AbortSignal.timeout(9000),1);
+    assert.deepEqual(list.map(p=>p.id),['b','a','d','c'],'b is larger than a and d and fits as well; c is the largest but names only the fox');
+    assert.deepEqual(list[0].px,{w:4000,h:3000},'the size the library told is kept for the choice');
+    assert.equal(g.share(list[0]).px,undefined,'and not passed to the page');
+  }finally{g.close()}
+}));
+test('a copy whose original size is unknown is asked for large first, and smaller only if there is no large one',()=>fetching(u=>{
+  if(/media-list/.test(u))return answer({items:[{type:'image',title:'File:Fox.jpg',srcset:[{src:'//upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Fox.jpg/640px-Fox.jpg',scale:'1x'}]}]});
+  if(/1920px-Fox/.test(u))return new Response('no such size',{status:400,headers:{'content-type':'text/html'}});
+  if(/1280px-Fox/.test(u))return new Response(Buffer.from([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,17,8,0x02,0xd0,0x05,0x00,3,0,0,0,0,0,0,0,0,0,0]),{status:200,headers:{'content-type':'image/jpeg'}});
+  return answer({});
+},async seen=>{
+  const g=gallery({book:'/nonexistent/never.json',count:false});
+  try{
+    const [p]=await g.album('Fox',AbortSignal.timeout(9000),1);
+    assert.match(p.url,/\/1920px-Fox\.jpg$/);assert.equal(g.share(p).less,undefined);
+    const file=await g.file(p);assert.deepEqual(g.size(file),{w:1280,h:720});
+    assert.deepEqual(seen.filter(([u])=>/upload/.test(u)).map(([u])=>/(\d+)px-/.exec(u)[1]),['1920','1280'],'the large one first, then the smaller');
+  }finally{g.close()}
+}));
+// Live, the English page of The Persistence of Memory had a 368 px copy; the Russian edition keeps its own of 2000 px.
+function editions({width=368,own={ru:{width:2000,height:1474}}}={}){
+  return u=>{
+    const url=new URL(u),q=url.searchParams,lang=url.host.split('.')[0];
+    if(lang==='en'&&/extracts/.test(q.get('prop')||''))return answer({query:{pages:{1:{pageid:1,title:'The Persistence of Memory',description:'1931 painting by Salvador Dalí',extract:'The Persistence of Memory is a 1931 painting by Salvador Dalí.',
+      original:{source:'https://upload.wikimedia.org/wikipedia/en/d/dd/The_Persistence_of_Memory.jpg',width,height:Math.round(width*.74)}}}}});
+    if(lang==='en'&&q.get('prop')==='langlinks')return answer({query:{pages:{1:{pageid:1,title:'The Persistence of Memory',langlinks:['ru','de','fr','es','it','ja'].map(l=>({lang:l,'*':'Memory '+l}))}}}});
+    const o=own[lang];
+    return answer({query:{pages:{9:{pageid:70+lang.charCodeAt(0),title:q.get('titles'),...(o?{pageimage:'Memory.jpg',original:{source:'https://upload.wikimedia.org/wikipedia/'+lang+'/d/dd/The_Persistence_of_Memory.jpg',...o}}:{})}}}});
+  };
+}
+const asked=seen=>seen.map(([u])=>new URL(u)).filter(u=>u.searchParams.get('prop')==='pageimages').map(u=>u.host.split('.')[0]);
+test('a small copy of a work is replaced by a larger one of another edition, credited there, and asked for once',()=>fetching(editions(),async seen=>{
+  const g=gallery({book:'/nonexistent/never.json',keys:{contact:'https://example.org/flow'},count:false});
+  try{
+    const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'en');
+    assert.equal(a.image.url,'https://upload.wikimedia.org/wikipedia/ru/d/dd/The_Persistence_of_Memory.jpg');assert.equal(a.image.w,2000);
+    assert.equal(a.image.href,'https://ru.wikipedia.org/?curid='+(70+'r'.charCodeAt(0)),'the picture is credited to the Russian article');assert.equal(a.href,'https://en.wikipedia.org/?curid=1','the text stays the English one');
+    assert.deepEqual(asked(seen),['ru'],'it stops at the first edition with a large copy');
+    const before=seen.length,again=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'en');
+    assert.equal(seen.length,before,'a second step about the same work asks nothing');assert.equal(again.image.url,a.image.url);
+  }finally{g.close()}
+}));
+test('editions without a larger copy change nothing, at most three are asked, the viewer\'s own first; a large copy asks none',async()=>{
+  await fetching(editions({own:{de:{width:400,height:300},it:{width:3000,height:2200}}}),async seen=>{
+    const g=gallery({book:'/nonexistent/never.json',keys:{contact:'https://example.org/flow'},count:false});
+    try{
+      const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'es');
+      assert.match(a.image.url,/wikipedia\/en\//,'no image, or a smaller one, changes nothing');assert.equal(a.image.href,undefined);
+      assert.deepEqual(asked(seen),['es','ru','de'],'the viewer\'s edition first, then the usual order, three at most');
+    }finally{g.close()}
+  });
+  await fetching(editions({width:1800}),async seen=>{
+    const g=gallery({book:'/nonexistent/never.json',keys:{contact:'https://example.org/flow'},count:false});
+    try{
+      const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'ru');
+      assert.match(a.image.url,/wikipedia\/en\//);assert.ok(!seen.some(([u])=>/langlinks|pageimages&/.test(u)||!/en\.wikipedia/.test(u)),'a large copy asks no other edition: '+seen.map(([u])=>u).join(' '));
+    }finally{g.close()}
+  });
+});
 test('when the library rests, the encyclopedia shows its articles',()=>fetching(u=>{
   if(/openverse/.test(u))return answer({detail:'throttled'},429,{'retry-after':'50000'});
   if(/commons\.wikimedia/.test(u))return answer({error:{code:'cirrussearch-too-busy-error'}});

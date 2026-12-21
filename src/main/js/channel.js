@@ -383,12 +383,30 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   }
 
   // Several shots of one thing by one author count once, as long as others exist.
+  // Of such shots, the one its source says is larger stands first.
+  const kin=p=>(p.author+'|'+p.title).toLowerCase().replace(/[\d#()-]+/g,'').trim().slice(0,34),pixels=p=>p?.px?p.px.w*p.px.h:0;
   function differing(list,most){
-    const seen=new Set(),first=[],rest=[];
-    for(const p of list){if([...first,...rest].some(q=>q.id===p.id))continue;const k=(p.author+'|'+p.title).toLowerCase().replace(/[\d#()-]+/g,'').trim().slice(0,34);(seen.has(k)?rest:first).push(p);seen.add(k)}
+    const seen=new Map(),first=[],rest=[];
+    for(const p of list){if([...first,...rest].some(q=>q.id===p.id))continue;const k=kin(p),had=seen.get(k);
+      if(!had){first.push(p);seen.set(k,p)}else if(pixels(p)>pixels(had)){first[first.indexOf(had)]=p;rest.push(had);seen.set(k,p)}else rest.push(p)}
     return [...first,...rest].slice(0,most);
   }
-  const workOf=a=>({id:pictures.name(a.image.url),url:a.image.url,ratio:a.image.ratio,title:a.title,author:a.what,license:'',href:a.href,work:true});
+  // Copies of one picture, or of one work of art, are compared by their real size: the largest takes the place of
+  // the first of them, so it is looked at first. A different picture never moves, however large it is.
+  function largest(usable,same){
+    const out=[...usable],groups=new Map(),area=x=>x.size?x.size.w*x.size.h:0;
+    usable.forEach((x,i)=>{const k=same(x);if(k!=null)(groups.get(k)||groups.set(k,[]).get(k)).push(i)});
+    for(const at of groups.values()){const by=at.map(i=>usable[i]).sort((a,b)=>area(b)-area(a));at.forEach((i,n)=>out[i]=by[n])}
+    return out;
+  }
+  // Other copies of a work by its title and maker: the open museums' (only those that name it) and the open archive's (Eye judges those).
+  async function copies(step,signal){
+    const who=step.artist?step.artist.split(' ').at(-1)+' ':'';
+    const [held,hung]=await Promise.all([pictures.house?pictures.house('museum',who+step.work,signal,step.id).then(l=>l.filter(p=>pictures.names?.(p,step.work,step.artist)),()=>[]):[],pictures.archive?pictures.archive(who+step.work,signal,step.id).catch(()=>[]):[]]);
+    return [...held,...hung];
+  }
+  // A copy from another edition of the encyclopedia is credited to that edition's article.
+  const workOf=a=>({id:pictures.name(a.image.url),url:a.image.url,ratio:a.image.ratio,title:a.title,author:a.what,license:'',href:a.image.href||a.href,work:true});
   const boxed=b=>Array.isArray(b)&&b.length===4&&b.every(v=>Number.isFinite(v)&&v>=0&&v<=1000)&&b[2]>15&&b[3]>15?b.map(v=>v/1000):undefined;
   // The open web, as a model finds it: pages about exactly this subject, and the pictures they bring.
   // Code only reads them, credits the page and lets Eye judge; which pages, the model decides.
@@ -445,7 +463,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     // Where questions are counted, the picture is asked for first and often brings the text along.
     const thrifty=!step.work&&pictures.thrifty?.(),read=()=>pictures.intro?.(step.wiki)||pictures.article(step.wiki,signal,step.id+4).catch(()=>null);
     let proof=step.wiki&&!thrifty?step.work?pictures.article(step.wiki,signal,step.id).catch(()=>null):read():null;
-    const art=step.work?await pictures.work(step.work+(step.artist?'\t'+step.artist:''),signal,step.id).catch(error=>{if(debug)console.log('work:',step.work,error.message);return null}):null;
+    const art=step.work?await pictures.work(step.work+(step.artist?'\t'+step.artist:''),signal,step.id,language).catch(error=>{if(debug)console.log('work:',step.work,error.message);return null}):null;
     let invited=step.guest&&media.get(step.guest);
     // A thumbnail stands for a page of its own, where the picture is in full.
     if(invited?.opens){const p=await net.read(invited.opens,AbortSignal.any([signal,AbortSignal.timeout(7000)])).catch(()=>null),full=p?.pictures?.[0];if(full)invited={...invited,opens:undefined,id:pictures.name(full[1]),url:full[1],title:p.title||invited.title,href:p.url}}
@@ -459,11 +477,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       // The model named a place on the web: it is asked first.
       if(step.web&&!step.webbed)list=await web(step,signal);
       // A work without an article of its own may still hang in the open archive. Eye knows whether it is the one.
-      if(step.work&&!list.length){
-        const who=step.artist?step.artist.split(' ').at(-1)+' ':'';
-        const [held,hung]=await Promise.all([pictures.house?pictures.house('museum',who+step.work,signal,step.id).then(l=>l.filter(p=>pictures.names?.(p,step.work,step.artist)),()=>[]):[],pictures.archive?pictures.archive(who+step.work,signal,step.id).catch(()=>[]):[]]);
-        list=[...held,...hung];
-      }
+      if(step.work&&!list.length)list=await copies(step,signal);
       const enough=()=>step.work&&list.length||fresh(list).filter(p=>!lately.has(p.id)).length>=2;
       if(step.close&&pictures.closeup)list=await pictures.closeup(step.see,signal,step.id).catch(()=>[]);
       if(step.house&&pictures.house&&!step.work)list=[...list,...await pictures.house(step.house,step.see,signal,step.id).catch(error=>{if(debug)console.log(step.house,error.message);return []})];
@@ -497,7 +511,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     signal.throwIfAborted();
     // Garbage in, garbage out: a picture the screen would have to blow up is left out.
     // A work of art, or the very picture a page was opened for, may be a little smaller.
-    const usable=found.map((p,i)=>({p,file:files[i]})).filter(x=>{
+    let usable=found.map((p,i)=>({p,file:files[i]})).filter(x=>{
       if(!x.file)return false;if(x.p.logo)return true;const d=pictures.size?.(x.file);if(!d)return !x.p.guest;
       x.size=d;const long=Math.max(d.w,d.h),short=Math.min(d.w,d.h);
       // Works still under copyright exist in the encyclopedia only as small copies: better small than unseen.
@@ -507,12 +521,24 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       // Each picture of a curtain fills only half the frame, and old photographs are small: 640 px is enough there.
       return (step.pair||step.host)?long>=640&&short>=360:long>=1100&&short>=600;
     });
+    // The encyclopedia's copy of a work is often small (a work under copyright, an old upload). Before it is settled for,
+    // the same work is looked for larger in the open collections and the archive; the viewer who waits, waits briefly.
+    if(step.work&&art?.image&&usable.length===1&&usable[0].size&&Math.max(usable[0].size.w,usable[0].size.h)<900){
+      const was=usable[0].size,long=Math.max(was.w,was.h),wait=new Promise(r=>setTimeout(r,awaited(step)?8000:40000,[]).unref());
+      const more=(await Promise.race([copies(step,signal),wait])).filter(p=>p.id!==usable[0].p.id).slice(0,3),got=await Promise.all(more.map(p=>pictures.file(p).catch(()=>null)));signal.throwIfAborted();
+      more.forEach((p,i)=>{const d=got[i]&&pictures.size?.(got[i]);if(d&&Math.max(d.w,d.h)>=Math.max(900,long*1.25)&&Math.min(d.w,d.h)>=Math.min(was.w,was.h)&&usable.length<4)usable.push({p,file:got[i],size:d})});
+      if(debug)console.log('#'+step.id,step.work,'| small copy',was.w+'x'+was.h,'| larger copies:',usable.length-1);
+    }
     if(debug&&usable.length<found.length)console.log('#'+step.id,step.see,'| too small or missing:',found.filter(p=>!usable.some(x=>x.p===p)).map(p=>{const f=files[found.indexOf(p)],d=f&&pictures.size?.(f);return (p.title||'').slice(0,30)+' '+(d?d.w+'x'+d.h:f?'?':'no file')}).join(' / '));
     // Whoever is not waited for has the time to look for a larger copy; Eye compares them.
     if(step.work&&usable.length&&!step.webbed&&!awaited(step)&&usable.every(x=>x.size&&Math.max(x.size.w,x.size.h)<800)){
       const more=(await web(step,signal)).slice(0,3),got=await Promise.all(more.map(p=>pictures.file(p).catch(()=>null)));signal.throwIfAborted();
       more.forEach((p,i)=>{const d=got[i]&&pictures.size?.(got[i]);if(d&&Math.max(d.w,d.h)>=800&&usable.length<4)usable.push({p,file:got[i],size:d})});
     }
+    // Of copies of the same picture or work, the largest is looked at first. For a work, its own article's copy and
+    // the collections' copies that name it are one work; the archive's are not known to be it, and keep their places.
+    const ours=art?.image&&found[0];
+    usable=largest(usable,x=>step.work&&(x.p===ours||pictures.names?.(x.p,step.work,step.artist))?'the work':kin(x.p));
     // The outline is cut while Eye is still looking.
     if(art?.image&&usable.length)Promise.resolve(pictures.mask?.(usable[0].p.id)).catch(()=>{});
     if(step.work&&!usable.length){if(!step.webbed){const other=await web(step,signal);if(other.length){step.offered=other;return illustrate(step,()=>other,signal)}}return without(step)}

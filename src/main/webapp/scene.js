@@ -31,6 +31,10 @@ function split(image,mask,part,small,grounded,area){
   let kept=part?pieces.filter(q=>q.inside>q.size*.45&&q.size>n*.004):[];
   if(!kept.length)kept=pieces.filter(q=>q.size>Math.max(n*.006,total*.12));
   if(!kept.length)return null;
+  // An outline that fills its own box is no outline: the thing was not told from what surrounds it, and lifting a
+  // rectangle out of a picture would only tear it. Then the picture stays whole.
+  {let q0=w,q1=0,r0=h,r1=0,area=0;const ids=new Set(kept.map(q=>q.id));for(let i=0;i<n;i++)if(ids.has(label[i])){const q=i%w,r=i/w|0;q0=Math.min(q0,q);q1=Math.max(q1,q);r0=Math.min(r0,r);r1=Math.max(r1,r);area++}
+    if(area>(q1-q0+1)*(r1-r0+1)*.84)return null}
   const on=new Set(kept.map(q=>q.id)),deep=new Float32Array(n);let x0=w,x1=0,y0=h,y1=0,most=0;
   // Distance to the outline, in two sweeps. Thick parts swell more than thin ones.
   for(let i=0;i<n;i++)if(on.has(label[i])){deep[i]=1e4;const q=i%w,r=i/w|0;x0=Math.min(x0,q);x1=Math.max(x1,q);y0=Math.min(y0,r);y1=Math.max(y1,r)}

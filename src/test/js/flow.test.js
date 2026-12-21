@@ -446,6 +446,41 @@ test('Two scenes in a row never show the same picture',async()=>{
   for(let i=1;i<shown.length;i++)assert.ok(!shown[i]||shown[i]!==shown[i-1],'neighbours share a picture: '+JSON.stringify(shown));
   assert.ok(shown.includes('p1'),'the picture itself is shown once');c.close();
 });
+test('A small copy of a work is not settled for while a larger copy of the same work can be found; another work never wins by size',async()=>{
+  // Live, Dalí's paintings came as 371x268 px from the encyclopedia and were blown up on a large screen.
+  const small='https://upload.wikimedia.org/elephants-small.jpg';
+  const plan=({first={w:371,h:268},museum=[]}={})=>{
+    const asked=[],titles=[];
+    const s=studio({mind:async()=>'',hand:async r=>r.viewerSays?row({see:'The Elephants',focus:'The Elephants',say:'Elephants on legs as thin as a spider\'s.',work:'The Elephants',by:'Salvador Dalí'}):'',
+      eye:async r=>{titles.push(JSON.parse(r[0].text).titles);return JSON.stringify({pick:1,core:[500,500],true:'unclear'})},
+      pictures:{
+        work:async()=>({title:'The Elephants',href:'https://en.wikipedia.org/?curid=1',text:'The Elephants is a 1948 painting by Salvador Dalí.',what:'1948 painting by Salvador Dalí',art:true,image:{url:small,ratio:1.38}}),
+        article:async()=>null,
+        house:async(name,q)=>{asked.push(['house',q]);return museum},
+        archive:async q=>{asked.push(['archive',q]);return [{id:'other',url:'https://upload.wikimedia.org/swans.jpg',title:'Swans Reflecting Elephants',author:'Wikimedia Commons',license:'CC BY'}]},
+        names:(p,title)=>p.title===title,
+        file:async p=>p.id,size:f=>({[small]:first,big:{w:2400,h:1740},other:{w:4000,h:3000}})[f],
+        share:({url,...rest})=>rest,address:()=>null}});
+    return {s,asked,titles};
+  };
+  const museum=[{id:'big',url:'https://openaccess-cdn.clevelandart.org/elephants.jpg',title:'The Elephants',author:'Salvador Dalí, 1948',license:'CC0'},{id:'wrong',url:'https://openaccess-cdn.clevelandart.org/x.jpg',title:'Sleep',author:'Salvador Dalí'}];
+  // The small first copy sends for a larger one: the museum's copy of the same work is looked at first, and shown.
+  const t=plan({museum}),c=t.s.open({});c.connect('en');await c.say('Dalí');await tick(60);
+  assert.deepEqual(t.asked.map(a=>a[0]).sort(),['archive','house'],'the collections and the archive were asked for the same work');
+  assert.ok(t.asked.every(([,q])=>/Dalí The Elephants/.test(q)),'by its title and maker: '+JSON.stringify(t.asked));
+  const seen=t.titles.at(-1);assert.match(seen[0],/^1: The Elephants - Salvador Dalí, 1948 \(2400x1740 px\)/,'the larger copy of the same work first: '+JSON.stringify(seen));
+  assert.match(seen[1],/^2: The Elephants - 1948 painting by Salvador Dalí \(371x268 px\)/,'the small copy still beside it');
+  assert.match(seen[2],/^3: Swans Reflecting Elephants .*\(4000x3000 px\)/,'a larger picture not known to be the work stays behind the right one');
+  assert.ok(!seen.some(x=>/Sleep/.test(x)),'another work of the museum is not offered');
+  assert.equal(c.snapshot().steps.find(x=>x.focus==='The Elephants').photo?.id,'big');c.close();
+  // Nothing larger of the same work: the small copy stays first, the larger other work behind it.
+  const u=plan(),d=u.s.open({});d.connect('en');await d.say('Dalí');await tick(60);
+  assert.match(u.titles.at(-1)[0],/^1: The Elephants - 1948 painting by Salvador Dalí \(371x268 px\)/,JSON.stringify(u.titles));
+  assert.equal(d.snapshot().steps.find(x=>x.focus==='The Elephants').photo?.id,small);d.close();
+  // A copy large enough from the start sends for nothing.
+  const v=plan({first:{w:1800,h:1300},museum}),e=v.s.open({});e.connect('en');await e.say('Dalí');await tick(60);
+  assert.deepEqual(v.asked,[],'nobody is asked again');assert.equal(v.titles.at(-1).length,1);e.close();
+});
 test('A source address in the viewer\'s line is opened as a live source',{timeout:5000},async()=>{
   const opened=[],s=studio({hand:async()=>row(),mind:async()=>''});
   const c=s.open({openSource:({url})=>{opened.push(url);return {url,pictured:()=>true,open:async()=>({host:'mcp.example.com',tools:[{name:'find',input:{properties:{}}}]})}}});

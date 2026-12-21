@@ -109,11 +109,18 @@ const openverse=service('Openverse',320,bearer),// Wikimedia counts all its site
   // Open collections that answer anyone, each with its own line: asked side by side, none waits for another.
   copenhagen=service('SMK',300),londonVA=service('V&A',300),wellcomeLibrary=service('Wellcome Collection',300);
 const own=(url,rest)=>({id:createHash('sha1').update(url).digest('hex').slice(0,24),url,...rest});
+// The pixels a copy has, where its source says so before it is downloaded. Larger is better among equals.
+const size=(w,h)=>(w=Number(w),h=Number(h),w>0&&h>0?{px:{w,h}}:{});
+const pixels=p=>p?.px?p.px.w*p.px.h:0;
+// Twice the pixels is one step larger: a copy only a little larger is no reason to change the order.
+const room=n=>n>0?Math.round(Math.log2(n)):0;
 // Collections that know their own field better than any general library.
 const houses={
   async nasa(q,signal,order){
     const b=await nasaImages('https://images-api.nasa.gov/search?'+new URLSearchParams({q,media_type:'image',page_size:'12'}),signal,order);
-    return (b?.collection?.items||[]).map(i=>{const d=i.data?.[0],u=i.links?.find(l=>l.rel==='preview')?.href||i.links?.[0]?.href;if(!d||!/^https?:\/\/images-assets\.nasa\.gov\/.+~(thumb|small|medium)\.jpg$/i.test(u||''))return;return own(u.replace(/^http:/,'https:').replace(/~(thumb|small|medium)\.jpg$/i,'~medium.jpg'),{title:clean(d.title),author:clean(d.secondary_creator||d.photographer||'NASA/'+(d.center||''),60),license:'NASA',href:'https://images.nasa.gov/details/'+encodeURIComponent(d.nasa_id),shape:'unknown'})}).filter(Boolean);
+    return (b?.collection?.items||[]).map(i=>{const d=i.data?.[0],u=i.links?.find(l=>l.rel==='preview')?.href||i.links?.[0]?.href;if(!d||!/^https?:\/\/images-assets\.nasa\.gov\/.+~(thumb|small|medium)\.jpg$/i.test(u||''))return;const base=u.replace(/^http:/,'https:');
+    // The large copy first; the medium one if this picture has none.
+    return own(base.replace(/~(thumb|small|medium)\.jpg$/i,'~large.jpg'),{less:base.replace(/~(thumb|small|medium)\.jpg$/i,'~medium.jpg'),title:clean(d.title),author:clean(d.secondary_creator||d.photographer||'NASA/'+(d.center||''),60),license:'NASA',href:'https://images.nasa.gov/details/'+encodeURIComponent(d.nasa_id),shape:'unknown'})}).filter(Boolean);
   },
   async nature(q,signal,order){
     const b=await naturalists('https://api.inaturalist.org/v1/observations?'+new URLSearchParams({taxon_name:q,photo_license:'cc0,cc-by,cc-by-sa',quality_grade:'research',order_by:'votes',per_page:'12',photos:'true'}),signal,order);
@@ -123,7 +130,7 @@ const houses={
   },
   async museum(q,signal,order){
     const b=await cleveland('https://openaccess-api.clevelandart.org/api/artworks/?'+new URLSearchParams({q,has_image:'1',cc0:'1',limit:'12'}),signal,order);
-    return (b?.data||[]).filter(x=>x.images?.web?.url).map(x=>own(Number(x.images.web.width)<1400&&/^https:\/\/openaccess-cdn\.clevelandart\.org\//.test(x.images.print?.url||'')?x.images.print.url:x.images.web.url,{title:clean(x.title),author:clean([x.creators?.[0]?.description,x.creation_date].filter(Boolean).join(', ')||'Cleveland Museum of Art',70),license:'CC0',href:x.url})).slice(0,8);
+    return (b?.data||[]).filter(x=>x.images?.web?.url).map(x=>{const i=Number(x.images.web.width)<1400&&/^https:\/\/openaccess-cdn\.clevelandart\.org\//.test(x.images.print?.url||'')?x.images.print:x.images.web;return own(i.url,{...size(i.width,i.height),title:clean(x.title),author:clean([x.creators?.[0]?.description,x.creation_date].filter(Boolean).join(', ')||'Cleveland Museum of Art',70),license:'CC0',href:x.url})}).slice(0,8);
   },
   // The National Gallery of Denmark: public domain works only.
   async smk(q,signal,order){
@@ -162,7 +169,7 @@ function photo(p){
   if(url.protocol!=='https:'||!hosts.has(url.hostname)||url.username)return;
   let page;try{page=new URL(p.foreign_landing_url);if(!/^https?:$/.test(page.protocol))page=null}catch{}
   const license=p.license==='cc0'?'CC0':p.license==='pdm'?'public domain':'CC '+clean(p.license,12).toUpperCase()+' '+clean(p.license_version,5);
-  return {id:p.id,url:url.href,ratio,title:clean(p.title),author:clean(p.creator)||clean(p.source),license,href:page?.href};
+  return {id:p.id,url:url.href,ratio,...size(p.width,p.height),title:clean(p.title),author:clean(p.creator)||clean(p.source),license,href:page?.href};
 }
 // Wikimedia Commons itself, for what the library does not have or while it rests.
 async function commons(phrase,signal,order){
@@ -172,7 +179,7 @@ async function commons(phrase,signal,order){
     if(!i||!/jpe?g|png|webp/.test(i.mime)||Math.max(i.width,i.height)<1400||Math.min(i.width,i.height)<800||i.width/i.height<.5||i.width/i.height>2.6||/\b(map|logo|icon|diagram|coat of arms|flag|chart|nude|naked)\b/i.test(title))return;
     let u;try{u=new URL((i.thumburl||i.url).split('?')[0])}catch{return}
     if(!/^(upload|thumb)\.wikimedia\.org$/.test(u.hostname))return;
-    return {id:createHash('sha1').update(u.href).digest('hex').slice(0,24),url:u.href,ratio:i.width/i.height,title,author:clean(m.Artist?.value,60)||'Wikimedia Commons',license:clean(m.LicenseShortName?.value,30),href:i.descriptionurl};
+    return {id:createHash('sha1').update(u.href).digest('hex').slice(0,24),url:u.href,ratio:i.width/i.height,...size(i.thumburl?i.thumbwidth:i.width,i.thumburl?i.thumbheight:i.height),title,author:clean(m.Artist?.value,60)||'Wikimedia Commons',license:clean(m.LicenseShortName?.value,30),href:i.descriptionurl};
   }).filter(Boolean);
 }
 // The logo of a company, bank, brand or team: first the picture its own article
@@ -218,12 +225,12 @@ async function leads(phrase,signal,order){
   // The search finds words anywhere in a text. Only an article whose own name, or
   // whose picture's name, speaks of the subject can show it; the closest name first.
   const roots=rootsOf(phrase),near=p=>{const t=(p.title||'').toLowerCase(),f=(p.pageimage||'').toLowerCase();return roots.filter(r=>t.includes(r)).length*2+roots.filter(r=>f.includes(r)).length+(t===phrase.toLowerCase()?5:0)-Math.max(0,t.split(' ').length-roots.length)*.4};
-  return Object.values(b?.query?.pages||{}).filter(p=>!roots.length||near(p)>=Math.min(2,roots.length)).sort((a,b)=>near(b)-near(a)||a.index-b.index).map(p=>{
+  return Object.values(b?.query?.pages||{}).filter(p=>!roots.length||near(p)>=Math.min(2,roots.length)).sort((a,b)=>near(b)-near(a)||room(b.original?.width*b.original?.height)-room(a.original?.width*a.original?.height)||a.index-b.index).map(p=>{
     const o=p.original,name=(p.pageimage||'').replace(/_/g,' ');let u;
     if(!o||!(Math.max(o.width,o.height)>=1400&&Math.min(o.width,o.height)>=800)||o.width/o.height<.5||o.width/o.height>2.6||!/\.(jpe?g|webp)$/i.test(name)||/\b(map|logo|icon|diagram|coat of arms|flag|chart|cover|poster|nude|naked)\b/i.test(name))return;
-    try{u=new URL((o.width>2400&&p.thumbnail?.source||o.source).split('?')[0])}catch{return}
+    const thumb=o.width>2400&&p.thumbnail?.source;try{u=new URL((thumb||o.source).split('?')[0])}catch{return}
     if(!/^(upload|thumb)\.wikimedia\.org$/.test(u.hostname))return;
-    return own(u.href,{ratio:o.width/o.height,title:clean(p.title+': '+name.replace(/\.\w+$/,''),90),author:'Wikimedia Commons',license:'',href:'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.pageimage)});
+    return own(u.href,{ratio:o.width/o.height,...(thumb?size(p.thumbnail.width,p.thumbnail.height):size(o.width,o.height)),title:clean(p.title+': '+name.replace(/\.\w+$/,''),90),author:'Wikimedia Commons',license:'',href:'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.pageimage)});
   }).filter(Boolean);
 }
 const both=(a,b)=>{const out=[];for(let i=0;i<Math.max(a.length,b.length);i++)for(const p of [a[i],b[i]])if(p&&!out.some(q=>q.id===p.id))out.push(p);return out};
@@ -260,18 +267,26 @@ async function library(phrase,signal,order){
   // A picture whose own title names the subject is looked at first.
   const roots=words.toLowerCase().split(' ').filter(w=>w.length>2).map(w=>w.replace(/(ing|es|s)$/,''));
   const fit=({p})=>roots.filter(w=>(p.title||'').toLowerCase().includes(w)).length*2+roots.filter(w=>(p.tags||[]).some(t=>t.name?.toLowerCase().includes(w))).length;
-  return found.map((x,i)=>({...x.at,score:fit(x)-i*.12})).sort((a,b)=>b.score-a.score).map(({score,...rest})=>rest);
+  // Pictures that fit equally well share their places, and the clearly larger one takes the earlier place.
+  // A picture that fits better never gives its place to a larger one.
+  const rated=found.map((x,i)=>({x,i,fit:fit(x)})),even=new Map();
+  for(const r of rated)(even.get(r.fit)||even.set(r.fit,[]).get(r.fit)).push(r);
+  for(const group of even.values()){const places=group.map(r=>r.i);[...group].sort((a,b)=>room(pixels(b.x.at))-room(pixels(a.x.at))||a.i-b.i).forEach((r,n)=>r.place=places[n])}
+  return rated.map(r=>({...r.x.at,score:r.fit-r.place*.12})).sort((a,b)=>b.score-a.score).map(({score,...rest})=>rest);
 }
 const facts={format:'json',action:'query',maxlag:'5',prop:'pageimages|extracts|description|pageprops',ppprop:'disambiguation',exintro:'1',explaintext:'1',exlimit:'20',piprop:'original|thumbnail|name',pithumbsize:'1920',pilicense:'any',pilimit:'20'};
+// A page's own picture: the original, or above 2400 px its 1920 px copy, with the size of what is served.
+function pageImage(p){
+  const full=p?.original;if(!full)return;
+  const thumb=full.width>2400&&p.thumbnail?.source,url=(thumb||full.source).split('?')[0];
+  if(!/^https:\/\/(upload|thumb)\.wikimedia\.org\/.+\.(jpe?g|png|webp)$/i.test(url))return;
+  return {url,ratio:full.width/full.height,...(thumb?size(p.thumbnail.width,p.thumbnail.height):size(full.width,full.height)).px};
+}
 // A page as the rest of the program knows it: its first lines and its picture.
 function known(p){
   if(!p?.extract||!Number.isSafeInteger(p.pageid)||p.pageprops&&'disambiguation' in p.pageprops)return null;
   // An article about a work of art shows the work itself. Large ones are asked for at a common size.
-  const what=clean(p.description,90),full=p.original;let image;
-  if(full){
-    const url=(full.width>2400&&p.thumbnail?.source||full.source).split('?')[0];
-    if(/^https:\/\/(upload|thumb)\.wikimedia\.org\/.+\.(jpe?g|png|webp)$/i.test(url))image={url,ratio:full.width/full.height};
-  }
+  const what=clean(p.description,90),image=pageImage(p);
   const art=!!image&&/\b(painting|fresco|mural|drawing|engraving|etching|woodcut|print|lithograph|sculpture|statue|relief|mosaic|tapestry|altarpiece|triptych|diptych|polyptych|portrait|photograph|poster|artwork|installation|watercolou?r|gouache)s?\b/i.test(what);
   return {title:clean(p.title,90),href:'https://en.wikipedia.org/?curid='+p.pageid,text:p.extract.slice(0,1400),image,what,art};
 }
@@ -299,8 +314,9 @@ async function album(title,signal,order){
   return (b?.items||[]).filter(i=>i.type==='image'&&i.srcset?.length&&/\.(jpe?g|webp)$/i.test(i.title)).slice(0,14).map(i=>{
     let u;try{u=new URL('https:'+i.srcset.at(-1).src.replace(/^https?:/,''))}catch{return}
     if(!/^(upload|thumb)\.wikimedia\.org$/.test(u.hostname))return;
-    const large=u.origin+u.pathname.replace(/\d+px-(?=[^/]*$)/,'1280px-');
-    return own(large,{title:clean(i.caption?.text||i.title.replace(/^File:|\.\w+$/g,'').replace(/_/g,' '),90),author:'Wikimedia Commons',license:'',href:'https://commons.wikimedia.org/wiki/'+encodeURIComponent(i.title)});
+    // The original's size is not told here: 1920 px is asked for first, and 1280 px if the original is smaller than that.
+    const thumb=/\/\d+px-[^/]+$/.test(u.pathname),large=u.origin+u.pathname.replace(/\d+px-(?=[^/]*$)/,'1920px-');
+    return own(large,{...(thumb?{less:u.origin+u.pathname.replace(/\d+px-(?=[^/]*$)/,'1280px-')}:{}),title:clean(i.caption?.text||i.title.replace(/^File:|\.\w+$/g,'').replace(/_/g,' '),90),author:'Wikimedia Commons',license:'',href:'https://commons.wikimedia.org/wiki/'+encodeURIComponent(i.title)});
   }).filter(Boolean);
 }
 // A second look when nothing fitted: the open archive under the same words, and
@@ -327,6 +343,25 @@ async function work(key,signal,order){
   if(exact?.image&&(!who||plain(exact.what+' '+exact.text).includes(who)))return exact;
   const b=await wikipedia('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({...facts,generator:'search',gsrsearch:(title+' '+by).trim().slice(0,160),gsrlimit:'6'}),signal,order);
   return Object.values(b?.query?.pages||{}).sort((a,b)=>a.index-b.index).map(known).find(a=>a?.art&&about(a,title,by))||null;
+}
+// The English page of a work often has only a small copy (a work under copyright), while another edition keeps its
+// own large file of the same picture. The article's language links name the same article there; at most three
+// editions are asked, the viewer's own first, and the first copy clearly larger is taken. Its credit is that edition's article.
+const editions=['ru','de','fr','es','it'];
+async function edition(a,lang,signal,order){
+  const long=Math.max(a?.image?.w||0,a?.image?.h||0);
+  if(!a?.image||!long||long>=900)return {none:true};
+  const b=await wikipedia('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({action:'query',format:'json',maxlag:'5',redirects:'1',titles:a.title,prop:'langlinks',lllimit:'500'}),signal,order);
+  const links=new Map(Object.values(b?.query?.pages||{}).flatMap(p=>(p.langlinks||[]).map(l=>[l.lang,l['*']||l.title])).filter(([l,t])=>/^[a-z]{2,3}$/.test(l||'')&&t));
+  const own=/^[a-z]{2,3}$/.test(lang||'')&&lang!=='en'?[lang]:[];
+  let failed=false;
+  for(const l of [...new Set([...own,...editions])].filter(l=>links.has(l)).slice(0,3)){
+    const c=await wikipedia('https://'+l+'.wikipedia.org/w/api.php?'+new URLSearchParams({action:'query',format:'json',maxlag:'5',redirects:'1',titles:links.get(l).slice(0,200),prop:'pageimages',piprop:'original|thumbnail|name',pithumbsize:'1920',pilicense:'any'}),signal,order).catch(()=>{signal?.throwIfAborted();failed=true;return null});
+    for(const p of Object.values(c?.query?.pages||{})){const i=pageImage(p);
+      if(i&&Number.isSafeInteger(p.pageid)&&Math.max(i.w,i.h)>=Math.max(900,long*1.25))return {...i,href:'https://'+l+'.wikipedia.org/?curid='+p.pageid}}
+  }
+  // An edition that did not answer may have it: such a "nothing" is not remembered.
+  return failed?Object.defineProperty({none:true},'partial',{value:true}):{none:true};
 }
 // The works of one artist that certainly can be shown, in one question.
 async function oeuvre(by,signal,order){
@@ -401,16 +436,23 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
     if(!known.has(p.id)){known.set(p.id,{p});if(known.size>140)known.delete(known.keys().next().value)}
     return known.get(p.id);
   };
-  const load=p=>{const e=entry(p);return e.load??=files.get(p.url,p.guest?(guest??=webTools.web().picture):u=>download(u)).catch(error=>{delete e.load;throw error})};
+  // A larger copy is asked for first where the source may not have it; the smaller one, on the same host, if it does not.
+  const less=p=>{try{return p.less&&new URL(p.less).host===new URL(p.url).host?p.less:null}catch{return null}};
+  const load=p=>{const e=entry(p);return e.load??=files.get(p.url,p.guest?(guest??=webTools.web().picture):u=>download(u).catch(error=>{if(!less(p))throw error;return download(less(p))})).catch(error=>{delete e.load;throw error})};
   async function file(p){
     const {data,type}=await load(p),name=join(folder,p.id.replace(/[^\w-]/g,'')+'.'+type.slice(6).replace('jpeg','jpg'));
     if(!fs.existsSync(name))fs.writeFileSync(name,data);
     return name;
   }
-  return {search:keep('search6',search),intro,thrifty:()=>!keys.contact,shelf:phrase=>shelf(keep.book,phrase),closeup:keep('closeup4',closeup),article:keep('article4',article),work:keep('work3',work),async oeuvre(by,signal,order=0){const list=await keep('oeuvre3',oeuvre)(by,signal,order);for(const a of list)for(const k of [a.title,a.title+'\t'+by])keep.book.set('work3:'+k.toLowerCase().trim(),a);return list},album:keep('album',album),nearest:keep('nearest3',nearest),archive:keep('archive2',commons),house,file,
+  return {search:keep('search6',search),intro,thrifty:()=>!keys.contact,shelf:phrase=>shelf(keep.book,phrase),closeup:keep('closeup4',closeup),article:keep('article4',article),async work(key,signal,order=0,lang){
+      const a=await keep('work4',work)(key,signal,order);if(!a?.image)return a;
+      // A small copy is looked for larger in the other editions once per article; the answer is remembered too.
+      const other=await keep('edition1',(t,s,o)=>edition(a,lang,s,o))(a.title,signal,order).catch(()=>null);
+      return other?.url?{...a,image:other}:a;
+    },async oeuvre(by,signal,order=0){const list=await keep('oeuvre3',oeuvre)(by,signal,order);for(const a of list)for(const k of [a.title,a.title+'\t'+by])keep.book.set('work4:'+k.toLowerCase().trim(),a);return list},album:keep('album',album),nearest:keep('nearest3',nearest),archive:keep('archive2',commons),house,file,
     // A collection's picture of the very work, by its title and its maker.
     names:(p,title,by)=>{const t=plain(title),n=plain(p.title),who=plain(by).split(' ').at(-1);return !!t&&(n===t||n.startsWith(t+' ')||t.startsWith(n+' ')&&n.length>6)&&(!who||plain(p.author+' '+p.title).includes(who))},
-    share(p){entry(p);const {url,...rest}=p;return rest},
+    share(p){entry(p);const {url,less,px,...rest}=p;return rest},
     // How large a downloaded picture really is: pages often bring only thumbnails.
     size(file){try{const fd=fs.openSync(file,'r'),b=Buffer.alloc(65536);const n=fs.readSync(fd,b,0,b.length,0);fs.closeSync(fd);return measure(b.subarray(0,n))}catch{return null}},
     address:id=>at(id)?.p,

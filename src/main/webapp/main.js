@@ -313,11 +313,12 @@
     const x=new OffscreenCanvas(16,16).getContext('2d',{willReadFrequently:true});x.drawImage(image,0,0,16,16);const d=x.getImageData(0,0,16,16).data,c=[0,0,0];let n=0;
     for(let i=0;i<256;i++){const q=i%16,r=i>>4;if(q&&q<15&&r&&r<15)continue;for(let j=0;j<3;j++)c[j]+=((d[i*4+j]/255)**2.2);n++}
     const l=(.2126*c[0]+.7152*c[1]+.0722*c[2])/n||.001,tone=c.map(v=>Math.min(1.1,v/n*Math.min(6,Math.max(1,.32/l))));
-    // The frame is the river itself: each thread comes out of it, lies along the
-    // edge of the picture for a side or two, holding it, and goes back into the
-    // river. Taut where it holds, free and waving where it comes and goes.
+    // The frame is the river itself, and it is never a whole frame: the threads come out of the river, take the
+    // picture by two opposite corners, lie along its edge there for a stretch, and go back into the river. The
+    // other two corners are left free: there the picture comes apart into the scene (the stage is told which pair
+    // is held). Taut where a thread holds, free and waving where it comes and goes.
     const rnd=(a,b)=>{const v=Math.sin(a*127.1+b*311.7+7.3)*43758.5453;return v-Math.floor(v)};
-    const way=kind==='vortex'?()=>1:kind==='rings'?s=>s%2?1:-1:s=>rnd(s,1)<.5?1:-1;
+    const way=kind==='vortex'?()=>1:kind==='rings'?s=>s%2?1:-1:s=>rnd(s,1)<.5?1:-1,hold=rnd(Math.round(tone[0]*97)+3,Math.round(ratio*31))<.5?1:-1;
     for(let s=0;s<S;s++){
       const off=.010+(s%4)*.009,r=straight?0:.012+off*1.6,w=ratio/2+off,h=.5+off,sides=[2*(w-r),2*(h-r)],arc=Math.PI*r/2,per=2*(sides[0]+sides[1])+4*arc;
       // A point on the rounded outline, its direction and its outward side.
@@ -326,7 +327,9 @@
           if(g<len){const x=c0[0]+n[0]*r+d[0]*g,y=c0[1]+n[1]*r+d[1]*g;return [x,y,d[0],d[1],n[0],n[1]]}g-=len;
           if(g<arc||q===3){const a=r?Math.min(1,g/arc)*Math.PI/2:0,d1=dirs[(q+1)%4],nx=n[0]*Math.cos(a)+d[0]*Math.sin(a),ny=n[1]*Math.cos(a)+d[1]*Math.sin(a);return [c[0]+nx*r,c[1]+ny*r,d[0]*Math.cos(a)+d1[0]*Math.sin(a),d[1]*Math.cos(a)+d1[1]*Math.sin(a),nx,ny]}g-=arc;
         }};
-      const dir=way(s),g0=per*((s+.5*rnd(s,2))/S),run=per*(kind==='rings'?1:.30+.30*rnd(s,3)),far=1.15+.7*rnd(s,4),lean=.35+.75*rnd(s,5),IN=straight?26:32,OUT=IN,RUN=N-IN-OUT;
+      // Its corners along the outline: right top, right bottom, left bottom, left top.
+      const corners=[sides[0]+arc/2,sides[0]+arc+sides[1]+arc/2,2*sides[0]+2*arc+sides[1]+arc/2,2*sides[0]+3*arc+2*sides[1]+arc/2],corner=corners[(hold>0?0:1)+2*(s%2)];
+      const dir=way(s),run=per*(.13+.15*rnd(s,3)),g0=corner+per*(rnd(s,2)-.5)*.07-dir*run/2,far=1.15+.7*rnd(s,4),lean=.35+.75*rnd(s,5),IN=straight?26:32,OUT=IN,RUN=N-IN-OUT;
       const end=k=>{const [x,y,tx,ty,nx,ny]=on(g0+dir*run*k);return {x,y,tx:tx*dir,ty:ty*dir,nx,ny}};
       const A=end(0),B=end(1),put=(k,x,y,d)=>data.set([x,y,d,1],(s*(N+1)+k)*4);
       // A curve that leaves the river far out and comes to lie along the edge; and its mirror.
@@ -341,7 +344,7 @@
       for(let k=0;k<N;k++){const t=k/(N-1),e=t*t*(3-2*t);data.set([x0+tether*reach*t,y0+drop*e+.06*Math.sin(t*Math.PI)*(s?-1:1),.04+.3*Math.sin(t*Math.PI),1],((S+s)*(N+1)+k)*4)}
       data.set([...tone.map(v=>v*1.15),.3+s*.4],((S+s)*(N+1)+N)*4);
     }
-    return {data,n:S+T,points:N,straight,frame:true,ratio};
+    return {data,n:S+T,points:N,straight,frame:true,ratio,hold};
   }
   // What the picture has around its subject, read off its own pixels.
   function pixels(image,mask,scene){

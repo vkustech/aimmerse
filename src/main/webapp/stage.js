@@ -356,17 +356,27 @@ void main(){
   vec3 sight=normalize(p);lean=vec2(dot(sight,TURN[0]),dot(sight,TURN[1]))/max(.25,abs(dot(sight,TURN[2])));
   slope=RELIEF*BOX.y*vec2(CUT.z/BOX.x,-CUT.w/BOX.y);
 }`;
-  const photoInk=common+`in vec2 uv;in vec2 uv2;in vec2 pane;in float away;in vec2 lean;in vec2 slope;uniform float SPLIT,HAS2;uniform sampler2D IMG2,DEPTHS2;uniform sampler2D IMG;uniform float SHOW,TIME,VEIL,SOFT,RATIO,SHADOW,PAPER,GRAIN;uniform vec4 FX;uniform vec3 TINT,SHADE;uniform int EDGE;uniform bool CUTOUT,RAISED;uniform float SOLO,TIDY,DROP,SWELL,HOLE,LITA;uniform vec4 LIT;uniform vec2 DEEP;uniform int LAYER,ARRIVE;uniform sampler2D MASK;uniform vec2 CORE;uniform vec3 WRAP;uniform sampler2D DEPTHS;uniform float RELIEF,LIGHTED;uniform vec4 TORCH;out vec4 color;
+  const photoInk=common+`in vec2 uv;in vec2 uv2;in vec2 pane;in float away;in vec2 lean;in vec2 slope;uniform float SPLIT,HAS2;uniform sampler2D IMG2,DEPTHS2;uniform sampler2D IMG;uniform float SHOW,TIME,VEIL,SOFT,RATIO,SHADOW,PAPER,GRAIN;uniform vec4 FX;uniform vec3 TINT,SHADE;uniform int EDGE;uniform bool CUTOUT,RAISED;uniform float SOLO,TIDY,DROP,SWELL,HOLE,LITA;uniform vec4 LIT;uniform vec2 DEEP;uniform int LAYER,ARRIVE;uniform sampler2D MASK;uniform vec2 CORE;uniform vec3 WRAP;uniform sampler2D DEPTHS;uniform float RELIEF,LIGHTED,HOLD;uniform vec4 TORCH;out vec4 color;
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);uvec2 u=uvec2(ivec2(i)+4096);
   float a=hash(u.x*1619u+u.y*31337u),b=hash((u.x+1u)*1619u+u.y*31337u),c=hash(u.x*1619u+(u.y+1u)*31337u),d=hash((u.x+1u)*1619u+(u.y+1u)*31337u);
   return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
+// A picture shown larger than its pixels is enlarged along curves through them, not along straight lines between
+// them: edges stay edges and flat colour stays smooth, with no little squares and no haze (nine reads for sixteen pixels).
+vec3 crisp(sampler2D t,vec2 at){vec2 size=vec2(textureSize(t,0)),p=at*size,c=floor(p-.5)+.5,f=p-c;
+  vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w12=w1+w2,a=(c-1.)/size,b=(c+w2/w12)/size,d=(c+2.)/size;
+  vec3 r=(textureLod(t,vec2(a.x,a.y),0.).rgb*w0.x+textureLod(t,vec2(b.x,a.y),0.).rgb*w12.x+textureLod(t,vec2(d.x,a.y),0.).rgb*w3.x)*w0.y
+    +(textureLod(t,vec2(a.x,b.y),0.).rgb*w0.x+textureLod(t,vec2(b.x,b.y),0.).rgb*w12.x+textureLod(t,vec2(d.x,b.y),0.).rgb*w3.x)*w12.y
+    +(textureLod(t,vec2(a.x,d.y),0.).rgb*w0.x+textureLod(t,vec2(b.x,d.y),0.).rgb*w12.x+textureLod(t,vec2(d.x,d.y),0.).rgb*w3.x)*w3.y;
+  return clamp(r,0.,1.);}
 void main(){
   vec2 q=pane*vec2(RATIO,1.);
   float n=n2(q*5.+TIME*.05)*.5+n2(q*13.-TIME*.07)*.3+n2(q*41.)*.2;
   vec2 m=min(pane,1.-pane)*vec2(RATIO,1.);
   float edge=min(m.x,m.y);
   // The border: soft and wandering, torn, an inked line, or clean.
-  float rim=EDGE==1||EDGE==2?smoothstep(0.,.025,edge-.03-n*.13):EDGE==3?smoothstep(0.,.03,edge-.006):smoothstep(0.,.26,edge-.015-n*.17);rim*=rim*(3.-2.*rim);
+  // A sheet that is held by the river's threads at two of its corners comes apart at the other two, and less deep than a photograph does.
+  float thin=TIDY>0.?.55:1.;
+  float rim=EDGE==1||EDGE==2?smoothstep(0.,.025,edge-.03-n*.13):EDGE==3?smoothstep(0.,.03,edge-.006):smoothstep(0.,.26*thin,edge-.015-n*.17*thin);rim*=rim*(3.-2.*rim);
   // A photograph does not end in haze: at its edge it comes apart into the grains it is made of.
   if(EDGE==0){
     vec2 k=q*330.;uvec2 cell=uvec2(ivec2(floor(k))+4096);uint id=cell.x*1619u+cell.y*31337u;float g=hash(id),size=.30+.22*hash(id*7u+3u);
@@ -376,7 +386,10 @@ void main(){
     rim=max(smoothstep(.72,.97,rim),grain);
   }
   // A painting or a plate ends like a sheet cut by hand: a crisp, slightly uneven edge, no haze.
-  float jag=n2(q*46.)*.55+n2(q*130.)*.45;rim=mix(rim,smoothstep(0.,.0045,edge-.0025-jag*.0095),TIDY);
+  // Where the threads hold it, that clean edge; where they let go, the edge it would have without them.
+  float held=1.;
+  if(HOLD!=0.){vec2 hp=HOLD>0.?pane:vec2(1.-pane.x,pane.y);float d=(hp.x*RATIO+hp.y)/(RATIO+1.);held=1.-smoothstep(.12,.30,min(d,1.-d)+(n-.5)*.06);}
+  float jag=n2(q*46.)*.55+n2(q*130.)*.45;rim=mix(rim,smoothstep(0.,.0045,edge-.0025-jag*.0095),TIDY*held);
   if(CUTOUT||RAISED)rim=1.; // a thing has its own outline
   float reach=ARRIVE==5?pane.y*1.2:ARRIVE==6?(1.-pane.y)*1.2:ARRIVE==7?pane.x*1.2:distance(pane,vec2(CORE.x,1.-CORE.y));
   float born=smoothstep(0.,.46,SHOW*1.74-reach*.55-n*.55);
@@ -397,7 +410,7 @@ void main(){
     if(pull<=0.)discard;
     a*=1.-smoothstep(1.55,2.5,pull);if(a<.004)discard;
   }
-  vec3 c=textureLod(IMG,uv,SOFT).rgb;if(SOFT<.1)c=texture(IMG,uv).rgb;
+  vec3 c=textureLod(IMG,uv,SOFT).rgb;if(SOFT<.1){c=texture(IMG,uv).rgb;vec2 fine=fwidth(uv)*vec2(textureSize(IMG,0));float large=1.-smoothstep(.55,.95,max(fine.x,fine.y));if(large>0.&&!CUTOUT)c=mix(c,crisp(IMG,uv),large);}
   if(SPLIT>=0.)c=mix(c,SOFT<.1?texture(IMG2,uv2).rgb:textureLod(IMG2,uv2,SOFT).rgb,side);
   // On paper a pale thing would vanish: it gets a thin soft shadow of its own outline.
   if(CUTOUT&&SHADOW>0.){float s=textureLod(IMG,uv,3.5).a;a=born*smoothstep(.5,1.7,away)*smoothstep(.05,.6,s)*.26*SHADOW;if(a<.004)discard;color=vec4(0.,0.,0.,a);return;}
@@ -563,6 +576,10 @@ void main(){
   c.r=texture(IMG,uv-d*spread).r;c.g=texture(IMG,uv).g;c.b=texture(IMG,uv+d*spread).b;
   vec2 q=(uv-vec2(.5,.54))*vec2(RATIO,1.);
   float cover=texture(IMG,uv).a,cv=clamp(cover,0.,1.);
+  // Where a picture is, its edges get back the little that drawing it in space took from them: a touch, so that
+  // nothing rings; threads, grains and the air are left as they are.
+  {vec2 e=1./vec2(textureSize(IMG,0));vec3 near=(texture(IMG,uv+vec2(e.x,0.)).rgb+texture(IMG,uv-vec2(e.x,0.)).rgb+texture(IMG,uv+vec2(0.,e.y)).rgb+texture(IMG,uv-vec2(0.,e.y)).rgb)*.25;
+    c=max(c+(c-near)*.4*smoothstep(.6,1.,cv)*PIC,0.);}
   // A soft shade only where words are, so that they read on any picture.
   vec2 t=max(abs(uv-TEXT.xy)-TEXT.zw,0.)*vec2(RATIO,1.);
   float shade=TEXT.z>0.?exp(-dot(t,t)*46.):0.;
@@ -670,7 +687,7 @@ void main(){
   const blank=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,blank);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([20,22,26,255]));
   // ---- targets
-  let W=0,H=0,quality=1,targets;
+  let W=0,H=0,quality=1,thrift=1,targets;
   function target(w,h,half,deepness){
     const tex=gl.createTexture(),fbo=gl.createFramebuffer();
     gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -682,7 +699,7 @@ void main(){
     return {tex,fbo,w,h,drop(){gl.deleteTexture(tex);gl.deleteFramebuffer(fbo);if(z)gl.deleteRenderbuffer(z)}};
   }
   function resize(){
-    const box=canvas.getBoundingClientRect(),scale=Math.min(devicePixelRatio||1,2,Math.sqrt(5.2e6/(box.width*box.height)))*quality;
+    const box=canvas.getBoundingClientRect(),scale=Math.min(devicePixelRatio||1,2,Math.sqrt(8.3e6/(box.width*box.height)))*quality; // every pixel of a dense screen, up to those of a 4K one
     const w=Math.max(2,Math.round(box.width*scale)),h=Math.max(2,Math.round(box.height*scale));
     if(w===W&&h===H)return;
     W=canvas.width=w;H=canvas.height=h;
@@ -733,7 +750,7 @@ void main(){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.MIRRORED_REPEAT);
     const aniso=gl.getExtension('EXT_texture_filter_anisotropic');
-    if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,4);
+    if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(16,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)||4));
     return tex;
   }
   // The viewer's own words, as places for vertices to go.
@@ -819,8 +836,8 @@ void main(){
   // The palette itself is computed by the same function the tests check.
   const dress=tones=>C.paint(tones,{...dressing,picture:{saturation:fxTo[0],tintAmount:fxTo[3],tint:fxTo[3]?C.tohex(tintTo):null}});
   // Goods are judged by their colour: without the viewer's wish they stay near true.
-  // A work keeps the colours its maker gave it: the look of a scene dresses what is around the work, never the work.
-  // Only the viewer's own wish about pictures reaches it.
+  // A work already is in its maker's style: the look of a scene dresses what is around the work, and is never laid
+  // on the work a second time. Only the viewer's own wish about pictures reaches it.
   const fxOf=m=>m.work&&!goodsFree?[1,1,0,0]:m.kind==='cut'&&!goodsFree?[Math.max(.7,fxNow[0]),fxNow[1],fxNow[2],0]:fxNow;
   const shadeOf=()=>paperNow>.5?inkC.map(v=>v*v):paperC.map(v=>v*v);
   function treated(p,m,suffix=''){load(p,'FX'+suffix,fxOf(m));load(p,'TINT'+suffix,tintNow);load(p,'SHADE'+suffix,shadeOf());load(p,'GRAIN'+suffix,m.work&&!goodsFree?0:grainNow)}
@@ -862,7 +879,7 @@ void main(){
     try{const w=64,h=Math.max(8,Math.round(w*image.height/image.width)),x=new OffscreenCanvas(w,h).getContext('2d',{willReadFrequently:true});x.drawImage(image,0,0,w,h);const d=x.getImageData(0,0,w,h).data;m.heights={w,h,data:Uint8Array.from({length:w*h},(_,i)=>d[i*4])}}catch{}
   }
   // How far the relief has risen (0 to 1), and how near the picture is at a point of it (0 far, 1 near; .5 unknown).
-  const risen=m=>m.depths&&m.kind==='photo'&&!plated(m)?smooth(clamp((clock-m.reliefAt)/2.8,0,1))*(m.work?.35:1):0;
+  const risen=m=>m.depths&&m.kind==='photo'&&!plated(m)?smooth(clamp((clock-m.reliefAt)/2.8,0,1))*(m.work?.6:1):0;
   const nearness=(m,u,v)=>{const g=m.heights;if(!g)return .5;return g.data[clamp(Math.round(v*(g.h-1)),0,g.h-1)*g.w+clamp(Math.round(u*(g.w-1)),0,g.w-1)]/255};
   function grow(m,lines,as='lines'){
     if(!lines?.n||m[as])return;
@@ -952,8 +969,10 @@ void main(){
     let b=boxRaw(m),k=m.behind?1:m.size||1;
     if(m.kind==='photo'&&!m.behind){const r=reachOf(m,[b[0]*k,b[1]*k],cutOf(m,b));if(r<1)k*=r}
     k*=m.carry?.g||1;return k===1?b:[b[0]*k,b[1]*k]}
-  // The layers of a picture part only if what steps out can grow a little: otherwise the picture stays as it was made.
+  // A picture parts into layers only when it can be done cleanly: what steps out must have the pixels to come
+  // closer. A small copy stays whole, held and dissolving at its corners, with its own gentle depth.
   const opens=m=>{if(!m.part||m.kind!=='photo')return false;const b=boxOf(m);return reachOf(m,b,cutOf(m,b))>=1.25};
+
   function boxRaw(m){
     const {halfW,halfH}=view();
     if(plated(m)){const h=halfH*2*APPROACH*.31,w=Math.min(h*m.ratio,halfW*2*APPROACH*.27);return [w,w/m.ratio]}
@@ -981,8 +1000,8 @@ void main(){
   let field=null,fieldTo=null,airNow=[.02,.02,.03],airTo=[.02,.02,.03],topNow=0,topTo=0,airyNow=0,airyTo=0,driftKind=0,driftTo=0,driftNow=0,followNow=.7,followTo=.7,led=0,weaveNow=.5,weaveTo=.5,depthNow=1,depthTo=1,meltNow=0,meltTo=0;
   function layersOf(m,box,cut){
     const {halfW,halfH}=view(),R=smooth(m.rise||0),[px,py,pw,ph]=m.part,s=[pw/cut[2]*box[0],ph/cut[3]*box[1]],o=[((px+pw/2-cut[0])/cut[2]-.5)*box[0],(.5-(py+ph/2-cut[1])/cut[3])*box[1]];
-    const close=(1-.5*depthNow/FOCUS)/(1+.22*meltNow),aside=wide()&&sideOf(m),more=Math.max(1,reachOf(m,box,cut)),g=Math.min(more,clamp(Math.min((aside?halfH*2*APPROACH*.98:room(m)*.97)/s[1],halfW*(aside?1.06:1.76)/s[0])*close,.6,aside?3.6:2.4)),k=mix(1,g,R),goal=[aside?halfW*.30*aside:0,(aside?.04+.05*meltNow*halfH:middle(0))-lift(m)],cover=paperNow>.5&&m.work?1:Math.min(more,clamp(Math.max(halfW*2*1.16/box[0],halfH*2*1.1/box[1]),1.12,3)); // on paper a painting stays a sheet in its place: dark words would drown on it
-    return {R,rear:[-lift(m)*R,mix(1,cover,R),-.8*R*depthNow,R],fore:[mix(o[0],goal[0],R),mix(o[1],goal[1],R),s[0]*k,s[1]*k],lift:[.42*R*depthNow,R*Math.min(1,depthNow)*m.thick/cut[3]*box[1]*k*.38]};
+    const close=(1-.5*depthNow/FOCUS)/(1+.22*meltNow),aside=wide()&&sideOf(m),more=Math.max(1,reachOf(m,box,cut)),g=Math.min(more*1.5,clamp(Math.min((aside?halfH*2*APPROACH*.98:room(m)*.97)/s[1],halfW*(aside?1.06:1.76)/s[0])*close,.6,aside?3.6:2.4)),k=mix(1,g,R),goal=[aside?halfW*.30*aside:0,(aside?.04+.05*meltNow*halfH:middle(0))-lift(m)],cover=paperNow>.5&&m.work?1:clamp(Math.max(halfW*2*1.16/box[0],halfH*2*1.1/box[1]),1.12,3); // on paper a painting stays a sheet in its place: dark words would drown on it
+    return {R,over:Math.max(0,Math.log2(mix(1,cover,R)/more)),rear:[-lift(m)*R,mix(1,cover,R),-.8*R*depthNow,R],fore:[mix(o[0],goal[0],R),mix(o[1],goal[1],R),s[0]*k,s[1]*k],lift:[.42*R*depthNow,R*Math.min(1,depthNow)*m.thick/cut[3]*box[1]*k*.38]};
   }
   const sagged=(x,y,w,h,m)=>{if(meltNow<=.001||m?.work)return y;const v=clamp(.5-y/h,0,1.2),u=x/w+.5,d=Math.pow(.5+.5*Math.sin(u*9.3+Math.sin(u*4.1+clock*.11)*2.2),3)*.8+Math.pow(.5+.5*Math.sin(u*23+clock*.07),6)*.4;return y-meltNow*h*(.03*v+.40*v*v*d)};
   const lift=m=>m.work?middle(0,m)-(roomy(m)?room(m)*.98*.06:0):m.card&&wide()?.10:m.kind==='cut'?middle(m.place?0:.07,m):m.kind==='photo'&&W<H?middle(-.04):m.flat||m.kind==='words'||m.kind==='none'?(W<H?.30:.06):beside(m)?.12:middle(0);
@@ -1216,7 +1235,7 @@ void main(){
     if(curtain){const want=box[0]/box[1];let w=1,h=1;if(want<m.ratio2)w=want/m.ratio2;else h=m.ratio2/want;load(pane,'CUT2',[clamp(m.core2[0]-w/2,0,1-w),clamp(m.core2[1]-h/2,0,1-h),w,h])}
     gl.activeTexture(gl.TEXTURE0);
     gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1i(pane.at('RAISED'),0);load(pane,'SOLO',1);load(pane,'TIDY',m.work&&m.kind==='photo'||plate?1:0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'BUMP',.24);load(pane,'MELT',m.work?0:meltNow);load(pane,'DRIFT',clock); // a work is never bent: what melts around it is the screen, not the painting
+    gl.uniform1i(pane.at('RAISED'),0);load(pane,'SOLO',1);load(pane,'TIDY',m.work&&m.kind==='photo'||plate?1:0);load(pane,'HOLD',m.work&&m.kind==='photo'&&!plate&&paperNow<.5?m.frameOf?.hold||0:0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'BUMP',.24);load(pane,'MELT',m.work?0:meltNow);load(pane,'DRIFT',clock); // an artist's manner is for the scene around the work: applied to the work itself it would only be said twice
     if(m.work||plate)load(pane,'BREATH',0);
     if(m.part&&m.kind==='photo')return drawLayers(m,pose,box,cut,node,show,basis,relief,cast);
     const deep=m.mask&&m.kind==='photo';
@@ -1242,7 +1261,8 @@ void main(){
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,blank);gl.uniform1i(pane.at('MASK'),1);gl.uniform1i(pane.at('LAYER'),0);load(pane,'BUMP',0);load(pane,'BREATH',0);
     load(pane,'AT',sub(add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),eye));load(pane,'BOX',box.map(v=>v*l.rear[1]));load(pane,'TIDY',m.work?1:0);
     // A studio backdrop dissolves as the figure steps out; a real place stays behind it, softened.
-    if(l.R>0&&!(m.plain&&l.R>.98)){tex(m.back);gl.uniform1i(pane.at('RMODE'),1);load(pane,'RELIEF',relief*RELIEF*.8);load(pane,'VEIL',mix(1.06,.74,l.R));load(pane,'SOFT',l.R*.35);load(pane,'DROP',.55*l.R);load(pane,'HOLE',m.work?0:smooth(l.R*1.6)); // a painting is never cut open: behind what steps out of it, it closes
+    // Stretched past its pixels, what is behind becomes a soft backdrop, not a coarse one.
+    if(l.R>0&&!(m.plain&&l.R>.98)){tex(m.back);gl.uniform1i(pane.at('RMODE'),1);load(pane,'RELIEF',relief*RELIEF*.8);load(pane,'VEIL',mix(1.06,.74,l.R));load(pane,'SOFT',l.R*.35+Math.min(2.4,l.over*1.3));load(pane,'DROP',.55*l.R);load(pane,'HOLE',smooth(l.R*1.6));
       {const at0=add(add(pose.at,t.slice(3,6),l.rear[0]),n,l.rear[2]),v=sub(eye,at0),far=Math.max(.2,v[0]*n[0]+v[1]*n[1]+v[2]*n[2]),px=(v[0]*t[0]+v[1]*t[1]+v[2]*t[2])/far,py=(v[0]*t[3]+v[1]*t[4]+v[2]*t[5])/far,d=.085*l.R;
         load(pane,'DEEP',[px*d/(box[0]*l.rear[1])*cut[2],-py*d/(box[1]*l.rear[1])*cut[3]])}const gone=Math.max(m.plain?1:0,m.work?0:.94*paperNow);if(gone)load(pane,'SOLO',1-gone*l.R);mesh();load(pane,'DROP',0);load(pane,'HOLE',0);load(pane,'SOLO',1)}
     gl.uniform1i(pane.at('RMODE'),0);load(pane,'RELIEF',relief*RELIEF);
@@ -1253,9 +1273,9 @@ void main(){
     if(l.R<=0)return;
     // The curves that flow round the thing pass behind it.
     if(m.around&&l.R>.02&&followNow>.02&&strokeP.ready){strokesOf(node,basis,m.around,m.aroundOf,show*l.R,true,l.R);gl.useProgram(pane.program);tex(m.photo);gl.uniform1i(pane.at('IMG'),0);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}
-    gl.uniform1i(pane.at('RAISED'),1);load(pane,'SOLO',Math.min(1,l.R/.2));load(pane,'SWELL',m.work?0:l.R);load(pane,'HIGH',l.lift[1]);load(pane,'VEIL',1.08);load(pane,'CORE',[.5,.5]);
+    gl.uniform1i(pane.at('RAISED'),1);load(pane,'SOLO',Math.min(1,l.R/.2));load(pane,'SWELL',l.R);load(pane,'HIGH',l.lift[1]);load(pane,'VEIL',1.08);load(pane,'CORE',[.5,.5]);
     // The figure that has stepped out keeps the depth it had in the picture: a real body, not a swollen outline.
-    gl.uniform1i(pane.at('RMODE'),2);load(pane,'RELIEF',m.work?0:relief*RELIEF*1.15);
+    gl.uniform1i(pane.at('RMODE'),2);load(pane,'RELIEF',relief*RELIEF*1.15);
     load(pane,'AT',sub(add(add(add(pose.at,t.slice(0,3),l.fore[0]),t.slice(3,6),l.fore[1]),n,l.lift[0]),eye));load(pane,'BOX',l.fore.slice(2));load(pane,'CUT',m.part);
     mesh();gl.uniform1i(pane.at('RAISED'),0);gl.uniform1i(pane.at('RMODE'),0);
   }
@@ -1467,7 +1487,7 @@ void main(){
     drawStrokes(to,1-.4*settled,basis);
     if(travel<1&&from.thing!==to.thing&&!to.thing.kept)drawFrame(from,fall,basis);
     drawFrame(to,to.thing.kept?1:smooth(travel/.18),basis);
-    const strength=quality<.72?.6:1;
+    const strength=thrift;
     if(travel<1&&from.thing!==to.thing)drawSolid(from,1-smooth(travel/.35),basis);
     drawSolid(to,smooth((travel-.72)/.28),basis);
     if(travel<1&&from.thing!==to.thing)drawMarks(from,1-smooth(travel/.4),basis,raw);
@@ -1510,8 +1530,9 @@ void main(){
     // Keep the motion smooth first; give up resolution only if it is not.
     if(now-lastTune>2500&&times.length>80){
       const mid=[...times].sort((x,y)=>x-y)[45];
-      if(mid>.0215&&quality>.5){quality*=.86;lastTune=now}
-      else if(mid<.0125&&quality<1){quality=Math.min(1,quality*1.07);lastTune=now}
+      // Sharpness is the last thing given up: first the crowd thins, only then the picture loses pixels, and never many.
+      if(mid>.0215&&(thrift>.5||quality>.7)){if(thrift>.5)thrift=Math.max(.5,thrift*.8);else quality=Math.max(.7,quality*.9);lastTune=now}
+      else if(mid<.0125&&(quality<1||thrift<1)){if(quality<1)quality=Math.min(1,quality*1.07);else thrift=Math.min(1,thrift*1.15);lastTune=now}
     }
   }
   function screenOf(world){
@@ -1660,7 +1681,7 @@ void main(){
     // The picture as it was made, or opened into its layers.
     open(v){to.thing.want=v},get opened(){return opens(to.thing)?to.thing.want??true:null},get melted(){return meltNow},
     get tint(){return tint.map(c=>[...c])},get paper(){return paperNow},get busy(){return travel<1},get travel(){return travel},get thing(){return to.thing},get rest(){return travel<1?0:clock-arrived},
-    get stats(){const s=[...times].sort((a,b)=>a-b);return {median:s[s.length>>1],slow:s[Math.floor(s.length*.98)],quality,W,H,worst:s.at(-1)}},
+    get stats(){const s=[...times].sort((a,b)=>a-b);return {median:s[s.length>>1],slow:s[Math.floor(s.length*.98)],quality,thrift,W,H,worst:s.at(-1)}},
     get speed(){return len(speed)}
   };
 }
