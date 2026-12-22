@@ -16,7 +16,7 @@ import {channel} from './channel.js';
 import {helpers} from './shape.js';
 import {coloursSource} from './look.js';
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
-const shared=['index.html','style.css','languages.js','kit.js','mechanism.js','stage.js','things.js','atlas.js','qr.js','sheet.js','thread.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','setup.js','cut.js','depth.js','main.js'];
+const shared=['index.html','style.css','languages.js','kit.js','mechanism.js','stage.js','things.js','atlas.js','transit.js','qr.js','sheet.js','thread.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','setup.js','cut.js','depth.js','main.js'];
 
 // The page is served from the webapp folder; what Flow remembers lives in its data folder.
 const webapp=join(import.meta.dirname,'..','webapp');
@@ -24,7 +24,7 @@ const webapp=join(import.meta.dirname,'..','webapp');
 const free=(folder,stem)=>{for(let n=1;;n++){const name=stem+(n>1?'-'+n:'')+'.html';if(!fs.existsSync(join(folder,name)))return name}};
 // llm: who writes, "codex", "claude" or "api" (an endpoint of the owner's choice: then models and names come along). connect opens a live source from the
 // configuration; tests give their own.
-async function start({port=0,debug=false,depth=true,data,downloads:given,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource,outline,say}={}){
+async function start({port=0,debug=false,depth=true,data,downloads:given,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource,outline,say,transit}={}){
   names??={};const since=Date.now();
   // Where a kept journey goes: the folder given, $AIMMERSE_DOWNLOADS, or the usual Downloads.
   const downloads=()=>given||process.env.AIMMERSE_DOWNLOADS||join(homedir(),'Downloads');
@@ -132,7 +132,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   // How the screen looks is the viewer's, and is kept beside the last steps.
   const looks=memory&&join(dirname(memory),'look.json');let look;
   try{look=looks&&JSON.parse(fs.readFileSync(looks,'utf8'))}catch{}
-  const flow=channel({models,pictures,publish,source,info,debug,names,look,references:config.references,openSource:opened});
+  const flow=channel({models,pictures,publish,source,info,debug,names,look,references:config.references,openSource:opened,transit});
   // The next visit opens inside the last one instead of on an empty screen.
   function save(){
     if(!memory)return;

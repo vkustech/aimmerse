@@ -52,4 +52,4 @@ function tiles({folder=home('tiles'),fetcher=fetch}={}){
     }
   };
 }
-export {mapOf,tiles};
+export {mapOf,tiles,headers,label};

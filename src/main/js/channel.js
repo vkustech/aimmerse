@@ -19,6 +19,7 @@ import {home} from './home.js';
 import kit from './mechanism.cjs';
 import {questionOf} from './journey.js';
 import {forecast} from './weather.js';
+import * as transitData from './transit.js';
 const text=(v,max)=>typeof v==='string'&&v.trim()?v.replace(/[\u0000-\u001f‪-‮⁦-⁩]/g,' ').replace(/\s+/g,' ').trim().slice(0,max):undefined;
 const point=v=>Array.isArray(v)&&v.length===2&&v.every(n=>Number.isFinite(n)&&n>=0&&n<=1000)?v.map(n=>n/1000):undefined;
 function figure(raw){
@@ -181,6 +182,14 @@ function cardOf(raw){
 // How parts hang together: named parts and what leads from one to another, set
 // out in space by itself, in the order the links give. Light runs along it from
 // where it begins to where it ends.
+// A network of lines of a real city to draw: the place as the viewer named it, the kind of lines, up to three lines
+// the sentence speaks about (by number or name) and up to twelve stations to name at once. Nothing else is taken.
+function transitOf(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return;
+  const place=text(raw.place,80);if(!place||place.length<2)return;
+  const list=(v,most)=>(Array.isArray(v)?v:[]).map(x=>text(typeof x==='number'?String(x):x,40)).filter(Boolean).filter((x,i,all)=>all.indexOf(x)===i).slice(0,most);
+  return {place,mode:transitData.modes.includes(raw.mode)?raw.mode:'subway',stress:list(raw.stress,3),names:list(raw.names,12)};
+}
 function graphOf(raw){
   const seen=new Set(),nodes=[];
   for(const n of (Array.isArray(raw?.nodes)?raw.nodes:[]).slice(0,9)){
@@ -226,7 +235,7 @@ function listOf(raw){
   const rows=raw.rows.map(r=>Array.isArray(r)?[text(String(r[0]??''),56),text(String(r[1]??''),72)]:typeof r==='string'?[text(r,90)]:[]).filter(r=>r[0]).slice(0,8);
   if(rows.length>1)return {...(text(raw.title,60)?{title:text(raw.title,60)}:{}),ordered:raw.ordered===true,rows};
 }
-function channel({models,pictures,publish,source,info,debug=false,reserve=5,batch=5,names={},look:saved,references,brands=looks.brandOf,openSource=sources.source,register=webTools.register,fetcher=fetch}){
+function channel({models,pictures,publish,source,info,debug=false,reserve=5,batch=5,names={},look:saved,references,brands=looks.brandOf,openSource=sources.source,register=webTools.register,fetcher=fetch,transit:networks}){
   const openIt='Open this source for them. If it lists things to look through, choose among or gather (goods, rooms, options, services, with or without pictures), build a place from it first. If it holds documents, knowledge or numbers, ask it now for what they want with a need line and answer from what it says.';
   // Everyone who works here, so that all can be given another model at once.
   const seen=[],heardIn=new Map();let showing=null;
@@ -294,9 +303,20 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     skies.delete(key);skies.set(key,{at:Date.now(),facts});if(skies.size>40)skies.delete(skies.keys().next().value);
     return facts;
   }
+  // Lines of a real city come from the open map, kept a month on disk (transit.js); a busy map is not asked again at once.
+  // Whatever shows them carries the map's credit, put on by code.
+  networks??={network:(place,o)=>transitData.network(place,{...o,fetcher}),known:(place,o)=>transitData.known(place,o)};
+  const osm={title:'OpenStreetMap',href:'https://www.openstreetmap.org/copyright',live:true};
   async function look4(need,signal){
     status('web')('asked',0);
     try{
+      if(typeof need.transit==='string'){
+        const place=text(need.transit,80);if(!place)throw Error('No place named');
+        const mode=transitData.modes.includes(need.mode)?need.mode:'subway';
+        let net;try{net=await networks.network(place,{mode,signal,language})}catch(error){return {transitFor:place,mode,found:false,note:'The open map could not answer now ('+error.message+'). Do not draw this network or say its numbers; show the city another way and offer to try later.'}}
+        if(!net)return {transitFor:place,mode,found:false,note:'No '+mode.replace('_',' ')+' lines are known around this place on the open map. Never draw or invent them: ask which city they mean, or show it another way.'};
+        return {transit:transitData.facts(net),note:'Real lines and stations from OpenStreetMap. Every number, name and colour you say comes from here. Show the network on a step with "transit":{"place":"'+place+'","mode":"'+mode+'","stress":[up to 3 lines the sentence is about],"names":[up to 12 stations it names]}.'};
+      }
       if(typeof need.weather==='string'){
         const place=text(need.weather,80);if(!place)throw Error('No place named');
         const facts=await weatherAt(place,signal);
@@ -740,6 +760,9 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       work:text(String(raw.work||'').replace(/\s+[-–—]\s+(?=.*\b(\d{4}|painting|print|drawing|sculpture|by)\b).*$/i,''),110),artist:raw.work?text(raw.by,80):undefined,wiki:text(raw.wiki,110),color:/^#[0-9a-f]{6}$/i.test(raw.color||'')?raw.color:undefined,river:['silk','vortex','waves','lattice','rings','storm'].includes(raw.river)?raw.river:undefined,build:text(raw.model,600),map:mapOf(raw.map),form:text(raw.form,400),fig:chart(raw.fig,numbers),list:listOf(raw.list),code:codeOf(raw.code),or:text(raw.or,60),made:Date.now()};
     step.wiki||=step.work;
     whence(step,raw.from);
+    // A network of lines is drawn from the open map: at once when it is known here, after a look-up when not.
+    const lined=!raw.place&&!raw.items&&transitOf(raw.transit);
+    if(lined){const net=networks.known(lined.place,{mode:lined.mode,language});if(net){step.map=transitData.scheme(net,lined);step.source=osm}else if(net===undefined)step.lining=lined;else{missed(lined);step.see||=step.focus}}
     // A world stays until a step names another.
     step.world=worldOf(raw.world)||(raw.place||raw.items?undefined:steps.findLast(s=>s.era===own&&!s.place&&!s.card)?.world);
     if(numbers.get(raw.fig?.data)?.source)step.source=numbers.get(raw.fig.data).source;
@@ -751,7 +774,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     // The same request may rightly bring the same place again. A thought may not repeat.
     if(!step.focus||!step.say||!place&&steps.some(s=>s.say===step.say)){if(debug)console.log(from,'step left out:',!step.focus||!step.say?'no focus or sentence':'said before','|',JSON.stringify(raw).slice(0,200));return}
     // A sentence that names nothing to show is never thrown away: the points sculpt what it is about.
-    if(!step.see&&!step.work&&!step.things&&!step.fig&&!step.map&&!step.list&&!step.code&&!graphOf(raw.graph)){step.see=step.focus;step.abstract=true;if(debug)console.log(from,'names nothing to show, it will be sculpted:',step.focus)}
+    if(!step.see&&!step.work&&!step.things&&!step.fig&&!step.map&&!step.lining&&!step.list&&!step.code&&!graphOf(raw.graph)){step.see=step.focus;step.abstract=true;if(debug)console.log(from,'names nothing to show, it will be sculpted:',step.focus)}
     const twin=!place&&!step.things&&saidAlready(step.say);
     if(twin){if(debug)console.log(from,'says it again, left out:',step.say,'=',twin.say);return}
     if(raw.fromSource===true&&info&&!raw.fromWeb)step.source={title:hostOf(speaking||info),href:items.length===1?items[0].href:undefined,live:true};
@@ -769,13 +792,13 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const science=/\b(atoms?|molecules?|molecular|reactions?|bonds?|crystals?|ions?|electrons?|protons?|neutrons?|nucle\w*|orbits?|planets?|moons?|stars?|galax\w*|solar system|comets?|asteroids?|chemical|isotopes?)\b/i,device=/\b(gears?|grinders?|burrs?|engines?|pistons?|locks?|keys?|bearings?|escapement|cranks?|shafts?|valves?|pumps?|motors?|machines?|clocks?|watch|levers?|springs?|turbines?|mechanism|tools?|bicycles?|cams?)\b/i;
     if(step.build&&!step.mech&&(device.test(step.build)||!science.test(step.build))){step.mech=step.build;delete step.build}
     if(step.mech){delete step.form;delete step.fig;delete step.build;delete step.close}
-    if(step.map){delete step.form;delete step.fig;delete step.build;delete step.mech}
+    if(step.map||step.lining){delete step.form;delete step.fig;delete step.build;delete step.mech}
     if(step.build){delete step.form;delete step.fig}
     if(step.fig)delete step.form;
-    if(step.map||step.fig||step.mech)delete step.list;if(step.list){delete step.form;delete step.build}
-    if(step.map||step.fig||step.mech||step.list)delete step.code;if(step.code){delete step.form;delete step.build}
+    if(step.map||step.lining||step.fig||step.mech)delete step.list;if(step.list){delete step.form;delete step.build}
+    if(step.map||step.lining||step.fig||step.mech||step.list)delete step.code;if(step.code){delete step.form;delete step.build}
     // A drawing of how parts hang together is built here, at once: nobody is asked for it.
-    if(!step.map&&!step.fig&&!step.mech&&!step.list&&!step.code&&!step.build&&!step.work){const drawn=graphOf(raw.graph);if(drawn){step.model=drawn;delete step.form}}
+    if(!step.map&&!step.lining&&!step.fig&&!step.mech&&!step.list&&!step.code&&!step.build&&!step.work){const drawn=graphOf(raw.graph);if(drawn){step.model=drawn;delete step.form}}
     // A work of art is its own model: it is shown, and its layers are opened.
     if(step.work){delete step.form;delete step.build;delete step.fig;step.see||=step.work}
     // A curtain stands between two photographs only, never over something built or a work of art.
@@ -803,6 +826,17 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         troubles.push({kind:'a place did not open',what:step.focus,detail:'"'+step.place.tool+'" gave nothing to put on a shelf ('+why.slice(0,80)+'). A place needs a list of records that each have a name and a price, a picture or a line about themselves. Ask this source with a need line and answer in ordinary steps instead.'});
         if(troubles.length>5)troubles.shift();feed({viewer:'asked for something that a place could not show'});
       })();
+      return step;
+    }
+    if(step.lining){
+      // The network is looked up now; until it is here the step waits off air. Without one the step goes on as any other.
+      const want=step.lining;delete step.lining;
+      networks.network(want.place,{mode:want.mode,signal:life.signal,language}).catch(()=>null).then(net=>{
+        if(!lives.has(step.id))return;
+        if(net){change(step,{map:transitData.scheme(net,want),source:osm,photo:null,done:true});return}
+        missed(want);step.see||=step.focus;
+        illustrate(step,search,AbortSignal.any([life.signal,AbortSignal.timeout(60000)])).catch(()=>{if(!step.photo)return bare(step)});
+      });
       return step;
     }
     if(step.map){
@@ -1003,6 +1037,11 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // minute at most, five lines wait at most, and the reply writer is woken for a
   // broken control no more often than every twenty seconds.
   const troubles=[],heard=new Map();let mended=0;
+  // A network the writer wanted drawn that the open map does not have: the step goes on without it, and the writers hear why.
+  function missed(want){
+    troubles.push({kind:'no transit lines',what:want.place,detail:'the open map has no '+want.mode.replace('_',' ')+' lines for "'+want.place+'": the step was shown without them. Show it another way; never draw invented lines.'});
+    if(troubles.length>5)troubles.shift();feed({viewer:'asked for a network of lines that could not be drawn'});
+  }
   const broken=kind=>/^(dead press|repeated presses)$/.test(kind);
   const doings=()=>({...(did.length?{viewerDidLately:did.slice(-8)}:{}),...(basket.length?{viewerHasGathered:basket.map(i=>i.name+' (id '+i.id+')'+(i.count>1?' x '+i.count:''))}:{})});
   // A step that comes from the viewer's own hand needs no model to appear.
@@ -1090,7 +1129,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         if(raw.open==='basket'&&!raw.focus){if(who==='hand'&&basket.length)opening=true;return}
         // A source from the register joins only at the viewer's own press on the offer that named it.
         if(typeof raw.join==='string'&&!raw.focus){if(who==='hand'&&findable.has(raw.join)&&request.viewerPressed&&String(request.youMeantByIt||'').includes(raw.join))wanted=raw.join;else if(debug)console.log('join refused:',String(raw.join).slice(0,90));return}
-        if(raw.need){if(source&&typeof raw.need.tool==='string'||['read','search','works','sources','weather'].some(k=>typeof raw.need[k]==='string')){if(mustSpeak&&!count)put=raw.need;else need=raw.need}return}
+        if(raw.need){if(source&&typeof raw.need.tool==='string'||['read','search','works','sources','weather','transit'].some(k=>typeof raw.need[k]==='string')){if(mustSpeak&&!count)put=raw.need;else need=raw.need}return}
         // What the viewer wants, put into words once and kept for everybody.
         if(typeof raw.wants==='string'&&!raw.focus){if(who==='hand'){wants=text(raw.wants,320);if(debug)console.log('understood:',wants);
           // The answer takes a while; its picture need not wait for it.
@@ -1312,6 +1351,13 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         })().catch(()=>{});
         return {};
       }
+      // A station pressed on the lines of a city: the writer hears which, on which lines, and answers about it.
+      if(kind==='station'){
+        const name=text(String(thing||''),80),place=step?.map?.transit?.place||text(where,80);if(!name||!step)return {};
+        note('pressed the station "'+name+'" on the map of '+(place||'the lines'));
+        answer({said:{viewerPointsAt:name,stationOn:text(around,300),onTheLinesOf:place,language},at:id}).catch(()=>{});
+        return {};
+      }
       if(kind==='turned'){note('turned "'+(step?.focus||'it')+'" to see it from another side');return {}}
       // A double-click: "this interests me". A pointer for the writer, not an order;
       // whether to dive in, to offer it or to go on is the model's call.
@@ -1453,4 +1499,4 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     close(){online=false;closed=true;clearTimeout(retry);clearTimeout(rethink);writing?.abort(Error('Closed'));for(const l of lives.values())l.abort();models.close()}
   };
 }
-export {channel,figure,chart,framesOf,worldOf,skyOf,pairOf,dialOf,placeOf,pagePlace,codeOf,graphOf,cardOf,listOf};
+export {channel,figure,chart,framesOf,worldOf,skyOf,pairOf,dialOf,placeOf,pagePlace,codeOf,graphOf,cardOf,listOf,transitOf};

@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {deflateSync,crc32} from 'node:zlib';
 import {chromium} from 'playwright-core';
 import {start} from '../../main/js/server.js';
+import {build} from '../../main/js/transit.js';
 function png(w,h,paint){
   const raw=Buffer.alloc((w*4+1)*h);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++)raw.set(paint(x/w,y/h),y*(w*4+1)+1+x*4);
@@ -25,6 +26,16 @@ const domeUrl='https://i.example.com/dome.png',isDome=id=>Buffer.from(id,'hex').
 // Two photographs of one place for a curtain: the first red, the second blue, so each side is told by its colour.
 const thenUrl='https://i.example.com/then.png',nowUrl='https://i.example.com/now.png',then={data:png(400,300,(x,y)=>[210,70+y*40,50,255]),type:'image/png'},now={data:png(300,400,(x,y)=>[40,90+y*40,215,255]),type:'image/png'};
 const isPair=(id,w)=>Buffer.from(id,'hex').includes(w);
+// A made-up network of three lines round the middle of the made-up Earth, built as the open map's answer would be.
+const transit=(()=>{
+  const elements=[],stop=(id,name,lat,lon)=>elements.push({type:'node',id,lat,lon,tags:{name}});
+  const line=(id,ref,colour,list)=>{list.forEach(([n,lat,lon],i)=>stop(id*100+i,n,lat,lon));elements.push({type:'relation',id,members:list.map((_,i)=>({type:'node',ref:id*100+i,role:'stop'})),tags:{type:'route',route:'subway',ref,colour}})};
+  line(1,'1','#e42313',[['Alpha',49.96,9.94],['Beta',49.98,9.97],['Gamma',50,10],['Delta',50.02,10.03],['Epsilon',50.04,10.06]]);
+  line(2,'2','#2f7fd0',[['North Gate',50.05,9.99],['Old Market',50.025,9.995],['Gamma',50.0004,10.0006],['Riverside',49.975,10.005],['South Yard',49.95,10.01]]);
+  line(3,'3','#4fb04f',[['West End',50.01,9.92],['Delta',50.0203,10.0304],['Harbour',50.03,10.09]]);
+  const net=build({elements,mode:'subway',place:'Testville, Testland',at:[50,10]});
+  return {known:()=>net,network:async()=>net};
+})();
 const known=new Set(),brought=new Map();
 const pictures={bring:({type,data})=>{const id='own'+String(brought.size+1).padStart(4,'0');brought.set(id,{type,data});known.add(id);return id},search:async q=>q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:q==='square then'?[{id:Buffer.from(thenUrl).toString('hex').slice(-24),url:thenUrl,title:'The square then',author:'A',license:'CC0'}]:q==='square now'?[{id:Buffer.from(nowUrl).toString('hex').slice(-24),url:nowUrl,title:'The square now',author:'B',license:'CC BY'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
   article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>brought.has(id)?{id,own:true}:known.has(id)?{}:null,get:async id=>brought.get(id)||(isDome(id)?tiles:isPair(id,'then')?then:isPair(id,'now')?now:Buffer.from(id,'hex').includes('fish')?fish:picture),mask:async id=>isDome(id)?null:mask};
@@ -58,7 +69,7 @@ const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}=
   if(name==='shape'&&/A long list|Pancakes/.test(String(input)))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
   if(name==='build')return '{"loop":8,"bodies":[["o","O",0.23,"#e5484d",[0,0,0]],["a","H",0.17,"#f4f4f4",[[0,-1.2,0,0],[3,-0.4,0.2,0]]],["b","H",0.17,"#f4f4f4",[[0,1.2,0,0],[3,0.4,0.2,0]]]],"links":[["o","a",1,3],["o","b",1,3]],"flashes":[[3,"o"]],"beats":[[0,"They meet."],[3,"They join."]]}';
   const list=name==='hand'&&r.viewerSet?[{inPlace:true,focus:'Pancakes',say:'For '+r.viewerSet.value+' people: '+r.viewerSet.value+' eggs.',list:{rows:[['Eggs',String(r.viewerSet.value)],['Flour',r.viewerSet.value/2+' cups']]}}]
-    :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
+    :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='the lines of the city'?[{focus:'Lines',say:'Three lines cross the city and meet at Gamma.',color:'#4060a0',transit:{place:'Testville',stress:['1'],names:['Gamma']}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
   for(const row of list){await new Promise(x=>setTimeout(x,60));text(JSON.stringify(row)+'\n')}
   return '';
 }})};
@@ -96,7 +107,7 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
   let asked=0;const ok=text=>console.log('ok  '+text);
   try{
     for(const [name,width,height] of [['desktop',1440,900],['phone',390,844]]){
-      const app=await start({memory:null,models,pictures,atlas,connect,config:{mcp:{url:'x',allow:[]},references:[{url:'https://example.com/',palette:['#2dbe64','#fa5f0a']}]}});
+      const app=await start({memory:null,models,pictures,atlas,connect,transit,config:{mcp:{url:'x',allow:[]},references:[{url:'https://example.com/',palette:['#2dbe64','#fa5f0a']}]}});
       const page=await browser.newPage({viewport:{width,height},locale:'en-GB'}),broken=[];
       page.on('pageerror',e=>broken.push(e.message));
       await page.goto(app.url);
@@ -292,6 +303,28 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       const near=await page.evaluate(()=>flowStage.thing.atlas.at);assert.ok(Math.hypot(near[0]-50,near[1]-10)<.6,'the closer map is elsewhere: '+near);
       await page.waitForTimeout(1500);for(let i=0;i<14;i++){await page.mouse.wheel(0,80);await page.waitForTimeout(30)}
       await page.waitForFunction(()=>flowStage.thing.atlas?.span>300&&!flowStage.busy,null,{timeout:12000});ok(name+': a map opens, and the wheel goes closer and back');
+      // The lines of a city lie on its map: threads in their colours, stations named without overlap, a station pointed at named.
+      {
+        await page.mouse.move(2,2);await page.fill('#line','the lines of the city');await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>flowLog.steps.at(-1)?.focus==='Lines'&&window.flowScheme.shown&&!flowStage.busy,null,{timeout:25000}).catch(async()=>{throw Error('no lines of a city: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1)?.focus,kind:flowStage.thing.kind,shown:flowScheme.shown}))))});
+        await page.locator('#pause').click();await page.waitForTimeout(1800);
+        const drawn=await page.evaluate(()=>{const c=document.getElementById('scheme'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let red=0,blue=0;for(let i=0;i<d.length;i+=4){if(d[i+3]>120&&d[i]>150&&d[i+1]<90)red++;if(d[i+3]>40&&d[i+2]>d[i]*1.5&&d[i+2]>d[i+1])blue++}return {red,blue}});
+        assert.ok(drawn.red>200&&drawn.blue>40,'the lines are not drawn in their colours: '+JSON.stringify(drawn));
+        const names=await page.evaluate(()=>[...document.querySelectorAll('.tag.stop.on')].map(n=>{const b=n.getBoundingClientRect();return {text:n.textContent,left:b.left,right:b.right,top:b.top,bottom:b.bottom}}));
+        const leaf=await page.locator('.leaf:not(.gone)').boundingBox(),on=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
+        assert.ok(names.length>=3&&names.some(n=>n.text==='Gamma'),'too few stations are named, or not the one the sentence names: '+JSON.stringify(names));
+        assert.ok(names.every((n,i)=>names.every((m,j)=>i===j||!on(n,m))),'names of stations lie on each other: '+JSON.stringify(names));
+        assert.ok(names.every(n=>!on(n,{left:leaf.x,right:leaf.x+leaf.width,top:leaf.y,bottom:leaf.y+leaf.height})),'a station name lies on the sentence');
+        assert.ok(names.every(n=>n.left>=0&&n.top>=0&&n.right<=width&&n.bottom<=height),'a station name leaves the window');
+        const spot=await page.evaluate(n=>{const l=document.querySelector('.leaf:not(.gone)').getBoundingClientRect(),free=s=>!(s[1]>l.left-20&&s[1]<l.right+20&&s[2]>l.top-20&&s[2]<l.bottom+20);return flowScheme.spots().find(s=>!n.includes(s[0])&&free(s)&&s[1]>20&&s[2]>20&&s[1]<innerWidth-20)||flowScheme.spots().find(free)},names.map(n=>n.text));
+        await page.mouse.move(spot[1],spot[2]);
+        await page.waitForFunction(n=>[...document.querySelectorAll('.tag.stop.on')].some(e=>e.textContent===n),spot[0],{timeout:4000}).catch(()=>{throw Error('pointing at "'+spot[0]+'" does not name it')});
+        const since=heard.length;await page.mouse.click(spot[1],spot[2]);
+        await page.waitForFunction(()=>true);for(let t=0;t<40&&!heard.slice(since).some(([w,r])=>r.viewerPointsAt===spot[0]);t++)await page.waitForTimeout(100);
+        assert.ok(heard.slice(since).some(([w,r])=>r.viewerPointsAt===spot[0]&&/Testville/.test(r.onTheLinesOf)),'a pressed station was not asked about');
+        await page.mouse.move(2,2);await page.locator('#pause').click();
+        ok(name+': the lines of a city are drawn on its map in their colours, '+names.length+' stations named without overlap, and a station pointed at is named and asked about');
+      }
       await page.fill('#line','burn it');await page.keyboard.press('Enter');
       await page.waitForFunction(()=>flowStage.thing.kind==='model'&&!flowStage.busy,null,{timeout:20000});
       await page.waitForFunction(()=>document.querySelector('.beat')?.textContent==='They join.',null,{timeout:9000});assert.equal(await page.locator('.tag.body.on').count(),3);ok(name+': bodies move on a timeline, with names and captions');

@@ -1589,9 +1589,11 @@ void main(){
       return p&&[...p,b[3]];
     },
     get story(){const m=to.thing;if(m.kind==='mech'&&travel>=1&&m.mech?.model){const L=m.mech.loop;return {t:Math.max(0,clock-m.born)%L,seam:0}}return m.kind==='model'&&travel>=1?{t:pose3d(m).t,seam:pose3d(m).seam}:null},
-    onShape(v){
+    onShape(v){return this.projector()(v)},
+    // The same for many points at once: the pose of this frame is read once.
+    projector(){
       const pose=floatOf(to.thing,to.spot,false),k=fit(to.thing),t=pose.turn;
-      return screenOf(add(add(add(pose.at,t.slice(0,3),v[0]*k),t.slice(3,6),v[1]*k),t.slice(6,9),(v[2]||0)*k));
+      return v=>screenOf(add(add(add(pose.at,t.slice(0,3),v[0]*k),t.slice(3,6),v[1]*k),t.slice(6,9),(v[2]||0)*k));
     },
     // Which point of the photograph is under the pointer.
     // `loose`: also points beside the picture, as if it went on (for what is seen).

@@ -175,7 +175,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     // A picture whose credit is its own host names that host once; the copy with a link stays.
     // The second picture of a curtain is credited in the same line as the first.
     const v=stage.curtain!==null&&step.versus?.photo;if(v){const credit='Photo: '+[v.author,v.license].filter(Boolean).join(', ');from.append(v.href?link(credit,v.href):node('span','',credit))}
-    if(step.source){const name=(step.source.live?'':'Wikipedia: ')+step.source.title,same=step.photo&&from.firstChild?.textContent===name?from.firstChild:null,shown=step.source.href?link(name,step.source.href):node('span','',name);if(!same)from.append(shown);else if(same.tagName!=='A'&&step.source.href)same.replaceWith(shown)}
+    // A map's own credit already names the open map: a scene drawn from it (a city's lines) is not credited twice.
+    if(step.source&&!(step.atlas&&step.source.href==='https://www.openstreetmap.org/copyright')){const name=(step.source.live?'':'Wikipedia: ')+step.source.title,same=step.photo&&from.firstChild?.textContent===name?from.firstChild:null,shown=step.source.href?link(name,step.source.href):node('span','',name);if(!same)from.append(shown);else if(same.tagName!=='A'&&step.source.href)same.replaceWith(shown)}
     if(step.chart){
       // The same numbers in another shape, or as plain numbers; and the way back up.
       const c=step.chart,sides=node('p','sides forms');

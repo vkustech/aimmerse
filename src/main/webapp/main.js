@@ -125,6 +125,9 @@
     }catch{line.mark('data',1)}
   }
   const melt=makeMelt();
+  // The lines of a city over its map. A station pressed is a question for the flow, as a pressed part of a figure is.
+  const scheme=window.makeTransit?makeTransit($('air'),stage,{onStation:(name,lines,place)=>{if(!self.FLOW_JOURNEY)act('station',{thing:name,around:lines.join('; '),where:place}).catch(()=>{})}}):null;
+  window.flowScheme=scheme;
   const steps=new Map(),past=[];let queue=[],now=null,coming=null,impatient=false,spoken=null,typedAt=null,era=0;
   const log=window.flowLog={steps:[],gaps:[],said:null,state:()=>({paused,cut:cutMode,depth:depthMode,relief:!!now?.thing?.depths,kept:steps.size,past:past.length,now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
   // A short trail of what the server did to the queue, for whoever looks into the page.
@@ -649,7 +652,7 @@
     line.hold(!!held()||paused);
     melt.step(t,Math.min(.1,(t-(frame.was||t))/1000));frame.was=t;
     stage.shadeText(cast.box());
-    stage.draw(t);cast.follow();conduct(t);
+    stage.draw(t);scheme?.frame(now?.step);cast.follow();conduct(t);
     if(t-shown>50){shown=t;line.paint(t)}
     if(t-(accent.at||0)>250){accent.at=t;accent()}
     if(t-(frame.spots||0)>120){frame.spots=t;stage.shadeSpots(cast.spots())}
@@ -763,6 +766,8 @@
   }
   addEventListener('pointermove',e=>{
     stage.point(e.clientX/innerWidth,e.clientY/innerHeight);
+    // Over the lines of a city: a station or a line under the pointer lights up, and the scene waits for the viewer.
+    if(e.target===glass&&scheme?.shown){if(scheme.point(e.clientX,e.clientY)){glass.style.cursor='pointer';keep(now.step);return}glass.style.cursor=''}else scheme?.leave();
     if(e.target===glass&&point(e.clientX,e.clientY)){glass.style.cursor=stage.touch(e.clientX,e.clientY)?.item?'pointer':'crosshair';return}
     if(e.target!==glass&&now?.step?.chart){stage.light(-1);cast.tip()}
     if(e.target===glass){const s=now?.step,at=s?.things&&!stage.busy&&stage.pick(e.clientX,e.clientY),t=at&&thingAt(at),i=t?s.things.indexOf(t):-1,q=i>=0&&s.things.length>1&&s.spots?.[i];glass.style.cursor=t?'pointer':'';
@@ -899,6 +904,8 @@
     const touched=at&&thingAt(at);
     // Also while the view still moves: a press on a thing means that thing.
     if(touched){if(!now.step.card||now.step.card.basket)openThing(now.step,touched);return}
+    // On the lines of a city a press means the station or the line under it; anywhere else on a map it goes closer.
+    if(now?.step?.atlas&&scheme?.shown&&scheme.press(e.clientX,e.clientY,e.pointerType==='touch')){keep(now.step,14);return}
     if(now?.step?.atlas&&!stage.busy){if(performance.now()-passed>0){cast.ring(e.clientX,e.clientY);moveMap(1,e.clientX,e.clientY)}return}
     if(now?.step?.card&&!stage.busy){back();return}
     // A press on the picture asks about it; it waits a moment, for a double-click means something else.

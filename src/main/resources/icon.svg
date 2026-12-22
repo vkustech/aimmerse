@@ -1,14 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="aimmerse">
-  <style>@media (prefers-color-scheme: dark) { stop:last-child { stop-color: #FF3220 } }</style>
+  <style>@media (prefers-color-scheme: dark) { #aimmerse-icon stop:last-child { stop-color: #FF2953 } }</style>
   <defs>
-    <radialGradient id="aimmerse-icon" gradientUnits="userSpaceOnUse" cx="63" cy="44" r="72">
-      <stop offset="0%" stop-color="#FFC857"/>
-      <stop offset="26%" stop-color="#FF9D1F"/>
-      <stop offset="49%" stop-color="#FF6810"/>
-      <stop offset="75%" stop-color="#FF4510"/>
-      <stop offset="100%" stop-color="#EA2712"/>
-    </radialGradient>
+    <linearGradient id="aimmerse-icon" gradientUnits="userSpaceOnUse" x1="11" y1="12" x2="91" y2="92">
+      <stop offset="0%" stop-color="#FF9315"/>
+      <stop offset="48%" stop-color="#FF5115"/>
+      <stop offset="100%" stop-color="#EA1745"/>
+    </linearGradient>
+    <linearGradient id="aimmerse-icon-inner" gradientUnits="userSpaceOnUse" x1="44" y1="63" x2="74" y2="28">
+      <stop offset="0%" stop-color="#FF3C15"/>
+      <stop offset="100%" stop-color="#FFAC15"/>
+    </linearGradient>
   </defs>
   <path fill-rule="evenodd" fill="url(#aimmerse-icon)" d="M50 0C78 0 100 21 100 51V98H80V86Q68 100 46 100C20 100 0 78 0 50C0 22 22 0 50 0ZM18 48a34 34 0 1 1 68 0a34 34 0 1 1 -68 0Z"/>
-  <path fill-rule="evenodd" fill="url(#aimmerse-icon)" d="M34 46a22 22 0 1 1 44 0a22 22 0 1 1 -44 0ZM49 44a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z"/>
+  <path fill-rule="evenodd" fill="url(#aimmerse-icon-inner)" d="M34 46a22 22 0 1 1 44 0a22 22 0 1 1 -44 0ZM49 44a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z"/>
 </svg>

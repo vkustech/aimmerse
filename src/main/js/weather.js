@@ -26,14 +26,20 @@ const get=async(url,fetcher,signal)=>{
   if(!res.ok)throw Error(new URL(url).hostname+' answered '+res.status);
   return res.json();
 };
-// place: a name as a person would say it ("Lisbon", "Oslo, Norway"). Answers null if no such place is known.
-async function forecast(place,{fetcher=fetch,signal,language='en'}={}){
+// place: a name as a person would say it ("Lisbon", "Oslo, Norway"). Answers the register's entry for it (name,
+// latitude, longitude, admin1, country), or null if no such place is known. Only the name is sent.
+async function locate(place,{fetcher=fetch,signal,language='en'}={}){
   const name=String(place||'').replace(/\s+/g,' ').trim().slice(0,80);if(name.length<2)return null;
   // "Oslo, Norway": the register knows names, so the first part is asked for and the rest picks among the answers.
   const [first,...rest]=name.split(',').map(s=>s.trim()).filter(Boolean),more=rest.join(' ').toLowerCase();
   const found=(await get(where+'?'+new URLSearchParams({name:first,count:'5',language:/^[a-z]{2}$/.test(language)?language:'en',format:'json'}),fetcher,signal)).results||[];
   const spot=found.find(r=>more&&[r.country,r.admin1,r.country_code].some(v=>v&&more.includes(String(v).toLowerCase())))||found[0];
-  if(!spot||!Number.isFinite(spot.latitude)||!Number.isFinite(spot.longitude))return null;
+  return spot&&Number.isFinite(spot.latitude)&&Number.isFinite(spot.longitude)?spot:null;
+}
+// The same place as one line of words: "Paris, Texas, United States".
+const placeName=spot=>[spot.name,spot.admin1!==spot.name&&spot.admin1,spot.country].filter(Boolean).join(', ');
+async function forecast(place,{fetcher=fetch,signal,language='en'}={}){
+  const spot=await locate(place,{fetcher,signal,language});if(!spot)return null;
   const w=await get(what+'?'+new URLSearchParams({latitude:spot.latitude.toFixed(3),longitude:spot.longitude.toFixed(3),timezone:'auto',forecast_days:'7',wind_speed_unit:'ms',
     current:'temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day',
     hourly:'temperature_2m,precipitation_probability,precipitation,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility',
@@ -47,10 +53,10 @@ async function forecast(place,{fetcher=fetch,signal,language='en'}={}){
     ...air(h.weather_code?.[i],h.cloud_cover?.[i],h.precipitation?.[i],h.snowfall?.[i],h.wind_speed_10m?.[i],h.wind_gusts_10m?.[i],h.wind_direction_10m?.[i]),seeKm:round((h.visibility?.[i]||0)/1000),sun:sun(h.time[i])});
   const days=(d.time||[]).map((t,i)=>({day:t,weekday:new Date(t+'T12:00:00Z').toLocaleDateString('en',{weekday:'long',timeZone:'UTC'}),max:round(d.temperature_2m_max?.[i]),min:round(d.temperature_2m_min?.[i]),chance:round(d.precipitation_probability_max?.[i]),
     ...air(d.weather_code?.[i],undefined,d.precipitation_sum?.[i],d.snowfall_sum?.[i],d.wind_speed_10m_max?.[i],d.wind_gusts_10m_max?.[i],d.wind_direction_10m_dominant?.[i]),...light(d.daylight_duration?.[i],d.sunrise?.[i],d.sunset?.[i])}));
-  return {place:[spot.name,spot.admin1!==spot.name&&spot.admin1,spot.country].filter(Boolean).join(', '),at:[round(spot.latitude,2),round(spot.longitude,2)],localTime:String(c.time||'').replace('T',' '),zone:w.timezone,
+  return {place:placeName(spot),at:[round(spot.latitude,2),round(spot.longitude,2)],localTime:String(c.time||'').replace('T',' '),zone:w.timezone,
     units:'temperature °C, rain mm, snow cm, wind m/s, cloud % of the sky, sun height 0-1 (1 its noon) and side 0-1 (0 where it rises, 1 where it sets)',
     now:{temp:round(c.temperature_2m),feels:round(c.apparent_temperature),humidity:round(c.relative_humidity_2m),daylight:c.is_day===1,
       ...air(c.weather_code,c.cloud_cover,c.precipitation,c.snowfall,c.wind_speed_10m,c.wind_gusts_10m,c.wind_direction_10m),sun:sun(c.time)},
     hours,days,source:{title:'Open-Meteo',href:'https://open-meteo.com/'}};
 }
-export {forecast,sunAt};
+export {forecast,sunAt,locate,placeName};
