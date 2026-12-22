@@ -3,7 +3,7 @@
 // is a globe, closer a landscape in relief, closest a city with its houses. The
 // work runs in a thread of its own, so the river never waits for it.
 const atlas=(()=>{
-  const COLS=320,ROWS=300,TOTAL=COLS*ROWS,TILT=.70,TRANSIT_TILT=.42,HALF=[1.22,.86],GLOBE=.86,FAR=6500;
+  const COLS=320,ROWS=300,TOTAL=COLS*ROWS,TILT=.42,HALF=[1.22,.86],GLOBE=.86,FAR=6500;
   const rad=Math.PI/180,mercX=(lon,z)=>(lon+180)/360*2**z,mercY=(lat,z)=>(1-Math.asinh(Math.tan(lat*rad))/Math.PI)/2*2**z;
   const lonOf=(x,z)=>x/2**z*360-180,latOf=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))/rad;
   // ---- vector tiles: a small reader of their binary form
@@ -107,7 +107,7 @@ const atlas=(()=>{
     return n;
   }
   const weights={motorway:3,trunk:2.6,primary:2.2,secondary:1.5,tertiary:1,rail:1,minor:.55,service:.2,path:.12};
-  async function land({at,span,places,routes,transit},seen,language){
+  async function land({at,span,places,routes,transit,narrow,relief:kept},seen,language){
     const [lat0,lon0]=at,circle=40075*Math.cos(lat0*rad);
     const z=Math.max(3,Math.min(14,Math.round(Math.log2(circle/(span/2.1))))),km=circle/2**z; // one tile in km
     const cx=mercX(lon0,z),cy=mercY(lat0,z),hx=span/km/2,hy=hx*HALF[1]/HALF[0],k=HALF[0]/hx; // k: units per tile
@@ -128,15 +128,18 @@ const atlas=(()=>{
       for(const v of vectors)if(v?.[2][order])for(const {kind:type,tags,lines} of v[2][order]){const colour=type===3&&paint(tags);if(colour)fill(v[0],v[1],lines,colour)}
     for(const v of vectors){
       if(!v)continue;const [i,j,layers]=v;
-      const take=(lines,type,weight)=>{for(const l of lines)for(let q=1;q<l.length;q++){const [a,b]=l[q-1],[d,e]=l[q],x=i+a,y=j+b,u=d-a,w=e-b;if(Math.abs(x-cx)>hx*1.02||Math.abs(y-cy)>hy*1.02)continue;strokes.push({x,y,u,w,type,weight,mass:Math.hypot(u,w)*weight})}};
-      // Under a network of lines the streets step back: they hold the city together and leave the lines in front.
-      for(const {tags,lines} of layers.transportation||[])if(tags.brunnel!=='tunnel'&&weights[tags.class])take(lines,ROAD,weights[tags.class]*(z<9?.8:1)*(transit?.55:1));
-      for(const {tags,lines} of layers.waterway||[])take(lines,RIVER,tags.class==='river'?1.8:.5);
-      for(const {tags,lines} of layers.boundary||[])if(tags.admin_level<=(z<7?2:4)&&!tags.maritime)take(lines,BORDER,tags.admin_level<=2?2:.7);
+      // Names in the viewer's language where the tiles have it. What matters at this span goes first: countries and
+      // capitals, then cities by their own rank, then towns; at a city's span its quarters too. Seas, lakes and great
+      // rivers are named as water, for a scene about water is about them.
+      const nameOf=t=>t['name:'+language]||(language==='en'?t['name:en']:'')||t['name:latin']||t.name;
       for(const {tags,lines} of layers.place||[]){
-        const [p]=lines[0]||[],name=tags['name:'+language]||(language==='en'?tags['name:en']:'')||tags['name:latin']||tags.name;
-        if(!p||!name||['continent','state','province','quarter','neighbourhood'].includes(tags.class)&&z<12)continue;
-        const x=i+p[0],y=j+p[1];if(Math.abs(x-cx)<hx*.94&&Math.abs(y-cy)<hy*.92)names.push({label:String(name).slice(0,30),x,y,rank:(tags.rank||20)+({country:-8,city:0,town:6,village:12,suburb:9}[tags.class]??14),big:tags.class==='country'||tags.class==='city'});
+        const [p]=lines[0]||[],name=nameOf(tags);
+        if(!p||!name||['continent','state','province'].includes(tags.class)&&z<12||['quarter','neighbourhood','hamlet','isolated_dwelling'].includes(tags.class)&&z<11)continue;
+        const x=i+p[0],y=j+p[1];if(Math.abs(x-cx)<hx*.94&&Math.abs(y-cy)<hy*.92)names.push({label:String(name).slice(0,30),x,y,rank:(tags.rank||20)+({country:-8,city:0,town:6,village:12,suburb:9}[tags.class]??14)-(tags.capital===2?6:tags.capital===4?2:0),big:tags.class==='country'||tags.class==='city'||tags.capital===2});
+      }
+      for(const {tags,lines} of layers.water_name||[]){
+        const [p]=lines[0]||[],name=nameOf(tags);if(!p||!name)continue;
+        const x=i+p[0],y=j+p[1];if(Math.abs(x-cx)<hx*.9&&Math.abs(y-cy)<hy*.88)names.push({label:String(name).slice(0,30),x,y,rank:({ocean:-6,sea:2,bay:10,strait:10,lake:9}[tags.class]??16),water:true});
       }
     }
     const mask=pen.getImageData(0,0,W,H).data,look=(x,y)=>{const a=Math.min(W-1,Math.max(0,(x-cx+hx)/(2*hx)*W|0)),b=Math.min(H-1,Math.max(0,(y-cy+hy)/(2*hy)*H|0)),q=(b*W+a)*4;return [mask[q],mask[q+1],mask[q+2]]};
@@ -145,28 +148,34 @@ const atlas=(()=>{
     let low=1e9,high=-1e9;
     for(let j=0;j<24;j++)for(let i=0;i<34;i++){const h=Math.max(0,height(cx+(i/33-.5)*2*hx,cy+(j/23-.5)*2*hy));low=Math.min(low,h);high=Math.max(high,h)}
     // Above the snow line it is white whatever the map has drawn there.
-    const snow=5600-75*Math.max(0,Math.abs(lat0)-25),perM=k/km/1000,want=Math.min(houses||transit?(transit?2.5:1.6):14,Math.max(1,.36/Math.max(1e-6,(high-low)*perM))),raise=want<1.05?1:want<9.95?Math.round(want*10)/10:Math.round(want),up=h=>(Math.max(0,h)-low)*perM*raise,tower=perM*1.9;
-    // A network of lines is read from above: the sheet leans back less, so north to south stays nearly true to scale.
-    const tilt=transit?TRANSIT_TILT:TILT,cos=Math.cos(tilt),sin=Math.sin(tilt),set=(x,y,h)=>{const e=(x-cx)*k,n=-(y-cy)*k;return [e,n*cos+h*sin,-n*sin+h*cos]};
-    // The land is cut almost square, softly: a sheet of the Earth, not an oval.
-    const edge=(x,y)=>(1-(Math.abs((x-cx)/hx)**7+Math.abs((y-cy)/hy)**7)**(1/7))*9;
+    // Relief is true to the place: raised at most three times, and only as far as a low land needs to show its shape
+    // (a flat city stays nearly flat). The caption says the exact amount.
+    // A map taken closer or further keeps the ground and the raise of the one it came from (relief), so the land
+    // lies at the same height in both and the next map takes the place of the last without moving.
+    if(kept&&Number.isFinite(kept.low)&&kept.raise>=1&&kept.raise<=3){low=kept.low;high=Math.max(high,low)}
+    const snow=5600-75*Math.max(0,Math.abs(lat0)-25),perM=k/km/1000,want=kept?.raise>=1&&kept.raise<=3?kept.raise:Math.min(3,Math.max(1,.1/Math.max(1e-6,(high-low)*perM))),raise=want<1.05?1:Math.round(want*10)/10,up=h=>(Math.max(0,h)-low)*perM*raise,tower=perM*1.9;
+    // The sheet leans back a little, so north to south stays nearly true to scale.
+    const tilt=TILT,cos=Math.cos(tilt),sin=Math.sin(tilt),set=(x,y,h)=>{const e=(x-cx)*k,n=-(y-cy)*k;return [e,n*cos+h*sin,-n*sin+h*cos]};
+    // The land is cut almost square and ends in a grain dissolve over the last sixth of its half: 1 inside, 0 at its end.
+    const edge=(x,y)=>(1-(Math.abs((x-cx)/hx)**7+Math.abs((y-cy)/hy)**7)**(1/7))/.16;
     // What the thought is about is lit; the rest of the land stays quiet.
     // The map is centred on its subject: the middle is lit, the rest stays quiet.
     const reach=(hx*.36)**2,near=(x,y)=>Math.exp(-((x-cx)**2+((y-cy)*hx/hy)**2)/reach);
     const lit=(x,y,v)=>Math.min(.98,v*(.5+.85*near(x,y)));
     const wet=(x,y)=>look(x,y)[2]>128||z<9&&height(x,y)<-3;
     const out=new Float32Array(TOTAL*4),mass=strokes.reduce((s,v)=>s+v.mass,0),travel=routes.length?Math.min(7000,routes.length*3500):0;
-    const lines=mass?Math.floor((TOTAL-travel)*Math.min(.2,.08+mass*k*.004)):0;let n=0;
+    // Roads, rivers and borders are drawn as lines of their own (below); the scatter is the ground alone, so it stays quiet.
+    const lines=0;let n=0;
     // Ground, water and houses on an even scatter.
-    const ground=TOTAL-travel-lines;
+    // The painted ground below carries the land; the grain over it is lighter than it used to be, and quicker to lay.
+    const ground=Math.floor((TOTAL-travel)*.4);
     for(let i=0;n<ground&&i<ground*5;i++){
       const x=cx+(((i*.7548776662466927)%1)-.5)*2*hx,y=cy+(((i*.5698402909980532)%1)-.5)*2*hy,[r,g,b]=look(x,y),h=height(x,y),r1=Math.random();
-      const sea=b>128||h<-3&&z<9,rim=edge(x,y);
-      if(Math.random()>rim)continue; // the land frays at its edges
-      // Where water meets land the shore is drawn; open water is quieter.
-      const e=hx*.009,shore=sea&&(!wet(x+e,y)||!wet(x-e,y)||!wet(x,y+e)||!wet(x,y-e));
-      if(shore){out.set([...set(x,y,up(0)+.004),kind(SEA,lit(x,y,transit?.5:.97))],n++*4);continue}
-      if(sea&&r1>.55)continue;
+      const sea=b>128||h<-3&&z<9,rim=Math.min(1,Math.max(0,edge(x,y)));
+      // The grain thins out evenly towards the end of the sheet, as a picture's free corner does.
+      if(Math.random()>rim*rim*(3-2*rim))continue;
+      // Water is a calmer tone of the ground; its shore is a thin line of its own.
+      if(sea&&r1>.6)continue;
       if(r&&!b){
         // A house is its roof and, at the edge of it, its walls.
         const tall=(r-20)*tower,e=.0035/k,wall=!look(x+e,y)[0]||!look(x-e,y)[0]||!look(x,y+e)[0]||!look(x,y-e)[0];
@@ -194,20 +203,59 @@ const atlas=(()=>{
       }
     }
     const put=(lat,lon,extra=0)=>{const x=mercX(lon,z),y=mercY(lat,z);return set(x,y,up(height(x,y))+extra)};
+    // The ground itself, as one quiet surface lying on the relief: land a little lighter than the night around it and
+    // shaded by its slopes as if lit from the north-west, water a calmer and deeper tone, snow and ice pale, woods
+    // a touch greener. It ends where the sheet ends, fading over the same band as its grain.
+    const GX=128,GY=Math.max(8,Math.round(GX*hy/hx)),grid=new Float32Array(GX*GY*4);
+    for(let j=0;j<GY;j++)for(let i=0;i<GX;i++){const x=cx+(i/(GX-1)-.5)*2*hx,y=cy+(j/(GY-1)-.5)*2*hy;grid.set([...set(x,y,up(height(x,y))),Math.min(1,Math.max(0,edge(x,y)))],(j*GX+i)*4)}
+    // Water, snow and ice, houses, woods, open land.
+    const TONES=[.016,.034,.06, .16,.17,.19, .1,.085,.07, .045,.062,.045, .06,.06,.055];
+    // Heights are read once on a lattice one pixel larger all round; the slopes come from the neighbours.
+    const TW=352,TH=Math.round(TW*hy/hx),paint=new Uint8Array(TW*TH*4),d=2*hx/TW,lift=perM*raise/(k*d)*.5,LW=TW+2,hs=new Float32Array(LW*(TH+2));
+    for(let j=0;j<TH+2;j++)for(let i=0;i<LW;i++)hs[j*LW+i]=height(cx+((i-.5)/TW-.5)*2*hx,cy+((j-.5)/TH-.5)*2*hy);
+    for(let j=0;j<TH;j++)for(let i=0;i<TW;i++){
+      const mq=(Math.min(H-1,(j+.5)/TH*H|0)*W+Math.min(W-1,(i+.5)/TW*W|0))*4,r=mask[mq],g=mask[mq+1],b=mask[mq+2],q=(j+1)*LW+i+1,h=hs[q],sea=b>128||h<-3&&z<9,x=cx+((i+.5)/TW-.5)*2*hx,y=cy+((j+.5)/TH-.5)*2*hy;
+      const nx=(hs[q+1]-hs[q-1])*lift,ny=(hs[q+LW]-hs[q-LW])*lift,shade=Math.max(0,Math.min(1.6,.62+(-nx+ny)*.9/Math.sqrt(1+nx*nx+ny*ny))),e=Math.min(1,Math.max(0,edge(x,y))),a=e*e*(3-2*e);
+      const o=(j*TW+i)*4,t=sea?0:g>170||h>snow?1:r&&!b?2:g?3:4,f=(t===0||t===2?1:t===1?.5+.5*shade:shade)*a*255;
+      paint[o]=Math.min(255,TONES[t*3]*f);paint[o+1]=Math.min(255,TONES[t*3+1]*f);paint[o+2]=Math.min(255,TONES[t*3+2]*f);paint[o+3]=a*255;
+    }
     // What makes a map readable is drawn as whole lines lying on the relief:
     // borders, shores, rivers and the main roads, each a thread of light.
-    const COAST=10,P=64,strips=[],polys=[],tones={[BORDER]:[1.5,1.2,1.28],[COAST]:transit?[.26,.4,.52]:[.62,.95,1.25],[RIVER]:transit?[.15,.28,.52]:[.34,.66,1.25],[ROAD]:transit?[.3,.22,.14]:[.62,.42,.22]};
-    const art=(a,b,a0,b0)=>a<=.001&&a0<=.001||a>=.999&&a0>=.999||b<=.001&&b0<=.001||b>=.999&&b0>=.999;
+    // Each kind of line has its tone and its width in page pixels: the hierarchy of a map. Water is calm, borders
+    // clear, main roads readable and small ones faint; under a network of lines the roads step further back.
+    // On a small screen many lines share few pixels: each is drawn a little quieter so that together they do not glare.
+    const hush=narrow?.62:1,COAST=10,P=64,strips=[],polys=[],tones=Object.fromEntries(Object.entries({[BORDER]:[.78,.64,.69],[COAST]:transit?[.17,.25,.33]:[.26,.38,.5],[RIVER]:transit?[.17,.26,.38]:[.26,.4,.58],[ROAD]:transit?[.13,.1,.08]:[.34,.27,.2]}).map(([k,v])=>[k,v.map(c=>c*hush)]));
+    const roads={motorway:1.25,trunk:1.05,primary:.8,secondary:.55,tertiary:.4};
+    // Tiles carry a margin of their neighbours: every line is cut to its own tile, so that tiles meet edge to edge
+    // with nothing drawn twice and no stray piece along a seam.
+    const art=(a,b,a0,b0)=>a<=.0005&&a0<=.0005||a>=.9995&&a0>=.9995||b<=.0005&&b0<=.0005||b>=.9995&&b0>=.9995;
+    function cut(line){
+      const out=[];let cur=[];
+      for(let q=1;q<line.length;q++){
+        let [x0,y0]=line[q-1],[x1,y1]=line[q],t0=0,t1=1;const dx=x1-x0,dy=y1-y0;let ok=true;
+        for(const [p,r] of [[-dx,x0],[dx,1-x0],[-dy,y0],[dy,1-y0]]){if(p===0){if(r<0){ok=false;break}continue}const t=r/p;if(p<0){if(t>t1){ok=false;break}if(t>t0)t0=t}else{if(t<t0){ok=false;break}if(t<t1)t1=t}}
+        if(!ok){if(cur.length>1)out.push(cur);cur=[];continue}
+        const a=[x0+dx*t0,y0+dy*t0],b=[x0+dx*t1,y0+dy*t1];
+        if(!cur.length||t0>0){if(cur.length>1)out.push(cur);cur=[a]}
+        cur.push(b);if(t1<1){if(cur.length>1)out.push(cur);cur=[]}
+      }
+      if(cur.length>1)out.push(cur);return out;
+    }
     for(const v of vectors){
-      if(!v)continue;const [i,j,layers]=v,at=l=>l.map(([a,b])=>[i+a,j+b]);
-      for(const {tags,lines} of layers.boundary||[])if(tags.admin_level<=(z<7?2:4)&&!tags.maritime)for(const l of lines)polys.push([BORDER,at(l)]);
-      for(const {kind:type,lines} of layers.water||[])if(type===3)for(const ring of lines){let cur=[];ring.forEach(([a,b],q)=>{if(q&&art(a,b,...ring[q-1])){if(cur.length>1)polys.push([COAST,cur]);cur=[]}cur.push([i+a,j+b])});if(cur.length>1)polys.push([COAST,cur])}
-      for(const {tags,lines} of layers.waterway||[])if(tags.class==='river'||z>=10&&tags.class==='canal')for(const l of lines)polys.push([RIVER,at(l)]);
-      for(const {tags,lines} of layers.transportation||[])if(tags.brunnel!=='tunnel'&&(tags.class==='motorway'||z>=7&&tags.class==='trunk'||z>=9&&tags.class==='primary'||z>=12&&tags.class==='secondary'))for(const l of lines)polys.push([ROAD,at(l)]);
+      if(!v)continue;const [i,j,layers]=v,at=l=>l.map(([a,b])=>[i+a,j+b]),add=(type,l,w)=>{for(const piece of cut(l))polys.push([type,at(piece),w])};
+      for(const {tags,lines} of layers.boundary||[])if(tags.admin_level<=(z<7||narrow&&z<9?2:4)&&!tags.maritime)for(const l of lines)add(BORDER,l,tags.admin_level<=2?1.3:.75);
+      for(const {kind:type,lines} of layers.water||[])if(type===3)for(const ring of lines)for(const piece of cut(ring)){let cur=[];piece.forEach(([a,b],q)=>{if(q&&art(a,b,...piece[q-1])){if(cur.length>1)polys.push([COAST,at(cur),.9]);cur=[]}cur.push([a,b])});if(cur.length>1)polys.push([COAST,at(cur),.9])}
+      for(const {tags,lines} of layers.waterway||[])if(tags.class==='river'||z>=10&&tags.class==='canal')for(const l of lines)add(RIVER,l,tags.class==='river'?1.1:.6);
+      // On a small screen the same span shows the roads of a span twice as wide: fewer and clearer.
+      const zr=z-(narrow?2:0);
+      for(const {tags,lines} of layers.transportation||[])if(tags.brunnel!=='tunnel'&&(tags.class==='motorway'||zr>=7&&tags.class==='trunk'||zr>=9&&tags.class==='primary'||zr>=11&&tags.class==='secondary'||zr>=13&&tags.class==='tertiary'))for(const l of lines)add(ROAD,l,roads[tags.class]*(transit?.8:1));
     }
     const step=hx*2/260,within=(x,y)=>Math.abs(x-cx)<hx&&Math.abs(y-cy)<hy;
-    for(const [type,pts] of polys.sort((a,b)=>a[0]===BORDER?-1:b[0]===BORDER?1:0)){
-      let run=[];const flush=()=>{for(let s=0;s+1<run.length;s+=P-1){const piece=run.slice(s,s+P);if(piece.length>1)strips.push([type,piece])}run=[]};
+    // Routes the step speaks about are lines in front of all others, and the only ones that move.
+    for(const r of routes)polys.push([ROUTE,r.map(([lat,lon])=>[mercX(lon,z),mercY(lat,z)]),2.2]);
+    const order={[ROUTE]:0,[BORDER]:1,[COAST]:2,[RIVER]:3,[ROAD]:4};
+    for(const [type,pts,width] of polys.sort((a,b)=>order[a[0]]-order[b[0]]||b[2]-a[2])){
+      let run=[];const flush=()=>{for(let s=0;s+1<run.length;s+=P-1){const piece=run.slice(s,s+P);if(piece.length>1)strips.push([type,piece,width])}run=[]};
       for(let q=1;q<pts.length;q++){
         const [x0,y0]=pts[q-1],[x1,y1]=pts[q],m=Math.max(1,Math.ceil(Math.hypot(x1-x0,y1-y0)/step));
         for(let t=q===1?0:1;t<=m;t++){const x=x0+(x1-x0)*t/m,y=y0+(y1-y0)*t/m;if(within(x,y))run.push([x,y]);else if(run.length)flush()}
@@ -215,18 +263,24 @@ const atlas=(()=>{
       flush();if(strips.length>2600)break;
     }
     const W2=P+1,chart=new Float32Array(W2*strips.length*4);
-    strips.forEach(([type,piece],r)=>{
-      for(let q=0;q<P;q++){const [x,y]=piece[Math.min(q,piece.length-1)];chart.set([...set(x,y,up(height(x,y))+(type===BORDER?.016:.011)),Math.min(1,Math.max(0,edge(x,y)))],(r*W2+q)*4)}
-      chart.set([...tones[type],Math.random()],(r*W2+P)*4);
+    // The last texel of a strip: its tone and its width in page pixels; a route's width is given plus ten, which tells it moves.
+    strips.forEach(([type,piece,width],r)=>{
+      // A hair above the ground, no more: a fixed lift in the sheet's units would grow with each step closer, and
+      // what stands on it would slide as one map takes the place of the next. Lines are drawn without depth anyway.
+      const lift=type===ROUTE?.004:.002;
+      for(let q=0;q<P;q++){const [x,y]=piece[Math.min(q,piece.length-1)],v=set(x,y,up(height(x,y))+lift),o=(r*W2+q)*4;chart[o]=v[0];chart[o+1]=v[1];chart[o+2]=v[2];chart[o+3]=Math.min(1,Math.max(0,edge(x,y)))}
+      chart.set([...(type===ROUTE?[1.25,1.02,.72]:tones[type]),type===ROUTE?10+width:width],(r*W2+P)*4);
     });
     n=drawRoutes(routes,out,n,travel,(lat,lon,u)=>put(lat,lon,.015+.10*Math.sin(Math.PI*u)));
-    const inside=([lat,lon])=>Math.abs(mercX(lon,z)-cx)<hx*1.02&&Math.abs(mercY(lat,z)-cy)<hy*1.02;
+    // A place the step names stays with the map a little past the sheet's end: the view seen a moment ago reached
+    // there, and its name must not vanish as a closer map takes over.
+    const inside=([lat,lon])=>Math.abs(mercX(lon,z)-cx)<hx*1.5&&Math.abs(mercY(lat,z)-cy)<hy*1.5;
     // Over a network the names are the stations': the towns' names would only stand in their way.
-    names.sort((a,b)=>a.rank-b.rank);const said=new Set(places.map(p=>p.label.toLowerCase())),unique=transit?[]:names.filter(v=>!said.has(v.label.toLowerCase())&&said.add(v.label.toLowerCase())).slice(0,9);
+    names.sort((a,b)=>a.rank-b.rank);const said=new Set(places.map(p=>p.label.toLowerCase())),unique=transit?[]:names.filter(v=>!said.has(v.label.toLowerCase())&&said.add(v.label.toLowerCase())).slice(0,30);
     const lined=transit?network(transit,{z,hx,set,up,height,edge}):undefined;
-    return {points:out,at,span,places:places.filter(p=>inside(p.at)).map(p=>({...p,xyz:put(...p.at,.02)})),names:unique.map(v=>({label:v.label,big:v.big,xyz:set(v.x,v.y,up(height(v.x,v.y))+.012)})),
-      raise:raise>1?raise:0,credit:'© OpenStreetMap contributors, OpenFreeMap; Terrain Tiles',lines:strips.length?{data:chart,n:strips.length,points:P}:undefined,
-      transit:lined,aim:{cx,cy,hx,hy,k,z,tilt}};
+    return {points:out,at,span,places:places.filter(p=>inside(p.at)).map(p=>({...p,xyz:put(...p.at,.003)})),names:unique.map(v=>({label:v.label,big:v.big,water:v.water,xyz:set(v.x,v.y,up(height(v.x,v.y))+.002)})),
+      raise:raise>1?raise:0,relief:{low,raise},credit:'© OpenStreetMap contributors, OpenFreeMap; Terrain Tiles',lines:strips.length?{data:chart,n:strips.length,points:P}:undefined,
+      ground:{grid,gx:GX,gy:GY,paint,w:TW,h:TH},transit:lined,aim:{cx,cy,hx,hy,k,z,tilt}};
   }
   // A network of lines as places on the land: every station where it stands, every line along its tracks where the map
   // has them, otherwise along a smooth curve through its stations in order (centripetal Catmull-Rom, which never loops
@@ -234,7 +288,7 @@ const atlas=(()=>{
   // line fades where the land frays. The page draws these as crisp lines over the land (transit.js).
   function network(transit,{z,hx,set,up,height,edge}){
     const lay=(x,y,lift)=>[...set(x,y,up(height(x,y))+lift),Math.min(1,Math.max(0,edge(x,y)))],flat=([lat,lon])=>[mercX(lon,z),mercY(lat,z)];
-    const at=transit.stations.map(([,lat,lon])=>flat([lat,lon])),stations=new Float32Array(at.length*4);at.forEach(([x,y],i)=>stations.set(lay(x,y,.014),i*4));
+    const at=transit.stations.map(([,lat,lon])=>flat([lat,lon])),stations=new Float32Array(at.length*4);at.forEach(([x,y],i)=>stations.set(lay(x,y,.003),i*4));
     const step=hx/90,curve=pts=>{
       if(pts.length<3)return pts;
       const out=[],P=i=>i<0?[2*pts[0][0]-pts[1][0],2*pts[0][1]-pts[1][1]]:i>=pts.length?[2*pts.at(-1)[0]-pts.at(-2)[0],2*pts.at(-1)[1]-pts.at(-2)[1]]:pts[i];
@@ -245,7 +299,7 @@ const atlas=(()=>{
       }
       out.push(pts.at(-1));return out;
     };
-    const along=pts=>{const out=new Float32Array(pts.length*4);pts.forEach(([x,y],i)=>out.set(lay(x,y,.012),i*4));return out};
+    const along=pts=>{const out=new Float32Array(pts.length*4);pts.forEach(([x,y],i)=>out.set(lay(x,y,.002),i*4));return out};
     const lines=transit.lines.map(l=>({parts:(l.paths?.length?l.paths.map(p=>p.map(flat)):l.runs.map(r=>curve(r.map(i=>at[i])))).filter(p=>p.length>1).map(along)}));
     return {stations,lines};
   }
@@ -259,7 +313,7 @@ const atlas=(()=>{
         return [Math.asin(Math.max(-1,Math.min(1,v)))/rad,((lon0+Math.atan2(x,w)/rad+540)%360)-180];
       };
     }
-    const {cx,cy,hx,hy,k,z,tilt=TILT}=aim,cos=Math.cos(tilt),sin=Math.sin(tilt);
+    const {cx,cy,hx,hy,k,z,tilt=.70}=aim,cos=Math.cos(tilt),sin=Math.sin(tilt);
     return (o,d)=>{
       const m=d[1]*sin+d[2]*cos;if(Math.abs(m)<1e-4)return null;
       const t=-(o[1]*sin+o[2]*cos)/m;if(t<0)return null;
@@ -271,7 +325,7 @@ const atlas=(()=>{
   if(typeof document==='undefined'){
     onmessage=async({data:{id,map,language}})=>{
       // The tiles one map was built from go back with it: a saved journey carries exactly these.
-      try{const tiles=new Set(),made=await draw(map,(bytes,path)=>{if(path)tiles.add(path);postMessage({id,bytes})},language);postMessage({id,made,tiles:[...tiles]},[made.points.buffer,...(made.lines?[made.lines.data.buffer]:[]),...(made.transit?[made.transit.stations.buffer,...made.transit.lines.flatMap(l=>l.parts.map(p=>p.buffer))]:[])])}
+      try{const tiles=new Set(),made=await draw(map,(bytes,path)=>{if(path)tiles.add(path);postMessage({id,bytes})},language);postMessage({id,made,tiles:[...tiles]},[made.points.buffer,...(made.lines?[made.lines.data.buffer]:[]),...(made.ground?[made.ground.grid.buffer,made.ground.paint.buffer]:[]),...(made.transit?[made.transit.stations.buffer,...made.transit.lines.flatMap(l=>l.parts.map(p=>p.buffer))]:[])])}
       catch(error){postMessage({id,failed:String(error.message||error)})}
     };
     return {};
@@ -284,7 +338,8 @@ const atlas=(()=>{
   };
   worker.onerror=()=>{for(const w of waiting.values())w.reject(Error('The atlas stopped'));waiting.clear()};
   return {build(map,{seen,language='en'}={}){
-    const t=map.transit,key=JSON.stringify([map.at.map(v=>v.toFixed(4)),map.span.toPrecision(3),map.places,map.routes,language,t&&[t.place,t.mode,t.lines.length,t.stations.length]]);
+    map={...map,narrow:Math.min(innerWidth,innerHeight)<560};
+    const t=map.transit,key=JSON.stringify([map.relief,map.narrow,map.at.map(v=>v.toFixed(4)),map.span.toPrecision(3),map.places,map.routes,language,t&&[t.place,t.mode,t.lines.length,t.stations.length]]);
     if(!known.has(key)){
       const made=new Promise((resolve,reject)=>{const id=++serial;waiting.set(id,{resolve,reject,seen});worker.postMessage({id,map,language})});
       known.set(key,made);made.catch(()=>known.delete(key));

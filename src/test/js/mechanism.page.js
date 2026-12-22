@@ -5,7 +5,7 @@ import './home.js';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {chromium} from 'playwright-core';
-import {start} from '../../main/js/server.js';
+import {start} from '../../main/js/core/server.js';
 const png=Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cfc0f01f0005000201ad3a3f450000000049454e44ae426082','hex');
 const pictures={search:async()=>[],file:async()=>import.meta.filename,share:p=>p,article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>p.id,address:()=>null,get:async()=>({data:png,type:'image/png'}),mask:async()=>null};
 let n=0;

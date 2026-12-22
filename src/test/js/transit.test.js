@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {network,known,build,facts,scheme,trim} from '../../main/js/transit.js';
-import {channel,transitOf} from '../../main/js/channel.js';
-import {still,sealed} from '../../main/js/journey.js';
+import {network as asked,known,build,facts,scheme,trim} from '../../main/js/extensions/transit/index.js';
+import {locate} from '../../main/js/extensions/places/index.js';
+// The core gives transit its places: so does this test.
+const network=(place,o={})=>asked(place,{...o,locate:(q,x)=>locate(q,{...x,fetcher:o.fetcher,...(o.reach?{reach:o.reach}:{})})});
+import {channel,transitOf} from '../../main/js/core/channel.js';
+import {still,sealed} from '../../main/js/core/journey.js';
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 // A made-up city in the shape the open map answers. Line 1 runs both ways (two routes under one master, which says
 // "red" where its routes say an exact colour); line 2 has no colour; line 3 stops near line 2's Delta under another name.
@@ -72,8 +75,9 @@ test('No place, no lines, or a busy map: null or an error, remembered so that no
   const none=service({places:false}),w1=fresh();assert.equal(await network('Atlantis',{fetcher:none.fetcher,...w1}),null);assert.equal(await network('Atlantis',{fetcher:none.fetcher,...w1}),null);assert.equal(none.asked.length,1);
   const empty=service({answer:{elements:[]}}),w2=fresh();assert.equal(await network('Emptyville',{fetcher:empty.fetcher,...w2}),null);assert.equal(empty.asked.length,2);
   assert.equal(await network('Emptyville',{fetcher:empty.fetcher,...w2}),null);assert.equal(empty.asked.length,2);assert.deepEqual(fs.readdirSync(w2.folder),[],'nothing empty is kept on disk');
-  const busy=service({status:429}),w3=fresh();await assert.rejects(network('Busytown',{fetcher:busy.fetcher,...w3}),/busy/);await assert.rejects(network('Busytown',{fetcher:busy.fetcher,...w3}),/busy/);
-  assert.equal(busy.asked.length,2,'a busy map is not asked again in a loop');
+  const busy=service({status:429}),w3=fresh();await assert.rejects(network('Busytown',{fetcher:busy.fetcher,patience:0,...w3}),/busy/);await assert.rejects(network('Busytown',{fetcher:busy.fetcher,patience:0,...w3}),/busy/);
+  // The place once, each of the map's three servers once, the first once more after a pause: and the second call asks nobody.
+  assert.equal(busy.asked.length,5,'a busy map is asked once at each of its servers and not again in a loop');
 });
 test('A transit field is taken strictly and resolved to what the page draws',()=>{
   assert.equal(transitOf(null),undefined);assert.equal(transitOf({mode:'subway'}),undefined);assert.equal(transitOf(['Moscow']),undefined);

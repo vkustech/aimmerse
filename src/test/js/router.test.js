@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import {once} from 'node:events';
-import {models} from '../../main/js/router.js';
+import {models} from '../../main/js/extensions/writers/drivers/api.js';
 
 // A stand-in endpoint: it remembers what it was asked and answers as `reply` says.
 async function endpoint(reply){

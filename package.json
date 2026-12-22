@@ -15,9 +15,9 @@
     "mcp"
   ],
   "type": "module",
-  "main": "src/main/js/server.js",
+  "main": "src/main/js/core/server.js",
   "exports": {
-    ".": "./src/main/js/server.js",
+    ".": "./src/main/js/core/server.js",
     "./package.json": "./package.json"
   },
   "bin": {

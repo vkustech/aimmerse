@@ -1,0 +1,187 @@
+// A journey that can be sent: what a viewer has just seen, gathered into one
+// page that plays by itself. No server, no models, no network: the scenes, their
+// pictures and outlines, the map tiles and the page's own scripts are all inside
+// the one file, and a small layer in the page (webapp/journey.js) answers what
+// the page would otherwise ask its server. It can be opened from a disk, sent as
+// a file, or put on any plain web host.
+import zlib from 'node:zlib';
+const inline=text=>String(text).replace(/<\/(script)/gi,'<\\/$1').replace(/<!--/g,'<\\!--');
+const json=value=>JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+const key=(id,part)=>id+(part?'|'+part.map(v=>v.toFixed(3)).join(','):'');
+// What a scene needs to be shown again, and no more. A journey is sent to other people: it carries what was on the
+// screen, not how it came to be. Each name here is read by the page (webapp main.js, words.js, sheet.js, journey.js).
+// The writers' working notes (what to look for, where, what to draw: see, door, part, lead), the times (made), the
+// era, the artist (the credit names the maker), the handle of a page's picture (guest), the source's own records
+// and anything not named here stay behind.
+const shownOf=['id','from','focus','say','work','color','river','map','fig','list','code','photo','shape','model','mechanism',
+  'place','things','source','frame','move','arrive','key','look','world','brand','brief','detail','bare','cut','language','question',
+  // The second picture of a curtain with its two labels; a dial, shown at the value it had (a replay answers nobody).
+  'versus','dial',
+  // A free solid thing as its program: the page compiles it again, with no builder.
+  'solidScene'];
+// A note that the page only asks "was there one?" of: the page waits for what it ordered, the words stay behind.
+const ordered=['form','mech','build','solid'];
+// What of a thing on a shelf the page shows or opens; the record, the source it came from and the rest stay behind.
+const thingOf=['id','name','price','currency','unit','picture','href','plain','note'];
+const only=(o,keys)=>Object.fromEntries(keys.filter(k=>o[k]!==undefined).map(k=>[k,o[k]]));
+function still(step){
+  if(!step||step.card||!step.say&&!step.things?.length)return null;
+  const kept=only(step,shownOf);
+  for(const k of ordered)if(step[k])kept[k]=true;
+  // A shelf stays as it stood: its other departments would need the source. How the source was asked (tool,
+  // arguments), where it lives (from: the address of the connected source) and its pages are its own and stay behind.
+  if(kept.place)kept.place={tabs:[{label:'',args:{}}],sorts:[],basket:false,pages:false};
+  if(kept.things)kept.things=kept.things.map(t=>only(t,thingOf));
+  // A picture that a page brought along may name the page it opens (opens): the page never follows it.
+  if(kept.photo){const {opens,...photo}=kept.photo;kept.photo=photo}
+  // Files counted from a repository keep the address their links would start from (base): the page draws no links.
+  if(kept.fig?.base){const {base,...fig}=kept.fig;kept.fig=fig}
+  kept.done=true;
+  return kept;
+}
+// A link fit to be sent to other people, or null: http(s) only, no user name or password, no host of a private
+// network or of this computer, no fragment, and none of the query parameters that track the viewer or carry a secret.
+const secret=/^(utm_.*|fbclid|gclid|yclid|mc_eid|.*(token|secret|signature|password|passwd|session|auth|apikey|api_key|access_key).*|key|sig|code|sid)$/i;
+const inner=/\.(local|localhost|internal|lan|home|corp|intranet|test|example|invalid|onion)$/i;
+function closed(host){
+  host=String(host).toLowerCase().replace(/\.$/,'');
+  if(host.startsWith('[')){
+    const v6=host.slice(1,-1),mapped=/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(v6);
+    // An IPv4 address written as IPv6 is judged as the IPv4 address it is.
+    if(mapped){const a=parseInt(mapped[1],16),b=parseInt(mapped[2],16);return closed([a>>8,a&255,b>>8,b&255].join('.'))}
+    return v6==='::'||v6==='::1'||/^f[cd][0-9a-f]{0,2}:/.test(v6)||/^fe[89ab][0-9a-f]?:/.test(v6);
+  }
+  const ip=/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
+  if(ip){const [a,b]=[+ip[1],+ip[2]];return a===0||a===127||a===10||a===172&&b>=16&&b<=31||a===192&&b===168||a===169&&b===254||a===100&&b>=64&&b<=127}
+  return host==='localhost'||!host.includes('.')||inner.test(host);
+}
+function linkOf(text){
+  let u;try{u=new URL(String(text))}catch{return null}
+  if(!/^https?:$/.test(u.protocol)||u.username||u.password||closed(u.hostname))return null;
+  u.hash='';
+  // Only the parameters that go are taken out; the rest of the query stays exactly as it was written.
+  if(u.search){
+    const name=p=>{try{return decodeURIComponent(p.split('=')[0].replace(/\+/g,' '))}catch{return p.split('=')[0]}};
+    const kept=u.search.slice(1).split('&').filter(p=>p&&!secret.test(name(p)));
+    u.search=kept.length?'?'+kept.join('&'):'';
+  }
+  return u.href;
+}
+// A host no one else should learn of: one that linkOf refuses, or one of the viewer's own prepared sources (own).
+const bare=host=>String(host).toLowerCase().replace(/^www\./,'');
+const privy=(host,own=[])=>{const h=bare(host).replace(/:\d+$/,'');return own.some(o=>{const k=bare(o);return h===k||h.endsWith('.'+k)})||linkOf('https://'+host)===null};
+// A link, as it may leave: null if it is no link to share or it leads to a private host.
+const shareable=(url,own)=>{const l=linkOf(url);if(!l)return null;return privy(new URL(l).host,own)?null:l};
+// Words that look like a host: a name with dots, an IPv4 or bracketed IPv6 address, localhost; with a port maybe.
+const hostlike=t=>/^(\[[0-9a-f:.]+\]|(\d{1,3}\.){3}\d{1,3}|localhost|([\p{L}\d-]+\.)+[\p{L}\d-]+)(:\d+)?$/iu.test(String(t));
+// Free text, colours, pictures' handles and the shapes' code are not addresses and are left as they are.
+const prose=new Set(['say','focus','key','question','list','code','shape','id','color','glsl']);
+// One pass over everything a scene keeps, nested or not: an address goes out as a link fit to share, or not at all.
+function sealed(scene,own=[]){
+  const walk=v=>{
+    if(Array.isArray(v))return v.flatMap(x=>typeof x==='string'&&/^[a-z][a-z0-9+.-]*:\/\//i.test(x)?[shareable(x,own)].filter(Boolean):[walk(x)]);
+    if(!v||typeof v!=='object')return v;
+    const out={};
+    for(const [k,x] of Object.entries(v)){
+      if(prose.has(k)){out[k]=x;continue}
+      // Only an address that may not go is taken out; a null the page was given (no photograph) stays.
+      if(typeof x==='string'&&/^[a-z][a-z0-9+.-]*:\/\//i.test(x)){const l=shareable(x,own);if(l!==null)out[k]=l}
+      else out[k]=walk(x);
+    }
+    return out;
+  };
+  const s=walk(scene);
+  // A source named on the screen goes with the scene when it is public; a private one goes, and the scene stays.
+  // What its shelf links to came from it too: the links go, the things stay.
+  if(s.source&&(scene.source?.href&&!s.source.href||hostlike(s.source.title)&&privy(s.source.title,own))){
+    delete s.source;
+    if(s.things)s.things=s.things.map(({href,...t})=>t);
+  }
+  if(s.question!==undefined){const q=questionOf(s.question,own);if(q)s.question=q;else delete s.question}
+  return s;
+}
+// The map tiles a journey carries: for each saved map scene, the ones the page fetched to build it (at most 400,
+// each a real tile address); for a scene the page has nothing for (seen before a reload), all this run has shown.
+const route=/^tile\/(relief|vector)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})$/;
+function tilesFor(scenes,tiles={},asked=[],valid=()=>true){
+  const real=p=>{const m=typeof p==='string'&&route.exec(p);return !!m&&valid(m[1],+m[2],+m[3],+m[4])},out=new Set();
+  for(const s of scenes){
+    if(!s.map)continue;
+    const own=Array.isArray(tiles?.[s.id])?tiles[s.id].filter(real).slice(0,400):[];
+    for(const p of own.length?own:asked.filter(real))out.add(p);
+  }
+  return [...out];
+}
+// steps: as they were on air, in order. pictures: {get(id), mask(id,part)}. tile(path): bytes of a map tile, or null.
+// tiles: paths by step id, from the page; asked: every tile this run has shown; valid(kind,z,x,y): a tile that exists.
+// read(name): one of the page's own files, as the server gives it.
+async function journey({steps,look,language='en',version='',own=[],pictures,tile=async()=>null,tiles={},asked=[],valid,read,most=90e6}){
+  const scenes=steps.map(still).filter(Boolean).map(s=>sealed(s,own)),photos={},masks={},depths={},maps={};let bytes=0;
+  const b64=data=>{bytes+=data.length;return Buffer.from(data).toString('base64')};
+  const take=async id=>{
+    if(!id||photos[id]!==undefined||bytes>most)return;
+    const file=await Promise.resolve(pictures.get(id)).catch(()=>null);
+    photos[id]=file?{type:file.type,data:b64(file.data)}:null;
+  };
+  for(const s of scenes){
+    await take(s.photo?.id);
+    for(const t of s.things||[]){
+      await take(t.picture);
+      // Goods on a shelf stand cut out of their pictures: each needs its outline too, or it comes back as a soft box.
+      if(t.picture&&photos[t.picture]&&masks[t.picture]===undefined&&bytes<most){
+        const m=await Promise.resolve(pictures.mask?.(t.picture)).catch(()=>null);
+        masks[t.picture]=m?b64(m.data):null;
+      }
+    }
+    // The second picture of a curtain comes with its depth, as the first does; the page asks no outline of it.
+    const v=s.versus?.photo;await take(v?.id);
+    if(v?.id&&photos[v.id]&&depths[v.id]===undefined&&bytes<most){const d=await Promise.resolve(pictures.depth?.(v.id)).catch(()=>null);if(d)depths[v.id]=b64(d.data)}
+    const p=s.photo;
+    // The depth the page measured for a photograph goes along: the journey has no model to measure it again.
+    if(p?.id&&photos[p.id]&&depths[p.id]===undefined&&bytes<most){const d=await Promise.resolve(pictures.depth?.(p.id)).catch(()=>null);if(d)depths[p.id]=b64(d.data)}
+    // The page asks for the outline of every picture that is not a logo, a plain one too (no part): it is kept for each.
+    if(p?.id&&photos[p.id]&&!p.logo&&bytes<most){
+      // The outline of the subject, and for a work of art the outline within the part that is spoken of.
+      for(const part of [undefined,...(p.work&&Array.isArray(p.part)?[p.part]:[])]){
+        const k=key(p.id,part);if(masks[k]!==undefined)continue;
+        const m=await Promise.resolve(pictures.mask?.(p.id,part)).catch(()=>null);
+        masks[k]=m?b64(m.data):null;
+      }
+    }
+  }
+  // A scene whose picture is gone cannot be shown as it was: it is left out, not shown bare.
+  // A curtain whose second picture is gone is one picture, as it would have been without it.
+  const shown=scenes.filter(s=>!(s.photo?.id&&!photos[s.photo.id])).map(s=>s.things?{...s,things:s.things.filter(t=>!t.picture||photos[t.picture])}:s).filter(s=>!s.things||s.things.length||s.photo)
+    .map(s=>s.versus&&!photos[s.versus.photo?.id]?(({versus,...rest})=>rest)(s):s);
+  for(const path of tilesFor(shown,tiles,asked,valid)){
+    if(bytes>most)break;
+    const data=await Promise.resolve(tile(path)).catch(()=>null);if(!data)continue;
+    // Map vectors are text-like and shrink by a third or more; the page unpacks them (z). Relief is a PNG already.
+    if(/relief/.test(path))maps[path]={type:'image/png',data:b64(data)};
+    else maps[path]={type:'application/octet-stream',z:1,data:b64(zlib.gzipSync(data,{level:9}))};
+  }
+  const title=(shown.find(s=>!s.brief)||shown[0])?.focus||'A journey';
+  const data={version,title,language,look,steps:shown,
+    photos:Object.fromEntries(Object.entries(photos).filter(([,v])=>v)),
+    // An outline that was looked for and is not there is kept as 0: the page then knows it asked for nothing unforeseen.
+    masks:Object.fromEntries(Object.entries(masks).map(([k,v])=>[k,v||0])),depths,tiles:maps};
+  // The page itself, with everything it loads written into it.
+  let html=read('index.html');
+  html=html.replace(/<title>[^<]*<\/title>/,'<title>'+title.replace(/[<>&]/g,' ')+'</title><meta name="generator" content="aimmerse '+version+'">')
+    .replace(/<link rel="stylesheet" href="style\.css">/,()=>'<style>'+read('style.css').replace(/<\/style/gi,'<\\/style')+'</style>');
+  const first=html.indexOf('<script src=');
+  const scripts=[...html.matchAll(/<script src="([\w.]+)"><\/script>\n?/g)].map(m=>m[1]);
+  html=html.slice(0,first)+'<script>window.FLOW_JOURNEY='+json(data)+'</script>\n'
+    +'<script>'+inline(read('journey.js'))+'</script>\n'
+    // Scripts that also run as workers keep a name, so that the page can start them from itself; the worker that
+    // is only a worker comes first, as the page starts it while its last script is being read.
+    +'<script type="text/plain" id="js:scene.js">'+inline(read('scene.js'))+'</script>\n'
+    +scripts.map(name=>'<script id="js:'+name+'">'+inline(read(name))+'</script>').join('\n')+'\n</html>\n';
+  return {html,title,scenes:shown.length,left:scenes.length-shown.length,pictures:Object.keys(data.photos).length};
+}
+// A line the viewer typed, as a journey shows it: of an address only its host is kept, so that nothing from a
+// path or a query goes into a file people send.
+// A host that is private (see privy; own: the viewer's prepared sources) is cut out of the line altogether.
+const questionOf=(text,own=[])=>String(text).replace(/(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^\s/@]+@)?(\[[0-9a-f:.]+\]|(?:\d{1,3}\.){3}\d{1,3}|localhost|(?:[\p{L}\d-]+\.)+\p{L}{2,})(?::\d+)?(?:[/?#][^\s"'<>]*)?/giu,(m,host)=>privy(host,own)?'':host).replace(/\s+/g,' ').trim().slice(0,160);
+const slug=title=>String(title).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'').slice(0,48)||'journey';
+export {journey,still,sealed,linkOf,slug,questionOf,tilesFor};

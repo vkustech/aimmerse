@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {service,shelf,gallery,article,about,counting,measure} from '../../main/js/pictures.js';
+import {service,shelf,gallery,article,about,counting,measure} from '../../main/js/extensions/pictures/index.js';
 const answer=(body,status=200,head={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json',...head}});
 async function fetching(reply,run){const real=globalThis.fetch,seen=[];globalThis.fetch=async(u,o)=>{seen.push([String(u),o]);return reply(String(u),seen.length)};try{return await run(seen)}finally{globalThis.fetch=real}}
 test('an overloaded service is not an empty one',()=>fetching(()=>answer({error:{code:'cirrussearch-too-busy-error'}}),async seen=>{
@@ -151,7 +151,7 @@ test('the size of a picture is read from its first bytes',()=>{
   assert.deepEqual(measure(png),{w:1280,h:720});assert.deepEqual(measure(jpg),{w:600,h:400});assert.equal(measure(Buffer.from('nothing')),null);
 });
 test('a file from outside is fetched once, also after a restart, and old ones make room',async()=>{
-  const folder=fs.mkdtempSync(join(tmpdir(),'cache-test-')),{cache}=await import('../../main/js/cache.js');let asked=0;
+  const folder=fs.mkdtempSync(join(tmpdir(),'cache-test-')),{cache}=await import('../../main/js/core/cache.js');let asked=0;
   const bring=async u=>{asked++;if(u==='bad')throw Error('gone');return {type:'image/png',data:Buffer.from('1\n2'+u)}};
   const one=cache({folder}),[a,b]=await Promise.all([one.get('u1',bring),one.get('u1',bring)]);
   assert.equal(asked,1);assert.deepEqual(a.data,b.data);

@@ -1,7 +1,7 @@
 import './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {colours as look} from '../../main/js/look.js';
+import {colours as look} from '../../main/js/core/look.js';
 const loud=c=>Math.max(...c);
 test('the air of a place colours the ground, not the subject',()=>{
   const tones=[[.02,.02,.02],[.3,.2,.1],[.8,.7,.6],[.2,.15,.1]],t=look.paint(tones,{air:'#0b4a7a'});

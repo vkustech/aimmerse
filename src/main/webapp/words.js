@@ -1,6 +1,6 @@
 'use strict';
 // Everything readable is real text in the page, placed by the moving picture.
-function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,onTake,onView,onOffer=()=>{},onFrame=()=>{},onDial=()=>{},sheet,say,edited=()=>false}){
+function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,onTake,onView,onOffer=()=>{},onFrame=()=>{},onDial=()=>{},onPlace=()=>{},sheet,say,edited=()=>false}){
   let leaf,pins=[],board,card,sheetOf,tipBox,hair,curtain,figTags=[];
   // In a saved journey nobody is there to answer a dial: it shows the value it had and takes none.
   const replay=!!self.FLOW_JOURNEY;
@@ -160,7 +160,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   function annotate(step){
     if(!leaf||leaf.step!==step)return;
     if(card)return card.draw();
-    const sign=JSON.stringify([step.chart?.key,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length,stage.curtain!==null&&step.versus?.photo?.id]);
+    const sign=JSON.stringify([step.chart?.key,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.solidScene,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length,stage.curtain!==null&&step.versus?.photo?.id]);
     if(leaf.sign===sign)return;
     leaf.sign=sign;
     leaf.querySelector('.source')?.remove();leaf.querySelector('.sides')?.remove();leaf.querySelector('.way')?.remove();figTags=[];if(sheetOf&&step.chart?.form!=='table'){sheetOf.remove();sheetOf=null}
@@ -223,13 +223,20 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       pin(n,()=>place(stage.onPhoto(step.spots[i],true),-.5,.06),700+i*170);
     });
     else if(step.atlas){
-      for(const p of step.atlas.places){const n=node('span','mark here');n.append(node('b','',p.label));pin(n,()=>place(stage.onShape(p.xyz)),500)}
-      for(const p of step.atlas.names){const n=node('span','mark town'+(p.big?' big':''));n.append(node('b','',p.label));pin(n,()=>place(stage.onShape(p.xyz)),900)}
+      // The places the step names come first; then the map's own names by what matters at this span, fewer on a
+      // phone. A name pointed at lights up; pressed, it asks the flow about that place.
+      const named=(n,label)=>{const b=node('b','',label);b.onclick=e=>{e.stopPropagation();onPlace(step,label,e.clientX,e.clientY)};n.append(b);return n};
+      for(const p of step.atlas.places)pin(named(node('span','mark here'),p.label),()=>place(stage.onShape(p.xyz)),500);
+      for(const p of step.atlas.names.slice(0,Math.min(innerWidth,innerHeight)<560?9:26))pin(named(node('span','mark town'+(p.big?' big':'')+(p.water?' water':'')),p.label),()=>place(stage.onShape(p.xyz)),900);
     }
     else if(step.mechanism){
       // Up to five names of parts that are seen now; the stage chooses them every frame.
       for(let k=0;k<5;k++){const n=node('span','mark here');n.append(node('b','',''));
         pin(n,()=>{const l=stage.mechLabels()[k];if(!l)return null;if(n.firstChild.textContent!==l.text)n.firstChild.textContent=l.text;return place(l.anchor)},700+k*120)}
+    }
+    else if(step.solidScene){
+      // The named parts of a solid thing, each on its own place; one that turns to the far side fades until it returns.
+      step.solidScene.parts.forEach(([label],i)=>{const n=node('span','mark here');n.append(node('b','',label));pin(n,()=>place(stage.solidPart(i)),700+i*140)});
     }
     else if(step.model){
       step.model.bodies.forEach((b,i)=>{
@@ -249,7 +256,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       curtain.node.classList.add('curtain');if(!curtain.node.isConnected)host.append(curtain.node);if(sweep)setTimeout(()=>curtain?.glide(.5,1500),500);else stage.split(curtain.value);
       step.versus.labels.forEach((l,i)=>{const n=node('span','tag side',l),[x,ax]=i?[1,-1]:[0,0];pin(n,()=>place(stage.onPane([x,1],true),ax,-1),900+i*200,{alt:()=>place(stage.onPane([x,0],true),ax,0)})});
     }
-    else for(const [i,m] of (step.photo&&!step.shape&&!step.model&&!step.mechanism?step.photo.marks||[]:[]).entries()){
+    else for(const [i,m] of (step.photo&&!step.shape&&!step.model&&!step.solidScene&&!step.mechanism?step.photo.marks||[]:[]).entries()){
       const n=node('span','mark '+over(step,m.at));n.append(node('b','',m.text));
       pin(n,()=>place(stage.onPhoto(m.at)),900+i*350);
     }
@@ -360,10 +367,11 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
           if(ok&&!p.free)taken.push({left:x-6,right:x+size[0]+6,top:y-4,bottom:y+size[1]+4});
           if(ok&&p.free){const box={left:x-2,right:x+size[0]+2,top:y-1,bottom:y+size[1]+1};if(hits(box,taken)||hits(box,near))ok=false;else near.push(box)}}
         else{
-          const w=p.node.lastChild.offsetWidth;
+          const w=p.node.lastChild.offsetWidth,town=p.node.classList.contains('town');
           const left=p.node.classList.contains('left');p.node.classList.toggle('left',x+w>innerWidth-(left?80:16));
-          // Never over the sentence or another name.
-          const box={left:x-(p.node.classList.contains('left')?w:4),right:x+(p.node.classList.contains('left')?4:w),top:y-8,bottom:y+50};
+          // Never over the sentence or another name. A town's name stands beside its dot: its box is its own text.
+          const h=town?p.node.lastChild.offsetHeight:0,box=town?(p.node.classList.contains('left')?{left:x-w-12,right:x+3,top:y-h*.62-2,bottom:y+h*.4+2}:{left:x-3,right:x+w+12,top:y-h*.62-2,bottom:y+h*.4+2})
+            :{left:x-(p.node.classList.contains('left')?w:4),right:x+(p.node.classList.contains('left')?4:w),top:y-8,bottom:y+50};
           if(hits(box,taken)||y<14)ok=false;
           else if(ok)taken.push(box);
         }

@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import {join} from 'node:path';
 import {deflateSync,crc32} from 'node:zlib';
 import {chromium} from 'playwright-core';
-import {start} from '../../main/js/server.js';
-import {build} from '../../main/js/transit.js';
+import {start} from '../../main/js/core/server.js';
+import {build} from '../../main/js/extensions/transit/index.js';
+import {examples} from '../../main/js/extensions/builders/drivers/solids.js';
 function png(w,h,paint){
   const raw=Buffer.alloc((w*4+1)*h);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++)raw.set(paint(x/w,y/h),y*(w*4+1)+1+x*4);
@@ -15,8 +16,10 @@ function png(w,h,paint){
   const head=Buffer.alloc(13);head.writeUInt32BE(w);head.writeUInt32BE(h,4);head.set([8,6],8);
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),part('IHDR',head),part('IDAT',deflateSync(raw)),part('IEND',Buffer.alloc(0))]);
 }
-// A made-up Earth: hills everywhere, no names.
-const hills=png(256,256,(x,y)=>{const h=32768+400+Math.round(300*Math.sin(x*12)*Math.cos(y*9));return [h>>8,h&255,0,255]}),atlas={valid:()=>true,get:async kind=>kind==='relief'?hills:Buffer.alloc(0)};
+// A made-up Earth: hills everywhere, no names. Like the real one, the same hill is where it is at every zoom of the
+// tiles: heights follow the place on the Earth, not the place in a tile.
+const hillTiles=new Map(),hills=(z,x,y)=>{const key=z+'/'+x+'/'+y;if(!hillTiles.has(key))hillTiles.set(key,png(256,256,(u,v)=>{const X=(x+u)/2**z,Y=(y+v)/2**z,h=32768+400+Math.round(300*Math.sin(X*2*Math.PI*90)*Math.cos(Y*2*Math.PI*70));return [h>>8,h&255,0,255]}));return hillTiles.get(key)};
+const atlas={valid:()=>true,get:async(kind,z,x,y)=>kind==='relief'?hills(z,x,y):Buffer.alloc(0)};
 const round=(x,y)=>Math.hypot(x-.5,y-.5)<.36;
 const picture={data:png(360,240,(x,y)=>round(x,y)?[200,90+y*90,40,255]:[245,245,245,255]),type:'image/png'},fish={data:png(360,240,(x,y)=>round(x,y)?[60,110,190,255]:[245,245,245,255]),type:'image/png'},mask={data:png(360,240,(x,y)=>round(x,y)?[255,255,255,255]:[0,0,0,255]),type:'image/png'};
 // A photograph of large tiles and a made-up depth for it: a soft dome, near in the middle. Tiles show any bending.
@@ -59,7 +62,10 @@ const day={focus:'The day',say:'Rain in the morning, sun at noon, snow by evenin
 const curtain={see:'square then',focus:'The square',say:'The same square, then and now.',color:'#a05040',versus:{see:'square now',labels:['then','now']}};
 const dial={see:'rye',focus:'Pancakes',say:'For four people: four eggs.',color:'#d8b070',list:{rows:[['Eggs','4'],['Flour','2 cups']]},dial:{ask:'For how many?',name:'people',min:1,max:12,step:1,at:4}};
 const shop={focus:'Shop',say:'Everything by department.',color:'#5d9a4a',place:{tool:'find',args:{},tabs:[['Bread',{q:'bread'}],['Fruit',{q:'fruit'}],['Fish',{q:'fish'}]],sorts:[['Popular',{sort:'p'}],['Cheap',{sort:'c'}]],basket:true}};
+// Solid things: a chair; a program the graphics card refuses (it passes every check here), and what mends it.
+const chair=JSON.stringify(examples[0]),stillChair=JSON.stringify({...examples[0],spin:0}),broken=JSON.stringify({...examples[0],map:'return vec2(sdSphere(p,.5)+nothere,0.);'});
 const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){
+  if(name==='solid'){heard.push(['solid',input]);return /^Build: broken/.test(input)?broken:/graphics card could not compile/.test(input)?stillChair:chair}
   // Eye takes the photograph of tiles, whole, without a part to lift; each half of a curtain plainly shows its moment.
   if(name==='eye')return /A dome of tiles|The square (then|now)/.test(JSON.stringify(input))?'{"pick":1,"shows":"yes","core":[500,500],"part":null,"true":"unclear"}':'';
   // A picture of the viewer's own comes as a part beside the words.
@@ -69,7 +75,7 @@ const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}=
   if(name==='shape'&&/A long list|Pancakes/.test(String(input)))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
   if(name==='build')return '{"loop":8,"bodies":[["o","O",0.23,"#e5484d",[0,0,0]],["a","H",0.17,"#f4f4f4",[[0,-1.2,0,0],[3,-0.4,0.2,0]]],["b","H",0.17,"#f4f4f4",[[0,1.2,0,0],[3,0.4,0.2,0]]]],"links":[["o","a",1,3],["o","b",1,3]],"flashes":[[3,"o"]],"beats":[[0,"They meet."],[3,"They join."]]}';
   const list=name==='hand'&&r.viewerSet?[{inPlace:true,focus:'Pancakes',say:'For '+r.viewerSet.value+' people: '+r.viewerSet.value+' eggs.',list:{rows:[['Eggs',String(r.viewerSet.value)],['Flour',r.viewerSet.value/2+' cups']]}}]
-    :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='the lines of the city'?[{focus:'Lines',say:'Three lines cross the city and meet at Gamma.',color:'#4060a0',transit:{place:'Testville',stress:['1'],names:['Gamma']}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
+    :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='the lines of the city'?[{focus:'Lines',say:'Three lines cross the city and meet at Gamma.',color:'#4060a0',transit:{place:'Testville',stress:['1'],names:['Gamma']}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='build a chair'?[{focus:'Chair',say:'An oak chair, seen from all sides.',color:'#a06040',solid:'oak chair: four legs, a seat, a curved back'}]:r.viewerSays==='build a broken thing'?[{focus:'Mended',say:'A thing that had to be mended once.',color:'#a06040',solid:'broken: a thing'}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
   for(const row of list){await new Promise(x=>setTimeout(x,60));text(JSON.stringify(row)+'\n')}
   return '';
 }})};
@@ -82,6 +88,14 @@ async function pixels(page,clip){
     const d=x.getImageData(0,0,i.width,i.height).data;let r=0,g=0,b=0,low=1;
     for(let k=0;k<d.length;k+=4){r+=d[k];g+=d[k+1];b+=d[k+2];low=Math.min(low,(d[k]*.3+d[k+1]*.55+d[k+2]*.15)/255)}
     const n=d.length/4*255;return {r:r/n,g:g/n,b:b/n,light:(r*.3+g*.55+b*.15)/n,low};
+  },b64);
+}
+// How many pixels of a box have the colour of wood: warm, red over green over blue.
+async function counted(page,clip){
+  const b64=(await page.screenshot({clip})).toString('base64');
+  return page.evaluate(async b64=>{
+    const i=new Image();i.src='data:image/png;base64,'+b64;await i.decode();const c=new OffscreenCanvas(i.width,i.height),x=c.getContext('2d');x.drawImage(i,0,0);
+    const d=x.getImageData(0,0,i.width,i.height).data;let n=0;for(let k=0;k<d.length;k+=4)if(d[k]>d[k+1]*1.12&&d[k+1]>d[k+2]*1.05&&d[k]>55)n++;return n;
   },b64);
 }
 // How much a part of the page changes from one moment to the next: the mean difference of its pixels in two shots, 0-255.
@@ -297,33 +311,37 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       await page.waitForFunction(()=>flowStage.thing.kind==='map'&&!flowStage.busy&&document.querySelector('.mark.here.on'),null,{timeout:20000});
       const on=await page.evaluate(()=>{for(let y=80;y<innerHeight-160;y+=10)for(let x=innerWidth*(innerWidth<innerHeight?.25:.5);x<innerWidth-30;x+=10){const {o,d}=flowStage.ray(x,y),h=flowStage.thing.atlas.hit(o,d);if(h&&Math.hypot(h[0]-50,h[1]-10)<.25)return [x,y]}});
       assert.ok(on,'the middle of the map is not on the page');await page.mouse.move(...on);
+      // The stage tells where the place the map names stood on the page just before the closer map took over, and where
+      // the closer map puts it just after: the two must be the same point.
+      const swapped=await page.evaluate(()=>flowStage.lastSwap);
       for(let i=0;i<16;i++){await page.mouse.wheel(0,-70);await page.waitForTimeout(30)}
       await page.waitForFunction(()=>flowStage.thing.atlas.span<200&&!flowStage.busy,null,{timeout:12000});
+      {
+        const swap=await page.evaluate(()=>flowStage.lastSwap);
+        assert.ok(swap&&JSON.stringify(swap)!==JSON.stringify(swapped),'the closer map never took over');
+        assert.ok(swap.before&&swap.after,'the named place vanished as the closer map came: '+JSON.stringify(swap));
+        const jump=Math.hypot(swap.after[0]-swap.before[0],swap.after[1]-swap.before[1]);
+        assert.ok(jump<width*.06,'going closer jumps: the named place moved '+Math.round(jump)+' px as the closer map came');
+        ok(name+': going closer keeps the view: the named place moves '+Math.round(jump)+' px as the closer map takes over');
+      }
       assert.ok(!green(rgb(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--accent')))),'the brand stays after leaving its place');
       const near=await page.evaluate(()=>flowStage.thing.atlas.at);assert.ok(Math.hypot(near[0]-50,near[1]-10)<.6,'the closer map is elsewhere: '+near);
       await page.waitForTimeout(1500);for(let i=0;i<14;i++){await page.mouse.wheel(0,80);await page.waitForTimeout(30)}
       await page.waitForFunction(()=>flowStage.thing.atlas?.span>300&&!flowStage.busy,null,{timeout:12000});ok(name+': a map opens, and the wheel goes closer and back');
-      // The lines of a city lie on its map: threads in their colours, stations named without overlap, a station pointed at named.
+      // The place the step names is shown, no name lies on another, and a name answers the pointer and the press.
       {
-        await page.mouse.move(2,2);await page.fill('#line','the lines of the city');await page.keyboard.press('Enter');
-        await page.waitForFunction(()=>flowLog.steps.at(-1)?.focus==='Lines'&&window.flowScheme.shown&&!flowStage.busy,null,{timeout:25000}).catch(async()=>{throw Error('no lines of a city: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1)?.focus,kind:flowStage.thing.kind,shown:flowScheme.shown}))))});
-        await page.locator('#pause').click();await page.waitForTimeout(1800);
-        const drawn=await page.evaluate(()=>{const c=document.getElementById('scheme'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let red=0,blue=0;for(let i=0;i<d.length;i+=4){if(d[i+3]>120&&d[i]>150&&d[i+1]<90)red++;if(d[i+3]>40&&d[i+2]>d[i]*1.5&&d[i+2]>d[i+1])blue++}return {red,blue}});
-        assert.ok(drawn.red>200&&drawn.blue>40,'the lines are not drawn in their colours: '+JSON.stringify(drawn));
-        const names=await page.evaluate(()=>[...document.querySelectorAll('.tag.stop.on')].map(n=>{const b=n.getBoundingClientRect();return {text:n.textContent,left:b.left,right:b.right,top:b.top,bottom:b.bottom}}));
-        const leaf=await page.locator('.leaf:not(.gone)').boundingBox(),on=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
-        assert.ok(names.length>=3&&names.some(n=>n.text==='Gamma'),'too few stations are named, or not the one the sentence names: '+JSON.stringify(names));
-        assert.ok(names.every((n,i)=>names.every((m,j)=>i===j||!on(n,m))),'names of stations lie on each other: '+JSON.stringify(names));
-        assert.ok(names.every(n=>!on(n,{left:leaf.x,right:leaf.x+leaf.width,top:leaf.y,bottom:leaf.y+leaf.height})),'a station name lies on the sentence');
-        assert.ok(names.every(n=>n.left>=0&&n.top>=0&&n.right<=width&&n.bottom<=height),'a station name leaves the window');
-        const spot=await page.evaluate(n=>{const l=document.querySelector('.leaf:not(.gone)').getBoundingClientRect(),free=s=>!(s[1]>l.left-20&&s[1]<l.right+20&&s[2]>l.top-20&&s[2]<l.bottom+20);return flowScheme.spots().find(s=>!n.includes(s[0])&&free(s)&&s[1]>20&&s[2]>20&&s[1]<innerWidth-20)||flowScheme.spots().find(free)},names.map(n=>n.text));
-        await page.mouse.move(spot[1],spot[2]);
-        await page.waitForFunction(n=>[...document.querySelectorAll('.tag.stop.on')].some(e=>e.textContent===n),spot[0],{timeout:4000}).catch(()=>{throw Error('pointing at "'+spot[0]+'" does not name it')});
-        const since=heard.length;await page.mouse.click(spot[1],spot[2]);
-        await page.waitForFunction(()=>true);for(let t=0;t<40&&!heard.slice(since).some(([w,r])=>r.viewerPointsAt===spot[0]);t++)await page.waitForTimeout(100);
-        assert.ok(heard.slice(since).some(([w,r])=>r.viewerPointsAt===spot[0]&&/Testville/.test(r.onTheLinesOf)),'a pressed station was not asked about');
-        await page.mouse.move(2,2);await page.locator('#pause').click();
-        ok(name+': the lines of a city are drawn on its map in their colours, '+names.length+' stations named without overlap, and a station pointed at is named and asked about');
+        await page.waitForSelector('.mark.here.on b',{timeout:8000});
+        const marks=await page.evaluate(()=>[...document.querySelectorAll('.mark.on b')].map(b=>{const r=b.getBoundingClientRect();return {text:b.textContent,left:r.left,right:r.right,top:r.top,bottom:r.bottom}}));
+        assert.ok(marks.some(m=>m.text==='Here'),'the place the step names is not shown');
+        const on=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
+        assert.ok(marks.every((m,i)=>marks.every((n,j)=>i===j||!on(m,n))),'names on the map lie on each other: '+JSON.stringify(marks));
+        const here=page.locator('.mark.here.on b').first(),colour=()=>here.evaluate(b=>getComputedStyle(b).color),was=await colour();
+        await here.hover();await page.waitForTimeout(400);assert.notEqual(await colour(),was,'pointing at a place does not light it');
+        const since=heard.length;await here.click();
+        for(let t=0;t<40&&!heard.slice(since).some(([,r])=>r.viewerPointsAt==='Here');t++)await page.waitForTimeout(100);
+        assert.ok(heard.slice(since).some(([,r])=>r.viewerPointsAt==='Here'&&r.onTheMapOf),'a pressed place was not asked about');
+        await page.mouse.move(2,2);
+        ok(name+': the place a map names is shown ('+marks.length+' names, none on another), lights when pointed at and is asked about when pressed');
       }
       await page.fill('#line','burn it');await page.keyboard.press('Enter');
       await page.waitForFunction(()=>flowStage.thing.kind==='model'&&!flowStage.busy,null,{timeout:20000});
@@ -338,6 +356,54 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         assert.ok(names.every(n=>n.left>=0&&n.top>=0&&n.right<=width&&n.bottom<=height),'a name leaves the window: '+JSON.stringify(names));
         assert.ok(names.every((n,i)=>names.every((m,j)=>i===j||!on(n,m))),'names of the graph lie on each other: '+JSON.stringify(names));
         ok(name+': the names of a graph of eight give way to each other ('+names.length+' shown), none past the window');
+      }
+      // A free solid thing: compiled, standing where the stage puts it, sharing depth with the stage's bodies, its parts
+      // named apart from each other and from the sentence; a program the graphics card refuses is mended once; turning
+      // the view shows another side.
+      {
+        await page.mouse.move(2,2);await page.fill('#line','build a chair');await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>flowStage.thing.kind==='solid'&&flowLog.steps.at(-1)?.focus==='Chair'&&!flowStage.busy,null,{timeout:25000}).catch(async()=>{throw Error('no solid chair: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1)?.focus,kind:flowStage.thing.kind}))))});
+        await page.locator('#pause').click();await page.waitForTimeout(1800);
+        const middle=await page.evaluate(()=>flowStage.onShape([0,0,0])),box={x:Math.max(0,middle[0]-150),y:Math.max(0,middle[1]-150),width:300,height:300};
+        const wood=await counted(page,box);
+        assert.ok(wood>900,'the chair is not on the screen where it stands: '+wood+' wooden pixels');
+        const depth=await page.evaluate(async()=>{
+          const c=new OffscreenCanvas(200,150),gl=c.getContext('webgl2'),s=makeSolids(gl,{library:SOLID_LIBRARY}),scene=flowStage.thing.solid;gl.bindVertexArray(gl.createVertexArray());
+          const t=s.prepare(scene);for(let k=0;k<200&&!t.ready&&!t.failed;k++)await new Promise(r=>setTimeout(r,20));if(!t.ready)return {error:t.failed?.error||'not compiled'};
+          const TAN=Math.tan(23*Math.PI/180),f={view:[1,0,0,0,1,0,0,0,-1],lens:[1/(TAN*4/3),1/TAN],pxu:150/(2*TAN),at:[0,0,-3],turn:[1,0,0,0,1,0,0,0,1],fit:1/scene.size,time:0,clock:0,show:1,quality:1,paper:0};
+          // The depth a body of the stage has at distance z (solidInk); what is behind it must not be drawn.
+          const at=z=>(((z-.05)*1.002-.05)/z)*.5+.5;
+          const count=d=>{gl.viewport(0,0,200,150);gl.depthMask(true);gl.clearDepth(d);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);s.draw(t,f);const p=new Uint8Array(120000);gl.readPixels(0,0,200,150,gl.RGBA,gl.UNSIGNED_BYTE,p);let n=0;for(let i=3;i<p.length;i+=4)if(p[i]>128)n++;return n};
+          const all=count(1),half=count(at(3)),none=count(at(1.95));s.drop(t);return {all,half,none};
+        });
+        assert.ok(depth.all>500&&depth.half>depth.all*.1&&depth.half<depth.all*.9&&depth.none===0,'the solid does not share depth with the stage\'s bodies: '+JSON.stringify(depth));
+        // A part on the far side waits until the chair turns it towards the eye.
+        await page.waitForFunction(()=>document.querySelector('.mark.here.on'),null,{timeout:12000}).catch(async()=>{throw Error('no part is named: '+JSON.stringify(await page.evaluate(()=>({seen:flowStage.thing.sdf?.seen,parts:flowStage.thing.solid?.parts.map((p,i)=>flowStage.solidPart(i)),marks:document.querySelectorAll('.mark.here').length}))))});
+        const names=await page.evaluate(()=>[...document.querySelectorAll('.mark.here.on')].map(n=>{const b=n.lastChild.getBoundingClientRect();return {text:n.textContent,left:b.left,right:b.right,top:b.top,bottom:b.bottom}}));
+        const leaf=await page.locator('.leaf:not(.gone)').boundingBox(),on=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
+        assert.ok(names.length>=1&&names.every(n=>['seat','back rest','leg'].includes(n.text)),'the parts are not named: '+JSON.stringify(names));
+        assert.ok(names.every((n,i)=>names.every((m,j)=>i===j||!on(n,m))),'names of parts lie on each other: '+JSON.stringify(names));
+        assert.ok(names.every(n=>!on(n,{left:leaf.x,right:leaf.x+leaf.width,top:leaf.y,bottom:leaf.y+leaf.height})),'a name of a part lies on the sentence');
+        assert.ok(names.every(n=>n.left>=0&&n.top>=0&&n.right<=width&&n.bottom<=height),'a name of a part leaves the window');
+        await page.locator('#pause').click();
+        ok(name+': a solid chair stands where the stage puts it ('+wood+' wooden pixels), shares depth ('+depth.half+' of '+depth.all+' before the middle), and its parts are named apart ('+names.map(n=>n.text).join(', ')+')');
+        const since=heard.length;
+        await page.fill('#line','build a broken thing');await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>flowStage.thing.kind==='solid'&&flowLog.steps.at(-1)?.focus==='Mended'&&!flowStage.busy,null,{timeout:30000}).catch(async()=>{throw Error('the broken program was not mended: '+JSON.stringify(heard.slice(since).filter(([w])=>w==='solid').map(([,i])=>String(i).slice(0,160))))});
+        const asked=heard.slice(since).filter(([w])=>w==='solid').map(([,i])=>i);
+        assert.equal(asked.length,2,'the builder was asked '+asked.length+' times');assert.match(asked[1],/graphics card could not compile it: .*(nothere|undeclared)/i);
+        await page.locator('#pause').click();await page.waitForTimeout(1200);
+        const at2=await page.evaluate(()=>flowStage.onShape([0,0,0]));
+        // How wide the thing's own left-to-right stands on the page, against its height: a turn of the view narrows it.
+        const across=()=>page.evaluate(()=>{const o=flowStage.onShape([0,0,0]),x=flowStage.onShape([.5,0,0]),y=flowStage.onShape([0,.5,0]);return Math.abs(x[0]-o[0])/Math.abs(y[1]-o[1])});
+        const before=await across();
+        await page.mouse.move(at2[0],at2[1]);await page.mouse.down();for(let i=1;i<=12;i++){await page.mouse.move(at2[0]-i*14,at2[1]);await page.waitForTimeout(16)}await page.mouse.up();
+        await page.waitForTimeout(1100);const after=await across(),at3=await page.evaluate(()=>flowStage.onShape([0,0,0]));
+        const seen=await counted(page,{x:Math.max(0,at3[0]-160),y:Math.max(0,at3[1]-160),width:320,height:320});
+        assert.ok(after<before*.85&&seen>900,'turning the view does not show another side: '+before.toFixed(2)+' -> '+after.toFixed(2)+' wide, '+seen+' wooden pixels');
+        const turned=Math.round(Math.acos(Math.min(1,after/before))*180/Math.PI),idle=seen;
+        await page.mouse.move(2,2);await page.locator('#pause').click();
+        ok(name+': a program the graphics card refuses is mended once, and turning the view shows another side (turned by about '+turned+'°, '+idle+' wooden pixels)');
       }
       // A wish about the screen changes the screen, and the step on it comes back.
       const was=await page.evaluate(()=>flowLog.steps.at(-1).id),since=heard.length;
@@ -490,7 +556,9 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         const deep=await apart(.35),still=await apart(0);
         // The same picture without its relief: it is held back from rising, then let rise again.
         await page.evaluate(()=>{flowStage.thing.reliefAt=1e9});const flat=await apart(.35);await page.evaluate(()=>{flowStage.thing.reliefAt=-1e3});
-        assert.ok(deep>flat*1.5&&deep>still*3,'the relief does not bend as the view swings: '+JSON.stringify({deep,flat,still}));
+        // Two shots of a scene at rest already differ a little (the river moves). What counts is what the swing adds
+        // beyond that: with its relief the picture must change at least twice as much as without it, and clearly more than the rest noise.
+        assert.ok(deep>flat*1.5&&deep-still>(flat-still)*2&&deep>still*2,'the relief does not bend as the view swings: '+JSON.stringify({deep,flat,still}));
         assert.deepEqual(broken,[]);await page.locator('#pause').click();assert.equal(await page.evaluate(()=>flowLog.state().paused),false);
         ok(name+': a photograph whose depth came with it stands as a relief from the start and bends as the view swings ('+deep.toFixed(3)+' against '+flat.toFixed(3)+' flat, '+still.toFixed(3)+' still)');
       }
@@ -695,6 +763,28 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         assert.deepEqual(await framed('pause'),{active:true,ring:true},'Tab does not bring the keyboard frame to the pause mark');
         await page.evaluate(()=>document.activeElement?.blur());assert.equal(await paused(),false);
         ok(name+': a mark pressed with the pointer keeps no frame, the settings answer presses, and Tab ('+tabs+') still shows the keyboard frame');
+      }
+      // The lines of a city lie on its map (last: pressing a station sets the writer to work): threads in their colours, stations named without overlap, a station pointed at named.
+      {
+        await page.mouse.move(2,2);await page.fill('#line','the lines of the city');await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>flowLog.steps.at(-1)?.focus==='Lines'&&window.flowScheme.shown&&!flowStage.busy,null,{timeout:25000}).catch(async()=>{throw Error('no lines of a city: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1)?.focus,kind:flowStage.thing.kind,shown:flowScheme.shown}))))});
+        await page.locator('#pause').click();await page.waitForTimeout(1800);
+        const drawn=await page.evaluate(()=>{const c=document.getElementById('scheme'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let red=0,blue=0;for(let i=0;i<d.length;i+=4){if(d[i+3]>120&&d[i]>150&&d[i+1]<90)red++;if(d[i+3]>40&&d[i+2]>d[i]*1.5&&d[i+2]>d[i+1])blue++}return {red,blue}});
+        assert.ok(drawn.red>200&&drawn.blue>40,'the lines are not drawn in their colours: '+JSON.stringify(drawn));
+        const names=await page.evaluate(()=>[...document.querySelectorAll('.tag.stop.on')].map(n=>{const b=n.getBoundingClientRect();return {text:n.textContent,left:b.left,right:b.right,top:b.top,bottom:b.bottom}}));
+        const leaf=await page.locator('.leaf:not(.gone)').boundingBox(),on=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
+        assert.ok(names.length>=3&&names.some(n=>n.text==='Gamma'),'too few stations are named, or not the one the sentence names: '+JSON.stringify(names));
+        assert.ok(names.every((n,i)=>names.every((m,j)=>i===j||!on(n,m))),'names of stations lie on each other: '+JSON.stringify(names));
+        assert.ok(names.every(n=>!on(n,{left:leaf.x,right:leaf.x+leaf.width,top:leaf.y,bottom:leaf.y+leaf.height})),'a station name lies on the sentence');
+        assert.ok(names.every(n=>n.left>=0&&n.top>=0&&n.right<=width&&n.bottom<=height),'a station name leaves the window');
+        const spot=await page.evaluate(n=>{const l=document.querySelector('.leaf:not(.gone)').getBoundingClientRect(),free=s=>!(s[1]>l.left-180&&s[1]<l.right+40&&s[2]>l.top-60&&s[2]<l.bottom+40)&&s[1]>40&&s[2]>60&&s[1]<innerWidth-200&&s[2]<innerHeight-120;return flowScheme.spots().find(s=>!n.includes(s[0])&&free(s))||flowScheme.spots().find(free)},names.map(n=>n.text));
+        await page.mouse.move(spot[1],spot[2]);
+        await page.waitForFunction(n=>[...document.querySelectorAll('.tag.stop.on')].some(e=>e.textContent===n),spot[0],{timeout:4000}).catch(()=>{throw Error('pointing at "'+spot[0]+'" does not name it')});
+        const since=heard.length;await page.mouse.click(spot[1],spot[2]);
+        await page.waitForFunction(()=>true);for(let t=0;t<40&&!heard.slice(since).some(([w,r])=>r.viewerPointsAt===spot[0]);t++)await page.waitForTimeout(100);
+        assert.ok(heard.slice(since).some(([w,r])=>r.viewerPointsAt===spot[0]&&/Testville/.test(r.onTheLinesOf)),'a pressed station was not asked about');
+        await page.mouse.move(2,2);await page.locator('#pause').click();
+        ok(name+': the lines of a city are drawn on its map in their colours, '+names.length+' stations named without overlap, and a station pointed at is named and asked about');
       }
       await page.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))});
       await page.waitForTimeout(5600);

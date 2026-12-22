@@ -74,6 +74,9 @@ html .leaf.listed.fit-2:not(.sheet,.quiet){max-width:min(36em,62vw)}
 .mark.left b{left:auto;right:0}
 /* On a map: what is spoken of, and what is simply there. */
 .mark.here{font-size:17px;font-weight:600}.mark.here:before{background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--glint) 22%,transparent),0 0 16px 4px var(--accent)}
+/* A place's name on a map answers the pointer: it lights up, and a press asks about it. */
+.mark.here b,.mark.town b{cursor:pointer;transition:color .2s,text-shadow .2s}.mark.on.town:hover{opacity:1}.mark.here b:hover,.mark.town b:hover{color:var(--accent-text,var(--accent))}
+.mark.town.water{font-style:italic;letter-spacing:.02em}
 .mark.town{font-size:13px;font-weight:400}.mark.town.big{font-size:15px;font-weight:500}.mark.town.on{opacity:.82}
 .mark.town:before{width:4px;height:4px;left:-2px;top:-2px;box-shadow:none}.mark.town:after{display:none}.mark.town b{top:-.62em;left:9px;font-weight:inherit}.mark.town.left b{left:auto;right:9px}
 button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}

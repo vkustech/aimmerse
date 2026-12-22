@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {join} from 'node:path';
-import {address,page,amount,open} from '../../main/js/web.js';
+import {address,page,amount,open} from '../../main/js/extensions/pages/index.js';
 const F=new Function(fs.readFileSync(join(import.meta.dirname,'../../main/webapp/figures.js'),'utf8')+';return Figures')();
 test('only plain addresses of the open web are read',()=>{
   for(const u of ['http://example.com/','https://127.0.0.1/','https://localhost/','https://192.168.1.1/','https://[::1]/','https://[::ffff:10.0.0.1]/','https://2130706433/','https://198.18.0.60/','https://user:pw@example.com/','https://example.com:8443/','https://printer.local/','file:///etc/passwd'])assert.throws(()=>address(u),u);

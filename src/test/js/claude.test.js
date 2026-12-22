@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {models} from '../../main/js/claude.js';
+import {models} from '../../main/js/extensions/writers/drivers/anthropic.js';
 
 // The API answers as a stream of events; here a made-up one, without network.
 const events=(text,stop='end_turn',extra={})=>[
@@ -50,6 +50,6 @@ test('a web search that pauses on the server is taken up again',()=>asking((body
 }));
 
 test('a model name of Claude\'s own is kept',async()=>{
-  const {chosen}=await import('../../main/js/claude.js');
+  const {chosen}=await import('../../main/js/extensions/writers/drivers/anthropic.js');
   assert.equal(chosen('eye','claude-sonnet-5-5'),'claude-sonnet-5-5');assert.equal(chosen('hand','gpt-6.2-sol'),'claude-opus-5-5');assert.equal(chosen('words'),'claude-haiku-5-5');
 });

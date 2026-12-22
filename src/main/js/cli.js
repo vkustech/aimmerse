@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import net from 'node:net';
 import {parseArgs} from 'node:util';
 import {spawn,spawnSync} from 'node:child_process';
-import {start} from './server.js';
-import {models as claude,chosen} from './claude.js';
-import {models as router} from './router.js';
-import {split} from './args.js';
+import {start} from './core/server.js';
+import {anthropic,api} from './extensions/writers/index.js';
+const {models:claude,chosen}=anthropic,{models:router}=api;
+import {split} from './core/args.js';
+import {configure} from './core/entrypoints.js';
+import {extensionsOf} from './core/extensions.js';
 
 const usage=`Usage: aimmerse [options] [prompt]
 
@@ -40,7 +42,7 @@ Options:
                    api: {"url":...,"key":...,"web":id,"headers":{...}},
                    sources: [{"url":"https://.../mcp","headers":{...}}] are
                    MCP sources prepared with their access; the viewer opens
-                   one by naming its address
+                   one by naming its address; entrypoints: see below
   --data <dir>     where it keeps what it learns
                    (default $AIMMERSE_HOME or ~/.cache/aimmerse)
   --downloads <dir>
@@ -51,8 +53,25 @@ Options:
   --no-depth       leave photographs flat: fetch no depth model (see below)
   --quiet          print only the address, not what the models, pictures
                    and sources are doing
+  --sources        print every outside service it may ask, what for and
+                   what is sent, and the extensions with their drivers and
+                   settings (with --config, as the configuration has them)
   -v, --version    print the version
   -h, --help       print this text
+
+"entrypoints" in the configuration changes the services it asks, by the ids
+--sources prints: "pexels": false switches one off; {"entry":{"query":[...]}}
+points one at other https addresses ({"purpose"} and {"key"}, the name of its
+environment variable, may change too); a new id with "name", "purpose" and
+"entry" adds a page of the open web of the owner's own, which the writer may
+read. Anything malformed stops the start with the reason.
+
+"extensions" in the configuration tunes the engine's abilities (pictures,
+facts, places, pages, maps, transit, weather): {"pictures":{"prefer":[...],
+"avoid":[...],"set":{"minLong":1400},"lock":true}} orders their drivers,
+sets their knobs, and with "lock" keeps the writer from changing them; an
+entry with "for" brings a declared driver of the owner's own; "bring":"off"
+refuses drivers the writer would bring for a session ("session", the default).
 
 Subjects are lifted off their backgrounds by macOS itself. On other systems a
 small open model does it in the browser; it is fetched once (20 MB) into the
@@ -81,7 +100,7 @@ function browse(url){
 }
 async function main(argv=process.argv.slice(2)){
   let values;
-  const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},downloads:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},depth:{type:'boolean',default:true},api:{type:'string'},'web-model':{type:'string'},open:{type:'boolean',default:true},debug:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
+  const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},downloads:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},depth:{type:'boolean',default:true},api:{type:'string'},'web-model':{type:'string'},open:{type:'boolean',default:true},debug:{type:'boolean'},sources:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
   // Options come first; what follows them is the first thing said to the channel.
   const {head,prompt}=split(argv,options);
   try{({values}=parseArgs({args:head,allowNegative:true,options}))}
@@ -92,6 +111,10 @@ async function main(argv=process.argv.slice(2)){
   if(!Number.isInteger(wanted)||wanted<0||wanted>65535){console.error('--port must be a number from 0 to 65535');return 2}
   let config={};
   if(values.config)try{config=JSON.parse(fs.readFileSync(values.config,'utf8'))}catch(error){console.error('Cannot read the configuration '+values.config+': '+error.message);return 2}
+  if(!config||typeof config!=='object'||Array.isArray(config)){console.error('The configuration '+values.config+' must be a JSON object: {...}');return 2}
+  // The outside services, with the owner's changes: made once here, refused at once if anything is wrong.
+  let reach,extensions;try{reach=configure(config.entrypoints);extensions=extensionsOf(reach,config.extensions)}catch(error){console.error('The configuration '+values.config+': '+error.message);return 2}
+  if(values.sources){console.log(reach.describe()+'\n\n'+extensions.describe());return 0}
   // What happens is told here, line by line, unless asked to be quiet.
   const log=!values.quiet;
   if(log)for(const name of ['log','warn']){const say=console[name].bind(console);console[name]=(...a)=>say(new Date().toTimeString().slice(0,8),...a)}
@@ -124,7 +147,7 @@ async function main(argv=process.argv.slice(2)){
   }
   const port=wanted&&!await free(wanted)?0:wanted;
   if(port!==wanted)console.log('Port '+wanted+' is taken; using another one.');
-  const app=await start({port,debug:log,depth:values.depth,llm:values.llm,names,...(models?{models}:{}),config,...(values.data?{data:values.data}:{}),...(values.downloads?{downloads:values.downloads}:{}),...(values.fresh?{memory:null}:{}),...(prompt?{say:prompt.slice(0,8000)}:{})});
+  const app=await start({port,debug:log,depth:values.depth,llm:values.llm,names,...(models?{models}:{}),config,reach,extensions,...(values.data?{data:values.data}:{}),...(values.downloads?{downloads:values.downloads}:{}),...(values.fresh?{memory:null}:{}),...(prompt?{say:prompt.slice(0,8000)}:{})});
   console.log('On air '+app.url);
   if(log){const writes=values.llm==='claude'?chosen('mind',names.mind):names.mind||'gpt-6.2-sol',looks=values.llm==='claude'?chosen('eye',names.eye):names.eye||'gpt-6.1-terra';console.log('Writes with '+values.llm+': '+writes+', looks with '+looks)}
   if(prompt&&log)console.log('Will ask: '+(prompt.length>90?prompt.slice(0,90)+'…':prompt));

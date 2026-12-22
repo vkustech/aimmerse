@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {forecast,sunAt} from '../../main/js/weather.js';
+import {forecast as asked,sunAt} from '../../main/js/extensions/weather/index.js';
+import {locate} from '../../main/js/extensions/places/index.js';
+// The core gives the weather its places: so does this test.
+const forecast=(place,o={})=>asked(place,{...o,locate:(q,x)=>locate(q,{...x,fetcher:o.fetcher,...(o.reach?{reach:o.reach}:{})})});
 // A made-up week at a made-up place, in the shape the open data service answers: hourly from midnight, seven days.
 const days=['2026-12-21','2026-12-22','2026-12-23','2026-12-24','2026-12-25','2026-12-26','2026-12-27'];
 const hourly=()=>{

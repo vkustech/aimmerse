@@ -4,22 +4,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {shape,parse,value} from '../../main/js/shape.js';
-import {rows} from '../../main/js/rows.js';
-import {channel,figure,chart,pairOf,dialOf,placeOf,pagePlace,codeOf,graphOf,worldOf} from '../../main/js/channel.js';
-import {things,named,digest,source,reads} from '../../main/js/sources.js';
-import {photo,gallery} from '../../main/js/pictures.js';
-import {model} from '../../main/js/model.js';
-import {mapOf,tiles} from '../../main/js/maps.js';
-import {studio as workshop} from '../../main/js/study.js';
-import * as looks from '../../main/js/look.js';
-import {outliner} from '../../main/js/outline.js';
-import {goods} from '../../main/js/web.js';
-import {journey,still,sealed,linkOf,questionOf,tilesFor} from '../../main/js/journey.js';
+import {shape,parse,value} from '../../main/js/extensions/builders/drivers/shape.js';
+import {rows} from '../../main/js/core/rows.js';
+import {channel,figure,chart,pairOf,dialOf,placeOf,pagePlace,codeOf,graphOf,worldOf} from '../../main/js/core/channel.js';
+import {things,named,source,reads} from '../../main/js/extensions/live/index.js';
+import {digest} from '../../main/js/core/digest.js';
+import {photo,gallery} from '../../main/js/extensions/pictures/index.js';
+import {model} from '../../main/js/extensions/builders/drivers/bodies.js';
+import {mapOf,tiles} from '../../main/js/extensions/maps/index.js';
+import {studio as workshop} from '../../main/js/extensions/builders/drivers/mechanisms.js';
+import * as looks from '../../main/js/core/look.js';
+import {outliner} from '../../main/js/extensions/looks/index.js';
+import {goods} from '../../main/js/extensions/pages/index.js';
+import {journey,still,sealed,linkOf,questionOf,tilesFor} from '../../main/js/core/journey.js';
 import {execFileSync} from 'node:child_process';
 import zlib from 'node:zlib';
 import vm from 'node:vm';
-import {start} from '../../main/js/server.js';
+import {start} from '../../main/js/core/server.js';
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 
 test('An expression becomes GPU code only through the parser',()=>{
@@ -649,7 +650,7 @@ test('The darkroom prints a picture well, within narrow limits',()=>{
 });
 
 test('The command line: options first, then a prompt, word for word',async()=>{
-  const {split}=await import('../../main/js/args.js');
+  const {split}=await import('../../main/js/core/args.js');
   const options={llm:{type:'string'},port:{type:'string'},fresh:{type:'boolean'},open:{type:'boolean'},help:{type:'boolean',short:'h'}};
   assert.deepEqual(split(['--llm=claude','--fresh','how','does','quicksort','work'],options),{head:['--llm=claude','--fresh'],prompt:'how does quicksort work'});
   // A value written apart from its option is not the prompt.

@@ -1,41 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 839 138" role="img" aria-label="aimmerse">
-  <g transform="translate(2 36)" fill="#FFF8F2">
-    <g transform="translate(0 0)">
-      <defs>
-        <linearGradient id="aimmerse-logo" gradientUnits="userSpaceOnUse" x1="11" y1="12" x2="91" y2="92">
-          <stop offset="0%" stop-color="#FF9315"/>
-          <stop offset="48%" stop-color="#FF5115"/>
-          <stop offset="100%" stop-color="#FF2953"/>
-        </linearGradient>
-        <linearGradient id="aimmerse-logo-inner" gradientUnits="userSpaceOnUse" x1="44" y1="63" x2="74" y2="28">
-          <stop offset="0%" stop-color="#FF3C15"/>
-          <stop offset="100%" stop-color="#FFAC15"/>
-        </linearGradient>
-      </defs>
-      <path fill-rule="evenodd" fill="url(#aimmerse-logo)" d="M50 0C78 0 100 21 100 51V98H80V86Q68 100 46 100C20 100 0 78 0 50C0 22 22 0 50 0ZM20 48a33 33 0 1 1 66 0a33 33 0 1 1 -66 0Z"/>
-      <path fill-rule="evenodd" fill="url(#aimmerse-logo-inner)" d="M35 46a23 23 0 1 1 46 0a23 23 0 1 1 -46 0ZM53 44a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z"/>
-    </g>
-    <g transform="translate(116 0)">
-      <circle cx="11" cy="-22" r="12.5"/>
-      <path fill-rule="evenodd" d="M0 2H22V98H0Z"/>
-    </g>
-    <g transform="translate(154 0)">
-      <path fill-rule="evenodd" d="M0 98V2H21V14C28 4 38 0 49 0C63 0 73 6 79 17C86 6 98 0 112 0C135 0 148 15 148 40V98H126V42C126 27 119 20 106 20C94 20 85 29 85 43V98H63V42C63 27 56 20 43 20C31 20 22 29 22 43V98Z"/>
-    </g>
-    <g transform="translate(317 0)">
-      <path fill-rule="evenodd" d="M0 98V2H21V14C28 4 38 0 49 0C63 0 73 6 79 17C86 6 98 0 112 0C135 0 148 15 148 40V98H126V42C126 27 119 20 106 20C94 20 85 29 85 43V98H63V42C63 27 56 20 43 20C31 20 22 29 22 43V98Z"/>
-    </g>
-    <g transform="translate(476 0)">
-      <path fill-rule="evenodd" d="M98 57H23C26 72 36 81 52 81Q69 81 78 68L95 78Q82 100 51 100C21 100 0 79 0 50C0 21 21 0 50 0C81 0 102 25 98 57ZM23 41H77C74 27 65 19 50 19C36 19 26 27 23 41Z"/>
-    </g>
-    <g transform="translate(586 0)">
-      <path fill-rule="evenodd" d="M0 2H21V20Q29 0 55 0V23C34 22 22 33 22 55V98H0Z"/>
-    </g>
-    <g transform="translate(642 0)">
-      <path fill-rule="evenodd" d="M0 74L19 65C23 76 32 82 45 82C56 82 62 78 62 71C62 53 4 65 4 30C4 12 20 0 42 0C61 0 75 8 82 23L64 32Q57 18 42 18C32 18 26 22 26 28C26 45 84 34 84 69C84 89 68 100 44 100C22 100 6 90 0 74Z"/>
-    </g>
-    <g transform="translate(734 0)">
-      <path fill-rule="evenodd" d="M98 57H23C26 72 36 81 52 81Q69 81 78 68L95 78Q82 100 51 100C21 100 0 79 0 50C0 21 21 0 50 0C81 0 102 25 98 57ZM23 41H77C74 27 65 19 50 19C36 19 26 27 23 41Z"/>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 764 138" role="img" aria-label="aimmerse">
+  <defs>
+    <linearGradient id="aimmerse-logo" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="758" y2="100">
+      <stop offset="0%" stop-color="#D2AEFF"/>
+      <stop offset="48%" stop-color="#AA82FF"/>
+      <stop offset="100%" stop-color="#7861FC"/>
+    </linearGradient>
+    <linearGradient id="aimmerse-logo-inner" gradientUnits="userSpaceOnUse" x1="44" y1="63" x2="74" y2="28">
+      <stop offset="0%" stop-color="#8965FF"/>
+      <stop offset="100%" stop-color="#C999FF"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(2 36)" fill="url(#aimmerse-logo)" fill-rule="evenodd">
+    <path d="M50 0C78 0 100 21 100 51V98H80V86Q68 100 46 100C20 100 0 78 0 50C0 22 22 0 50 0ZM20 48a33 33 0 1 1 66 0a33 33 0 1 1 -66 0Z"/>
+    <path fill="url(#aimmerse-logo-inner)" d="M35 46a23 23 0 1 1 46 0a23 23 0 1 1 -46 0ZM53 44a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z"/>
+    <circle cx="127" cy="-22" r="12.5"/>
+    <path d="M116 98V2H137V14C144 4 154 0 165 0C179 0 189 6 195 17C202 6 214 0 228 0C242 0 253 7 258 21C266 7 277 0 291 0C305 0 315 6 321 17C328 6 340 0 354 0C377 0 390 15 390 40V98H368V42C368 27 361 20 348 20C336 20 327 29 327 43V98H305V42C305 27 298 20 285 20C273 20 264 29 264 43V98H242V42C242 27 235 20 222 20C210 20 201 29 201 43V98H179V42C179 27 172 20 159 20C147 20 138 29 138 43V98Z"/>
+    <path d="M499 57H424C427 72 437 81 453 81Q470 81 479 68L496 78Q483 100 452 100C422 100 401 79 401 50C401 21 422 0 451 0C482 0 503 25 499 57ZM424 41H478C475 27 466 19 451 19C437 19 427 27 424 41Z"/>
+    <path d="M511 2H532V20Q540 0 566 0V23C545 22 533 33 533 55V98H511Z"/>
+    <path d="M567 74L586 65C590 76 599 82 612 82C623 82 629 78 629 71C629 53 571 65 571 30C571 12 587 0 609 0C628 0 642 8 649 23L631 32Q624 18 609 18C599 18 593 22 593 28C593 45 651 34 651 69C651 89 635 100 611 100C589 100 573 90 567 74Z"/>
+    <path d="M757 57H682C685 72 695 81 711 81Q728 81 737 68L754 78Q741 100 710 100C680 100 659 79 659 50C659 21 680 0 709 0C740 0 761 25 757 57ZM682 41H736C733 27 724 19 709 19C695 19 685 27 682 41Z"/>
   </g>
 </svg>

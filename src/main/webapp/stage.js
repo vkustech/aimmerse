@@ -227,9 +227,10 @@ vec4 S${L}(float a,float b,uint n){
 vec3 C${L}(float a,float b,float c){return mix(own${L},vec3(1.),.10+.18*a)*(.2+1.15*c);}`,
     // The Earth. Each vertex knows what it stands for: whole part is the kind.
     map:L=>`vec4 S${L}(float a,float b,uint n){return texelFetch(IMG${L},ivec2(int(n%320u),int((n/320u)%300u)),0);}
-vec3 C${L}(float a,float b,float c){int k=int(floor(c));float v=fract(c),live=.5+.5*sin(a*910.+b*730.+TIME*1.7);vec3 t=TONE${L}[1];
-  if(k==0)return mix(vec3(.015,.06,.15),vec3(.05,.24,.44),v)*(.8+.5*live)*(1.-.6*PAPER);
-  if(k==1)return mix(mix(vec3(.035,.09,.06),vec3(.46,.50,.28),v),t*v*1.6,.22)*(1.-.45*PAPER);
+vec3 C${L}(float a,float b,float c){int k=int(floor(c));float v=fract(c),live=.5;vec3 t=TONE${L}[1];
+  // The map rests: no grain of it shimmers. Water is a calmer, deeper tone of the ground.
+  if(k==0)return mix(vec3(.02,.05,.09),vec3(.05,.13,.22),v)*(1.-.6*PAPER);
+  if(k==1)return mix(mix(vec3(.07,.12,.09),vec3(.80,.80,.62),v),t*v*1.6,.22)*(1.-.45*PAPER);
   if(k==2)return mix(vec3(.22,.15,.10),vec3(1.05,.98,.88),v*v);
   if(k==3)return vec3(.10,.46,.92)*(.45+.7*v)*(.8+.5*live);
   if(k==4)return mix(vec3(.42,.20,.06),vec3(1.15,.82,.44),v)*(.75+.65*pow(live,6.));
@@ -252,6 +253,8 @@ vec3 C${L}(float a,float b,float c){float k=DATA${L}[7].w;vec3 t=HUES${L}[int(mi
   const flatKind=k=>k==='photo'||k==='cut'||k==='mech'||k==='marks';
   // A mechanism draws its own solids, and the crowd condenses on their surfaces.
   bodies.mech=L=>mechs?mechs.crowdShape(L):bodies.none(L);
+  // A free solid thing is drawn as real surfaces by its own program; the crowd stays the river's dust around it.
+  bodies.solid=bodies.none;
   const crowdSource=(F,G)=>common+lens+helpers+`
 uniform float TIME,M,PAPER;uniform int MODE;uniform uint SEED;uniform vec4 FX0,FX1;uniform vec3 TINT0,TINT1,SHADE0,SHADE1;uniform float GRAIN0,GRAIN1;
 uniform vec3 AT0,AT1;uniform mat3 TURN0,TURN1;uniform float FIT0,FIT1,VEIL0,VEIL1;
@@ -279,6 +282,8 @@ vec3 place(float a,float b,uint n,float h,out float c,out vec3 tint){
   if(FLOW1)g.w*=smoothstep(0.,.02,a1)*smoothstep(1.,.98,a1);
   vec3 p0=AT0+TURN0*(f.xyz*FIT0),p1=AT1+TURN1*(g.xyz*FIT1);
   vec3 p=mix(p0,p1,e);
+  // One map into the next, closer or further: no grain flies; each fades where it is and the next comes up in place.
+  if(WAY==9){float s=step(.5,e),f2=abs(1.-2.*e);c=mix(f.w*VEIL0,g.w*VEIL1,s)*f2;tint=(s<.5?C0(a0,b,f.w)*l0*VEIL0:C1(a1,b,g.w)*l1*VEIL1)*f2;return mix(p0,p1,s);}
   float loose=sin(3.14159*e);
   vec3 mid=mix(AT0,AT1,e);
   if(WAY==1){float w=loose*(3.2+2.5*h);vec3 q=p-mid,ax=normalize(AT1-AT0+vec3(0.,.001,0.));q=q*cos(w)+cross(ax,q)*sin(w)+ax*dot(ax,q)*(1.-cos(w));p=mid+q*(1.+.35*loose);}
@@ -673,16 +678,38 @@ void main(){
       },drop(){gl.deleteProgram(program)}};
   }
   // A map's own lines: borders, shores, rivers, roads, whole, on the relief.
-  const chartSource=common+lens+`uniform vec3 AT;uniform mat3 TURN;uniform float FIT,SHOW,TIME;uniform int P;uniform sampler2D LN;out vec4 ink;
+  // Each line is a band of its own width in pixels, two vertices per point, its edges smoothed over one pixel: a
+  // road, a shore or a route keeps the same width wherever it lies and however dense the screen. Only a route moves.
+  const chartSource=common+lens+`uniform vec3 AT;uniform mat3 TURN;uniform float FIT,SHOW,TIME,THICK;uniform vec2 PX;uniform int P;uniform sampler2D LN;out vec4 ink;out float across,wide;
+vec4 at(int k,int i,out float depth,out float w){vec4 a=texelFetch(LN,ivec2(clamp(k,0,P-1),i),0);w=a.w;return see(AT+TURN*(a.xyz*FIT),depth);}
 void main(){
-  int k=gl_VertexID,i=gl_InstanceID;vec4 a=texelFetch(LN,ivec2(k,i),0),o=texelFetch(LN,ivec2(P,i),0);
-  vec3 p=AT+TURN*(a.xyz*FIT);float depth;gl_Position=see(p,depth);
-  float run=pow(.5+.5*sin(float(k)*.21-TIME*1.1+o.a*40.),14.);
-  float v=a.w*SHOW*smoothstep(.4,1.2,depth);ink=vec4(o.rgb*(.62+1.1*run)*v,v*.5);
+  int k=gl_VertexID>>1,i=gl_InstanceID;float side=(gl_VertexID&1)==0?-1.:1.,depth,d0,d1,w,w0,w1;
+  vec4 o=texelFetch(LN,ivec2(P,i),0),c=at(k,i,depth,w),c0=at(k-1,i,d0,w0),c1=at(k+1,i,d1,w1);
+  vec2 dir=(c1.xy/c1.w-c0.xy/c0.w)*PX;float l=length(dir);
+  bool moving=o.a>=10.;float px=(moving?o.a-10.:o.a)*THICK,band=max(px,1.),hw=l>1e-4?band*.5+1.:0.;
+  gl_Position=c+vec4(vec2(-dir.y,dir.x)/max(l,1e-4)*hw*side/PX*2.*c.w,0.,0.);
+  across=side*hw;wide=band;
+  float run=moving?pow(.5+.5*sin(float(k)*.21-TIME*1.1),14.):0.;
+  float v=w*SHOW*smoothstep(.4,1.2,depth)*min(1.,px);ink=vec4(o.rgb*(.85+1.1*run)*v,v*.5);
 }`;
-  const chartP=build(chartSource,inkSource,true);
+  const chartInk=common+`in vec4 ink;in float across,wide;out vec4 color;uniform float COVER;
+void main(){float a=clamp(wide*.5+.5-abs(across),0.,1.);color=vec4(ink.rgb*a,ink.a*a*COVER);}`;
+  const chartP=build(chartSource,chartInk,true);
+  // The ground of a map: a mesh lying on the relief, painted by the atlas (land, water, slopes). It is light added
+  // to the night, as everything here, so on paper it turns into a faint ink like the rest.
+  const groundSource=common+lens+`uniform vec3 AT;uniform mat3 TURN;uniform float FIT,SHOW;uniform ivec2 G;uniform sampler2D GRID;out vec2 uv;out float lit;
+void main(){
+  int c=gl_VertexID/6,v=gl_VertexID%6,i=c%(G.x-1),j=c/(G.x-1);ivec2 q=ivec2(i,j)+ivec2(v==1||v==2||v==4?1:0,v==2||v==4||v==5?1:0);
+  vec4 a=texelFetch(GRID,q,0);float depth;gl_Position=see(AT+TURN*(a.xyz*FIT),depth);uv=(vec2(q)+.0)/vec2(G-1);lit=SHOW*smoothstep(.4,1.2,depth);
+}`;
+  const groundInk=common+`in vec2 uv;in float lit;out vec4 color;uniform sampler2D PAINT;void main(){vec4 t=texture(PAINT,uv);color=vec4(t.rgb*lit,0.);}`;
+  const groundP=build(groundSource,groundInk,true);
   const strokeP=build(strokeSource,inkSource,true),markP=build(markSource,markInk,true),solid=build(solidSource,solidInk,true),river=build(riverSource,inkSource,true),pane=build(photoSource,photoInk,true),blur=build(quadSource,blurSource,true),last=build(quadSource,finalSource,true);
   const mechs=window.makeMechanisms?makeMechanisms(gl,{worker:'kit.js'}):null;
+  // Free solid things, each a program a builder wrote; the library of shapes they call comes with the page.
+  const solids=window.makeSolids&&window.SOLID_LIBRARY?makeSolids(gl,{library:window.SOLID_LIBRARY}):null;
+  // How large a solid's sphere stands in the units a model of bodies fills: a little less than half its height.
+  const SOLID=1.2;
   gl.bindVertexArray(gl.createVertexArray());
   const blank=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,blank);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([20,22,26,255]));
@@ -816,10 +843,13 @@ void main(){
     else if(thing.fig){m.kind=thing.fig.kind;m.data=data(thing.fig)}
     else if(thing.atlas){
       m.kind='map';m.cloud=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,m.cloud);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,320,300,0,gl.RGBA,gl.FLOAT,thing.atlas.points);
+      const G=thing.atlas.ground;if(G){const t=(w,h,type,format,data,linear)=>{const x=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,x);gl.texImage2D(gl.TEXTURE_2D,0,type,w,h,0,gl.RGBA,format,data);for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,linear?gl.LINEAR:gl.NEAREST);for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);return x};
+        m.grid=t(G.gx,G.gy,gl.RGBA32F,gl.FLOAT,G.grid,false);m.paint=t(G.w,G.h,gl.RGBA8,gl.UNSIGNED_BYTE,G.paint,true);m.gridN=[G.gx,G.gy]}
       const L=thing.atlas.lines;if(L?.n){m.chart2=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,m.chart2);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,L.points+1,L.n,0,gl.RGBA,gl.FLOAT,L.data);for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);m.chartN=L.n;m.chartP=L.points}
       for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
     }
     else if(thing.mechanism&&mechs){m.kind='mech';m.mech=mechs.prepare(thing.mechanism.text);m.born=clock;m.asked=performance.now();m.lead=thing.mechanism.lead}
+    else if(thing.solid&&solids){m.kind='solid';m.sdf=solids.prepare(thing.solid);m.born=clock}
     else if(thing.model){m.kind='model';m.data=new Float32Array(32);m.data[31]=thing.model.bodies.length;m.born=clock}
     else if(thing.shape)m.kind='form';
     else if(thing.image)m.kind=thing.cut?'cut':'photo';
@@ -887,7 +917,7 @@ void main(){
     for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
   }
   // The picture foreseen behind the present one fades out when it is no longer coming; it never vanishes at once.
-  function drop(m){if(m&&m===memory?.thing)return;if(m&&m===foretold&&foreseen>.02){fade();return}if(m&&m===ghost?.thing)return;if(m&&m===foretold)foretold=null;if(m?.lines)gl.deleteTexture(m.lines);if(m?.frame)gl.deleteTexture(m.frame);if(m?.around)gl.deleteTexture(m.around);if(m?.table)gl.deleteTexture(m.table);if(m?.lut)gl.deleteTexture(m.lut);m?.mech?.crowd?.drop();m?.mech?.drop();if(m?.mask)gl.deleteTexture(m.mask);if(m?.depths)gl.deleteTexture(m.depths);if(m?.back)gl.deleteTexture(m.back);if(m?.photo)gl.deleteTexture(m.photo);if(m?.photo2)gl.deleteTexture(m.photo2);if(m?.depths2)gl.deleteTexture(m.depths2);if(m?.chart2)gl.deleteTexture(m.chart2);if(m?.cloud)gl.deleteTexture(m.cloud)}
+  function drop(m){if(m&&m===memory?.thing)return;if(m&&m===foretold&&foreseen>.02){fade();return}if(m&&m===ghost?.thing)return;if(m&&m===foretold)foretold=null;if(m?.lines)gl.deleteTexture(m.lines);if(m?.frame)gl.deleteTexture(m.frame);if(m?.around)gl.deleteTexture(m.around);if(m?.table)gl.deleteTexture(m.table);if(m?.lut)gl.deleteTexture(m.lut);m?.mech?.crowd?.drop();m?.mech?.drop();if(m?.sdf){solids.drop(m.sdf);m.sdf=null}if(m?.mask)gl.deleteTexture(m.mask);if(m?.depths)gl.deleteTexture(m.depths);if(m?.back)gl.deleteTexture(m.back);if(m?.photo)gl.deleteTexture(m.photo);if(m?.photo2)gl.deleteTexture(m.photo2);if(m?.depths2)gl.deleteTexture(m.depths2);if(m?.chart2)gl.deleteTexture(m.chart2);if(m?.grid)gl.deleteTexture(m.grid);if(m?.paint)gl.deleteTexture(m.paint);if(m?.cloud)gl.deleteTexture(m.cloud)}
   // ---- bodies in time
   const patterns=['silk','vortex','waves','lattice','rings','storm'],weights=[1,0,0,0,0,0];let style=0;
   const hexes=h=>h.slice(1).match(/../g).map(v=>parseInt(v,16)/255);
@@ -951,11 +981,13 @@ void main(){
     const {halfW,halfH}=view();
     // Marks were laid out for their frame; only a longer sentence makes them smaller.
     if(m.kind==='marks')return beside(m)?1:Math.min(1,room(m)*.985/m.chart.h);
+    // A map of land is the scene itself: it fills the width of the view (a little past it), whatever the words do.
+    if(m.kind==='map'&&!m.atlas.globe)return halfW*APPROACH*1.08/1.22;
     if(m.kind==='map')return beside(m)?Math.min(1.9,halfW*APPROACH*(m.atlas.globe?.56:.60)/1.22,halfH*APPROACH*(m.atlas.globe?.92:1.25)):Math.min(1.35,halfW*APPROACH*(m.atlas.globe?1.02:.96)/1.22,room()/(m.atlas.globe?1.8:1.25));
     return beside(m)?Math.min(1.25,halfW*APPROACH*.50/1.25,halfH*2*APPROACH*.80/1.72):Math.min(1,halfW*APPROACH*.94/1.25,room()/1.72);
   }
   const roomy=m=>!!m.work&&!m.behind&&wide()&&sideOf(m)!==0&&paperNow<.5;
-  const shift=m=>beside(m)?sideOf(m)*TAN*FOCUS*W/H*APPROACH*(m.kind==='map'&&!m.atlas.globe?.34:.42):roomy(m)?sideOf(m)*TAN*FOCUS*W/H*APPROACH*.12:0;
+  const shift=m=>m.kind==='map'&&!m.atlas.globe?0:beside(m)?sideOf(m)*TAN*FOCUS*W/H*APPROACH*(m.kind==='map'&&!m.atlas.globe?.34:.42):roomy(m)?sideOf(m)*TAN*FOCUS*W/H*APPROACH*.12:0;
   // The real picture of a built thing may stand beside it as a small framed
   // plate, clear and whole, instead of a soft backdrop: the source next to the model.
   const plated=m=>!!m.plate&&m.behind&&beside(m);
@@ -1005,6 +1037,22 @@ void main(){
   }
   const sagged=(x,y,w,h,m)=>{if(meltNow<=.001||m?.work)return y;const v=clamp(.5-y/h,0,1.2),u=x/w+.5,d=Math.pow(.5+.5*Math.sin(u*9.3+Math.sin(u*4.1+clock*.11)*2.2),3)*.8+Math.pow(.5+.5*Math.sin(u*23+clock*.07),6)*.4;return y-meltNow*h*(.03*v+.40*v*v*d)};
   const lift=m=>m.work?middle(0,m)-(roomy(m)?room(m)*.98*.06:0):m.card&&wide()?.10:m.kind==='cut'?middle(m.place?0:.07,m):m.kind==='photo'&&W<H?middle(-.04):m.flat||m.kind==='words'||m.kind==='none'?(W<H?.30:.06):beside(m)?.12:middle(0);
+  // One map taking the place of another, closer or further (go with absorb). The old one is scaled by g about a point
+  // c and the camera with it; the new one stands where every map stands, lifted above the words (lift) like the old.
+  // A map lies tilted, so c is chosen on the view's axis through the middle of the view such that the scaled old
+  // plane is exactly the new plane, and x is the point of the old map that the new map's own centre will cover: the
+  // next map is built centred on the land at x (main.js, mapSeen). Then nothing moves when one replaces the other.
+  let lastSwap=null;
+  function handover(node,g,p){
+    const spot=node.spot,m=node.thing,mid=add(add(spot.pos,spot.r,p[0]),spot.u,p[1]);
+    if(m.kind!=='map'||m.atlas?.globe)return {c:mid,x:mid};
+    const pose=floatOf(m,spot,false),t=pose.turn,a=m.atlas.aim?.tilt??.7,n=add(t.slice(3,6).map(v=>v*Math.sin(a)),t.slice(6,9),Math.cos(a)),L=sub(pose.at,spot.pos);
+    // Any point would keep the picture as it is at the moment of the change; this one is taken along the view's own
+    // axis, not from the eye, so it does not depend on where the slowly circling camera happens to be.
+    const dot=(x,y)=>x[0]*y[0]+x[1]*y[1]+x[2]*y[2],d=spot.f,k=(dot(sub(pose.at,mid),n)-dot(L,n)/g)/dot(d,n);
+    if(!Number.isFinite(k))return {c:mid,x:mid};
+    const c=add(mid,d,k);return {c,x:add(c,L,1/g)};
+  }
   function floatOf(m,spot,behind){
     // Never still: a slow breath, a slight turn, a drift.
     const t=clock+spot.pos[2]*.37,k=calm.matches?.25:1;
@@ -1041,7 +1089,9 @@ void main(){
   }
   function prepare(m){
     // The crowd needs the parts before it can become them.
-    const there=m.kind!=='mech'||!!m.mech?.model||performance.now()-m.asked>4000;
+    const there=(m.kind!=='mech'||!!m.mech?.model||performance.now()-m.asked>4000)&&(m.kind!=='solid'||!m.sdf||!!m.sdf.failed||m.sdf.ready&&!m.sdf.cold);
+    // A solid's program is finished by the driver at its first draw: that draw happens here, unseen, before the way.
+    if(m.kind==='solid'&&m.sdf?.ready&&m.sdf.cold&&targets?.main){gl.bindFramebuffer(gl.FRAMEBUFFER,targets.main.fbo);gl.viewport(0,0,1,1);sdfDraw(m,to.spot,.5,basis);gl.viewport(0,0,W,H)}
     if(nextCrowd?.key[1]===m&&nextCrowd.key[0]===to.thing){if(nextCrowd.p.ready)warm(nextCrowd.p,m);
       // The driver finishes a new program a moment after its first draw, with a
       // short hitch: the way starts only when that is over, while all is at rest.
@@ -1096,7 +1146,7 @@ void main(){
     if(fading){fading.p.drop();fading=null}
     if(crowd&&nextCrowd.standIn)fading={p:crowd.p,node:{thing:from.thing,spot:from.spot}};else crowd?.p.drop();
     crowd=nextCrowd;nextCrowd=null;
-    style=ARRIVALS[m.arrive]||(stay?0:(style%5+1+Math.floor(Math.random()*4))%5);if(m.kind==='model'){m.born=clock;m.hold=stay?1.4:3.1/quick}
+    style=ARRIVALS[m.arrive]||(stay?0:(style%5+1+Math.floor(Math.random()*4))%5);if(m.kind==='model'){m.born=clock;m.hold=stay?1.4:3.1/quick}if(m.kind==='solid'&&!stay)m.born=clock
     // The story begins with the part that is spoken about.
     if(m.kind==='mech'&&!m.met){m.met=true;const at=m.mech?.beats?.find(b=>b[2]===m.lead)?.[0]||0;m.born=clock+(stay?2.1:3.5)/(quick*lookPace)*.72-at}
     if((move==='dive'||move==='pull')&&!absorb){
@@ -1109,10 +1159,32 @@ void main(){
       zoomTo=0;panTo=[0,0];orbitTo=[0,0];
     }
     else if(absorb){
+      if(m.kind==='map'&&from.thing.kind==='map')style=9;
       // The closeness the viewer has reached becomes the size of what they leave,
       // so one map turns into the next without the camera ever jumping.
-      const g=Math.exp(zoom),c=add(add(spot.pos,spot.r,pan[0]),spot.u,pan[1]);
-      from.thing.carry={g,c,o:spot.pos};eye=add(spot.pos,sub(eye,c),g);speed=speed.map(v=>v*g);zoom=zoomTo=0;pan=[0,0];panTo=[0,0];
+      let g=Math.exp(zoom),c=m.kind==='map'&&from.thing.kind==='map'?handover(from,g,pan).c:add(add(spot.pos,spot.r,pan[0]),spot.u,pan[1]);
+      // Exactly: the land the new map is centred on is found on the old map as it lies now, and the old map grows
+      // about the point that takes that land onto the new map's centre. Whatever moved since the new map was asked
+      // for (the slow float of the scene, the last of the zoom) then makes no difference.
+      const A=from.thing.atlas?.aim,B=m.atlas?.aim,ll=m.atlas?.at;let exact=false;
+      if(m.kind==='map'&&from.thing.kind==='map'&&A&&B&&!from.thing.atlas.globe&&!m.atlas.globe&&ll){
+        // The scale too is the maps' own: how many of the sheet's units the same stretch of land takes on each. What the
+        // zoom has not covered of it stays as zoom, so the camera stands exactly where it stood.
+        g=B.k*2**B.z/(A.k*2**A.z);exact=true;
+        const pose=floatOf(from.thing,from.spot,false),t=pose.turn,f=fit(from.thing),tl=A.tilt??.7,n=2**A.z,rad=Math.PI/180;
+        const X=(ll[1]+180)/360*n,Y=(1-Math.asinh(Math.tan(ll[0]*rad))/Math.PI)/2*n,e=(X-A.cx)*A.k*f,q=-(Y-A.cy)*A.k*f;
+        const land=add(add(pose.at,t.slice(3,6),q*Math.cos(tl)),add(t.slice(0,3).map(v=>v*e),t.slice(6,9),-q*Math.sin(tl)));
+        c=sub(land,sub(pose.at,spot.pos).map(v=>v/g));
+      }
+      // Where the first place the old map names stood on the page just before, and where the new map puts it just after.
+      const named=m.kind==='map'&&from.thing.kind==='map'&&from.thing.atlas.places?.[0],again=named&&m.atlas.places?.find(p=>p.label===named.label),onPage=(node,v)=>{const pose=floatOf(node.thing,node.spot,false),k=fit(node.thing),t=pose.turn;return screenOf(add(add(add(pose.at,t.slice(0,3),v[0]*k),t.slice(3,6),v[1]*k),t.slice(6,9),(v[2]||0)*k))};
+      const before=named&&onPage(from,named.xyz);
+      const centre=add(add(spot.pos,spot.r,pan[0]),spot.u,pan[1]);
+      from.thing.carry={g,c,o:spot.pos};eye=add(spot.pos,sub(eye,c),g);speed=speed.map(v=>v*g);
+      // The point the camera looked at goes where the scaling takes it, and the camera keeps looking at it from as far.
+      if(exact){const rest=zoom-Math.log(g),off=sub(centre,c).map(v=>v*g),p=[off[0]*spot.r[0]+off[1]*spot.r[1]+off[2]*spot.r[2],off[0]*spot.u[0]+off[1]*spot.u[1]+off[2]*spot.u[2]].map(v=>clamp(v,-2.2,2.2));zoom=zoomTo=rest;pan=[...p];panTo=[...p]}
+      else{zoom=zoomTo=0;pan=[0,0];panTo=[0,0]}
+      if(named)lastSwap={label:named.label,before,after:again?onPage(to,again.xyz):null,spans:[from.thing.atlas.span,m.atlas.span],g};
       // The river goes along: seen from where the viewer now is, it has not moved.
       for(let i=0;i<SPINE;i++)spine[i]=add(spot.pos,sub(spine[i],c),g);
     }
@@ -1208,6 +1280,8 @@ void main(){
   function drawPhoto(node,show,basis){
     const m=node.thing;
     if(!m.photo||show<=0)return;
+    // A picture rebuilt in 3D is worn by its solid; it stands beside it only as a small plate, never as a backdrop.
+    if(m.kind==='solid'&&m.solid?.picture&&!plated(m))return;
     const pose=floatOf(m,node.spot,m.behind),box=boxOf(m),cut=cutOf(m,box);
     gl.useProgram(pane.program);lensOf(pane,basis);
     load(pane,'AT',sub(pose.at,eye));load(pane,'TURN',pose.turn);load(pane,'BOX',box);load(pane,'CUT',cut);
@@ -1281,11 +1355,19 @@ void main(){
   }
   // Real parts of a machine, sharing depth with everything else on the stage.
   function drawChart(node,show,basis){
-    const m=node.thing;if(m.kind!=='map'||!m.chart2||show<=.01||!chartP.ready)return;
-    const pose=floatOf(m,node.spot,false);gl.useProgram(chartP.program);lensOf(chartP,basis);
+    const m=node.thing;if(m.kind!=='map'||show<=.01)return;
+    const pose=floatOf(m,node.spot,false),scale=(m.flat?1:fit(m)*(m.size||1))*(m.carry&&!m.photo?m.carry.g:1);
+    if(m.grid&&groundP.ready){
+      gl.useProgram(groundP.program);lensOf(groundP,basis);load(groundP,'AT',sub(pose.at,eye));load(groundP,'TURN',pose.turn);load(groundP,'FIT',scale);load(groundP,'SHOW',show);gl.uniform2i(groundP.at('G'),...m.gridN);
+      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,m.grid);gl.uniform1i(groundP.at('GRID'),0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,m.paint);gl.uniform1i(groundP.at('PAINT'),1);gl.activeTexture(gl.TEXTURE0);
+      gl.disable(gl.DEPTH_TEST);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.TRIANGLES,0,(m.gridN[0]-1)*(m.gridN[1]-1)*6);
+    }
+    if(!m.chart2||!chartP.ready)return;gl.useProgram(chartP.program);lensOf(chartP,basis);
     load(chartP,'AT',sub(pose.at,eye));load(chartP,'TURN',pose.turn);load(chartP,'FIT',(m.flat?1:fit(m)*(m.size||1))*(m.carry&&!m.photo?m.carry.g:1));load(chartP,'SHOW',show);load(chartP,'TIME',clock);gl.uniform1i(chartP.at('P'),m.chartP);
+    // Widths are page pixels: on a dense screen they take more of its pixels, and on a small one they are a little stronger.
+    load(chartP,'PX',[W,H]);load(chartP,'THICK',W/Math.max(1,canvas.clientWidth)*(Math.min(canvas.clientWidth,canvas.clientHeight)<560?1.15:1));
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,m.chart2);gl.uniform1i(chartP.at('LN'),0);
-    gl.disable(gl.DEPTH_TEST);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.uniform1i(chartP.at('DOTS'),0);load(chartP,'COVER',0);gl.drawArraysInstanced(gl.LINE_STRIP,0,m.chartP,m.chartN);
+    gl.disable(gl.DEPTH_TEST);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);load(chartP,'COVER',0);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,m.chartP*2,m.chartN);
   }
   // A painting's frame, of the river's own threads, drawn round it as it arrives.
   function drawFrame(node,show,basis){
@@ -1362,6 +1444,19 @@ void main(){
     gl.uniform1i(solid.at('ROD'),0);send();gl.drawArraysInstanced(gl.TRIANGLES,0,6,spots.length);
     gl.depthMask(false);if(fine)gl.enable(gl.DEPTH_TEST);
   }
+  // A free solid thing: its program marches it as real surfaces in this same space, with the stage's light and depth.
+  // When the frames grow slow, the stage's thrift lowers its steps and shadows first.
+  // A rebuilt picture stands at about the size the picture had: its frame's height fills what a thing's height may.
+  const solidScale=m=>SOLID/m.solid.size;
+  function sdfDraw(m,spot,show,basis){
+    const pose=floatOf(m,spot,false),frame={view:basis,lens:[1/(TAN*W/H),1/TAN],pxu:H/(2*TAN),at:sub(pose.at,eye),turn:pose.turn,fit:fit(m)*solidScale(m),time:clock-m.born,clock,show,quality:clamp(thrift,.5,1),paper:paperNow,rim:tint[2].map(v=>Math.min(1,v)),picture:m.solid.picture&&m.photo||null};
+    const drawn=solids.draw(m.sdf,frame);
+    // Every few frames the stage asks which of its named parts the eye can see; the answer comes a frame or two later.
+    if(drawn&&m===to.thing&&travel>=1&&m.solid.parts.length&&(m.probed=(m.probed||0)+1)%5===0)solids.probe(m.sdf,frame,solids.partsAt(m.sdf,clock-m.born).map(p=>p.at));
+    return drawn;
+  }
+  const early=new Map();
+  function drawSdf(node,show,basis){if(node.thing.kind==='solid'&&show>.01&&node.thing.sdf?.ready)sdfDraw(node.thing,node.spot,show,basis)}
   function drawCrowd(basis,count){
     const p=crowd?.p;if(!p?.ready)return;
     // A sculpture being left fades where it stands, in its own program.
@@ -1377,8 +1472,8 @@ void main(){
       load(p,'AT'+i,sub(pose.at,eye));load(p,'TURN'+i,pose.turn);load(p,'FIT'+i,(m.flat?1:fit(m)*(m.size||1))*(carry&&!m.photo?carry.g:1));
       const cut=m.photo?cutOf(m,box):[0,0,1,1],deep=m.part&&m.kind==='photo';load(p,'BOX'+i,box);load(p,'CUT'+i,cut);
       if(m.kind==='photo'){gl.uniform1i(p.at('DEEP'+i),deep?1:0);if(deep){const l=layersOf(m,box,cut);load(p,'PART'+i,m.part);load(p,'FORE'+i,l.fore);load(p,'REAR'+i,l.rear);load(p,'LIFT'+i,l.lift)}}
-      const settled=m.flat||m.kind==='model'||m.kind==='mech'||m.kind==='marks'?i?smooth((travel-.62)/.38):1-smooth(travel/.25):0;
-      load(p,'VEIL'+i,veil[i]*(m.kind==='cut'?1-settled:m.flat?1-.93*settled:m.kind==='model'?1-(m.model?.graph?1:.74)*settled:m.kind==='mech'?1-.56*settled:m.kind==='marks'?1-.62*settled:1));
+      const settled=m.flat||m.kind==='model'||m.kind==='mech'||m.kind==='solid'||m.kind==='marks'?i?smooth((travel-.62)/.38):1-smooth(travel/.25):0;
+      load(p,'VEIL'+i,veil[i]*(m.kind==='cut'?1-settled:m.flat?1-.93*settled:m.kind==='model'?1-(m.model?.graph?1:.74)*settled:m.kind==='mech'?1-.56*settled:m.kind==='solid'?1-.8*settled:m.kind==='marks'?1-.62*settled:1));
       gl.uniform3fv(p.at('TONE'+i+'[0]'),(m.worn||m.tones).flat());gl.uniform4fv(p.at('DATA'+i+'[0]'),m.data);
       gl.uniform1i(p.at('FLOW'+i),m.kind==='form'?1:0);treated(p,m,i);
       if(m.kind==='marks'){
@@ -1490,6 +1585,8 @@ void main(){
     const strength=thrift;
     if(travel<1&&from.thing!==to.thing)drawSolid(from,1-smooth(travel/.35),basis);
     drawSolid(to,smooth((travel-.72)/.28),basis);
+    if(travel<1&&from.thing!==to.thing)drawSdf(from,1-smooth(travel/.45),basis);
+    drawSdf(to,smooth((travel-.5)/.5),basis);
     if(travel<1&&from.thing!==to.thing)drawMarks(from,1-smooth(travel/.4),basis,raw);
     drawMarks(to,smooth((travel-.55)/.45),basis,raw);
     if(travel<1&&from.thing!==to.thing)drawMech(from,1-smooth(travel/.35),basis);
@@ -1516,7 +1613,7 @@ void main(){
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     const soft=(src,out,d,cut)=>pass(blur,out,()=>{bind(blur,'IMG',src.tex,0);load(blur,'D',d);load(blur,'CUTOFF',cut);load(blur,'MATTE',src===targets.main?matte:0)});
-    const {main,a,b,c,d}=targets;matte+=((travel>.4?to.thing.kind==='cut'?.94:to.thing.kind==='mech'?.72:to.thing.kind==='marks'?.66:to.thing.part?.72*(to.thing.rise||0):0:0)-matte)*Math.min(1,raw*3);
+    const {main,a,b,c,d}=targets;matte+=((travel>.4?to.thing.kind==='cut'?.94:to.thing.kind==='mech'||to.thing.kind==='solid'?.72:to.thing.kind==='marks'?.66:to.thing.part?.72*(to.thing.rise||0):0:0)-matte)*Math.min(1,raw*3);
     soft(main,a,[1/a.w,0],.22);soft(a,b,[0,1/a.h],0);soft(b,c,[1/c.w,0],0);soft(c,d,[0,1/c.h],0);
     pass(last,null,()=>{
       bind(last,'IMG',main.tex,0);bind(last,'GLOW',b.tex,1);bind(last,'WIDE',d.tex,2);
@@ -1583,6 +1680,20 @@ void main(){
     // A moving body, for its name; and the moment its story has reached.
     // Names of the parts of a machine that can be seen now, at most five.
     mechLabels(){const m=to.thing;if(m.kind!=='mech'||travel<1||!m.mech?.model||!mechs)return [];if(m.labelsAt!==clock){m.labelsAt=clock;m.labels=mechs.labels(m.mech,{width:canvas.clientWidth,height:canvas.clientHeight,project:v=>this.onShape(v)})}return m.labels},
+    // A named part of a solid thing on the page, where it is now; none while something stands between it and the eye.
+    solidPart(i){
+      const m=to.thing;if(m.kind!=='solid'||travel<1||!m.sdf?.ready)return null;
+      const s=m.solid,part=solids.partsAt(m.sdf,clock-m.born)[i];if(!part||m.sdf.seen?.[i]===0)return null;
+      const r=solidScale(m),v=part.at.map(x=>x*r),pose=floatOf(m,to.spot,false),t=pose.turn,k=fit(m);
+      return screenOf(add(add(add(pose.at,t.slice(0,3),v[0]*k),t.slice(3,6),v[1]*k),t.slice(6,9),v[2]*k));
+    },
+    // Whether a scene's program compiles: true, false while it does, {error} when it cannot. Asked early, so that
+    // the program is ready when its step comes; the few asked last are kept.
+    solidState(scene){
+      if(!solids||!scene)return {error:'this page cannot draw solids'};
+      let h=early.get(scene);if(!h){h=solids.prepare(scene);early.set(scene,h);if(early.size>6){const [k,o]=early.entries().next().value;early.delete(k);o.release()}}
+      return h.failed||h.ready;
+    },
     onBody(i){
       const m=to.thing;if(m.kind!=='model'||travel<1)return null;
       const b=pose3d(m).list[i],p=this.onShape(b);
@@ -1642,8 +1753,10 @@ void main(){
     reach(amount,px,py){
       gripped=performance.now();
       const z=Math.min(1.3,Math.max(-.8,zoomTo+amount)),keep=under(px,py),ratio=Math.exp(zoomTo-z);
-      if(z<=0)panTo=[0,0];
-      else if(amount>0){if(keep)panTo=panTo.map((v,i)=>clamp(keep[i]+(v-keep[i])*ratio,-2.2,2.2))}
+      // A map keeps where the hand has moved it; going closer keeps the land under the fingers where it is.
+      const map=to.thing.kind==='map';
+      if(z<=0&&!map)panTo=[0,0];
+      else if(amount>0||map){if(keep)panTo=panTo.map((v,i)=>clamp(keep[i]+(v-keep[i])*ratio,-2.2,2.2))}
       else panTo=panTo.map(v=>v*Math.max(0,z/Math.max(zoomTo,1e-3)));
       zoomTo=z;return z;
     },
@@ -1657,7 +1770,15 @@ void main(){
       const q=under(px,py);
       if(q)door=[clamp(q[0]-shift(to.thing),-1.6,1.6),clamp(q[1]-lift(to.thing),-1.1,1.1)];
     },
-    get zoom(){return zoom},get orbit(){return [...orbit]},get gripped(){return performance.now()-gripped<900},
+    get zoom(){return zoom},get zoomTo(){return zoomTo},get steady(){return Math.abs(zoom-zoomTo)<.004&&Math.abs(pan[0]-panTo[0])<.002&&Math.abs(pan[1]-panTo[1])<.002},
+    // Where the middle of the view lies on the page: the point the viewer is closest to.
+    get centre(){return screenOf(add(add(to.spot.pos,to.spot.r,panTo[0]),to.spot.u,panTo[1]))},
+    // Where on the page the land lies that the next, closer or further map will be centred on (see handover).
+    get handoff(){return screenOf(handover(to,Math.exp(zoomTo),panTo).x)},
+    // The last time one map took the place of another: where its first named place stood on the page before and after.
+    get lastSwap(){return lastSwap},
+    // A map is moved by the hand: the land under the fingers follows them.
+    slide(dx,dy){gripped=performance.now();const k=2*TAN*FOCUS*.86*Math.exp(-zoom)/canvas.clientHeight;panTo=[clamp(panTo[0]-dx*k,-2.2,2.2),clamp(panTo[1]+dy*k,-2.2,2.2)]},get orbit(){return [...orbit]},get gripped(){return performance.now()-gripped<900},
     get door(){return screenOf(doorPlace())},
     hurry(){if(travel<1)paceTo=Math.max(paceTo,2.6)},
     point(x,y){pointer=[clamp(x*2-1,-1,1),clamp(1-y*2,-1,1)]},
