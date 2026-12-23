@@ -24,7 +24,7 @@ function models({debug=false}={}){
   function role({name,model:named,effort='low',system,lasting=false,limit=14,web=false}){
     const which=()=>chosen(name,typeof named==='function'?named():named);
     let history=[],used=0;
-    async function ask(input,{signal,text=()=>{},status=()=>{}}={}){
+    async function ask(input,{signal,text=()=>{},status=()=>{},effort:wanted=effort}={}){
       if(closed)throw Error('Channel closed');
       signal?.throwIfAborted();
       const api=await connect(),started=performance.now(),id=which(),opus=/^claude-opus-/.test(id);
@@ -38,7 +38,7 @@ function models({debug=false}={}){
           const stream=api.beta.messages.stream({
             model:id,max_tokens:32000,system,messages,
             cache_control:{type:'ephemeral'},
-            output_config:{effort},
+            output_config:{effort:wanted},
             ...(web?{tools:[{type:'web_search_20260318',name:'web_search',max_uses:3}]}:{}),
             ...(container?{container}:{}),
             // A declined request is taken up by another model in the same call.

@@ -13,9 +13,10 @@ import {codex as codexWriter,anthropic} from '../extensions/writers/index.js';
 const {models:codex}=codexWriter,{models:claude}=anthropic;
 import {gallery,measure} from '../extensions/pictures/index.js';
 import {source as openSource} from '../extensions/live/index.js';
-import {configure} from './entrypoints.js';
-import {extensionsOf} from './extensions.js';
+import {configure,tableWith} from './entrypoints.js';
+import {extensionsOf,load} from './extensions.js';
 import {channel} from './channel.js';
+import * as reserve from './reserve.js';
 import {helpers} from '../extensions/builders/drivers/shape.js';
 import {coloursSource} from './look.js';
 import {library as solidLibrary} from '../extensions/builders/drivers/solids.js';
@@ -28,19 +29,23 @@ const webapp=join(import.meta.dirname,'..','..','webapp');
 const free=(folder,stem)=>{for(let n=1;;n++){const name=stem+(n>1?'-'+n:'')+'.html';if(!fs.existsSync(join(folder,name)))return name}};
 // llm: who writes, "codex", "claude" or "api" (an endpoint of the owner's choice: then models and names come along). connect opens a live source from the
 // configuration; tests give their own.
-async function start({port=0,debug=false,depth=true,data,downloads:given,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource,outline,say,transit,reach,extensions}={}){
+async function start({port=0,debug=false,depth=true,data,downloads:given,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource,outline,say,transit,reach,extensions,configDir}={}){
   names??={};const since=Date.now();
   // reach: the outside services with the owner's changes ("entrypoints" of the configuration); every part asks through it.
-  reach??=configure(config.entrypoints);
+  // The owner's drivers of code, when nobody loaded them yet (aimmerse loads them before it starts this); configDir: where the configuration lies.
+  const loaded=reach&&extensions?{drivers:[],declares:[]}:await load(config.extensions,{from:configDir??process.cwd()});
+  for(const why of loaded.refused||[])console.error('A driver is left out: '+why);
+  reach??=configure(config.entrypoints,tableWith(loaded.declares));
   // The abilities of the engine and their drivers, with the owner's "extensions"; the writer may tweak them per run.
-  extensions??=extensionsOf(reach,config.extensions);
+  extensions??=extensionsOf(reach,config.extensions,{loaded});
   // Where a kept journey goes: the folder given, $AIMMERSE_DOWNLOADS, or the usual Downloads.
   const downloads=()=>given||process.env.AIMMERSE_DOWNLOADS||join(homedir(),'Downloads');
   if(data!==undefined)home.use(data);
   if(memory===undefined)memory=home('last.json');
   // The map's tiles come only from the hosts the map's drivers declared.
   atlas??=tiles({reach,fetcher:guard(reach,['openfreemap','terrain'])});
-  models??=(llm==='claude'?claude:codex)({debug});
+  // The writers' process starts now, while the browser is still opening. Nothing is asked and nothing is spent by it.
+  if(!models){models=(llm==='claude'?claude:codex)({debug});Promise.resolve(models.boot?.()).catch(()=>{})}
   pictures??=gallery({also:config.mcp?.imageHosts,keys:config.keys,reach,extensions});
   // A source that does not answer in time is left out; the flow goes on air without it.
   // Sources the owner has prepared, with whatever access they need. When the
@@ -87,7 +92,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   function publish(event,data){
     if(event!=='pulse'){
       for(const c of clients)write(c,event,data);
-      if(event==='patch'&&data.patch.done)save();
+      if(event==='patch'&&['done','shape','model','solidScene','mechanism'].some(k=>data.patch[k])||['turn','again','drop'].includes(event))save();
       if(event==='look'&&looks)try{fs.mkdirSync(dirname(looks),{recursive:true});fs.writeFileSync(looks,JSON.stringify(data))}catch{}
       return;
     }
@@ -146,19 +151,22 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   const looks=memory&&join(dirname(memory),'look.json');let look;
   try{look=looks&&JSON.parse(fs.readFileSync(looks,'utf8'))}catch{}
   const flow=channel({models,pictures,publish,source,info,debug,names,look,references:config.references,openSource:opened,transit,reach,extensions});
-  // The next visit opens inside the last one instead of on an empty screen.
+  // The next visit opens with what was ready and never seen, instead of on an empty screen (reserve.js).
+  // Which of them come back is known when the first page says its language; until then the file is left as it is.
+  let over=false,rest=null;
   function save(){
-    if(!memory)return;
-    const steps=flow.snapshot().steps.filter(s=>s.done&&!s.place&&!s.card&&(s.photo||s.shape||s.model||s.map||s.fig||s.things?.length)).slice(-9)
-      .map(s=>({...s,addresses:[s.photo?.id,...(s.things||[]).map(t=>t.picture)].filter(Boolean).map(id=>pictures.address(id)).filter(Boolean)}));
-    if(steps.length<3)return;
-    try{fs.mkdirSync(join(memory,'..'),{recursive:true});fs.writeFileSync(memory,JSON.stringify(steps))}catch{}
+    if(!memory||over||!rest)return;
+    const {last,brief,...now}=flow.reserve(),kept=reserve.pack({...now,rest},{version,brief,address:id=>pictures.address?.(id)});
+    // Until something of this run has been seen, the end of the last one is still the end.
+    if(!now.seen.length)kept.seen=last;
+    reserve.write(memory,kept);
   }
-  if(memory)try{
-    const saved=JSON.parse(fs.readFileSync(memory,'utf8'));
-    const ready=saved.filter(s=>{try{s.addresses.forEach(a=>pictures.adopt(a));delete s.addresses;return true}catch{return false}});
-    flow.restore(ready);
-  }catch{}
+  function reopen(language){
+    if(!memory||rest)return;
+    const kept=reserve.unpack(reserve.read(memory),{version,language:language?.slice(0,2)==='ru'?'ru':'en',adopt:a=>pictures.adopt(a),stored:a=>pictures.stored?.(a)??true});rest=kept.rest;
+    // With a first line given, that line is the start: what was kept gives way to it, as to any line.
+    if(!first)flow.restore(kept);
+  }
   let origin;
   async function handle(req,res){
     const end=status=>res.writeHead(status).end();
@@ -181,10 +189,11 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
       if(path.startsWith('cut/')){const part=outline.file(path.slice(4));return part?res.writeHead(200,{'Content-Type':part.type,'Content-Length':part.data.length,'Cache-Control':'private, max-age=86400'}).end(part.data):end(404)}
       if(path==='live'){
         res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8'});
+        const lang=/^[a-z]{2}(-[A-Z]{2})?$/.test(url.searchParams.get('lang')||'')?url.searchParams.get('lang'):undefined;reopen(lang);
         clients.add(res);res.on('error',()=>{});
         res.on('close',()=>{clients.delete(res);if(!clients.size)flow.disconnect()});
         write(res,'hello',{...flow.snapshot(),build,cut,depth:relief});
-        if(clients.size===1)flow.connect(/^[a-z]{2}(-[A-Z]{2})?$/.test(url.searchParams.get('lang')||'')?url.searchParams.get('lang'):undefined);
+        if(clients.size===1)flow.connect(lang,{quiet:!!first});
         // A prompt given on the command line is said once, when the first viewer is there to see the answer.
         if(first){const text=first;first=null;flow.say(text)}
         return;
@@ -290,7 +299,10 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
       const did=await flow.act({kind:String(body.kind||''),id:body.id,thing:typeof body.thing==='string'?body.thing:undefined,index:body.index,basket:body.basket,what:words(body.what),around:words(body.around),where:words(body.where),point:Array.isArray(body.point)&&body.point.length===2&&body.point.every(Number.isFinite)?body.point:undefined});
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(did||{}));
     }
-    if(path==='air'){flow.air(body.id,body.language);return end(204)}
+    if(path==='air'){flow.air(body.id,body.language);save();return end(204)}
+    // The page's screen, measured coarsely: its shape, touch or pointer, how many words and names fit, less motion.
+    // Only known values pass (viewer.js); it is told to the writers and never kept.
+    if(path==='viewer'){flow.viewer?.(body);return end(204)}
     // The page's graphics card could not compile a solid thing: its builder mends it once.
     if(path==='solid'){flow.unbuilt(body.id,typeof body.error==='string'?body.error:'');return end(204)}
     // Something did not work for the viewer: the writers hear of it, in a few words.
@@ -313,7 +325,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   origin='http://127.0.0.1:'+server.address().port;
   const beat=setInterval(()=>{for(const c of clients)c.write(': on air\n\n')},12000);
   return {url:origin+prefix,flow,close(){
-    clearInterval(beat);flow.close();pictures.close?.();for(const c of clients)c.end();server.close();server.closeAllConnections();
+    clearInterval(beat);save();over=true;flow.close();pictures.close?.();for(const c of clients)c.end();server.close();server.closeAllConnections();
   }};
 }
 export {start};

@@ -302,7 +302,7 @@
       const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:photo.crop?await detail(photo):await Promise.all([fetchPicture(photo.id).then(b=>printed(photo.id,b,photo.work)),(step.versus?null:photo.work&&photo.part?outline(photo.id,photo.part,6000).then(m=>m&&!boxy(m,photo.part)?m:null).then(m=>m||outline(photo.id)):outline(photo.id))]);
       // A curtain scene is never lifted into layers: its two pictures stand in one pane.
       const scene=photo.part!==false&&!step.versus&&(mask||photo.work&&photo.part)&&!form&&!shredded(mask)?await layered(bitmap,mask,photo).catch(()=>null):null;
-      if(step.photo?.id===photo.id){const own=step.image={id:photo.id,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air),frame:(photo.work||plateFor(step))&&!photo.logo?frameOf(bitmap,riverOf(step),photo.work?0:({left:1,right:-1})[(look.mine?.includes('textPlace')?null:step.frame?.text)||C.worn(look,step).textPlace]||0):undefined};if(!form&&!own.frame)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(!form&&!photo.logo&&!photo.crop)depthOf(photo.id).then(d=>{if(d&&step.image===own)own.depth=d;else d?.close?.()});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
+      if(step.photo?.id===photo.id){const own=step.image={id:photo.id,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air),frame:step.open&&!(step.open.form||step.build||step.solid||step.shape||step.model||step.fig)&&!photo.logo&&!step.versus?step.open.frame:(photo.work||plateFor(step))&&!photo.logo?frameOf(bitmap,riverOf(step),photo.work?0:({left:1,right:-1})[(look.mine?.includes('textPlace')?null:step.frame?.text)||C.worn(look,step).textPlace]||0):undefined};if(!form&&!own.frame)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(!form&&!photo.logo&&!photo.crop)depthOf(photo.id).then(d=>{if(d&&step.image===own)own.depth=d;else d?.close?.()});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
     }catch(error){if(photo.crop)console.warn('detail',error?.message);if(step.photo?.id===photo.id)step.photo=null}
     finally{if(step.loading===photo.id)step.loading=null}
   }
@@ -368,7 +368,13 @@
     if(!s.fig||s.fig.kind==='share')return;
     const key=[s.shown?.form,(s.shown?.path||[]).map(n=>n.n).join('/'),Math.round(innerWidth/40),Math.round(innerHeight/40),language].join('|');
     // A figure on the screen that is laid out anew (another size of window, another form) is built anew where it stands.
-    if(s.chart?.key!==key){if(s.chart&&now?.step===s)s.fresh=true;const show=amounts(s.fig);s.fig.show=(v,u)=>u===undefined?show(v):amounts(s.fig,u)(v);s.chart=Object.assign(laid(s),{key})}
+    if(s.chart?.key!==key){
+      const show=amounts(s.fig),same=s.chart?.key.split('|').toSpliced(2,2).join()===key.split('|').toSpliced(2,2).join();s.fig.show=(v,u)=>u===undefined?show(v):amounts(s.fig,u)(v);
+      const chart=Object.assign(laid(s),{key,sign:key});
+      // Only the window is another: the same marks move to their new places at once, and their names (sign) stay who they are.
+      if(s.chart&&now?.step===s){if(same&&now.thing?.chart===s.chart&&stage.remark(now.thing,chart)){chart.sign=s.chart.sign;s.chart=chart;cast.refigure(s)}else s.fresh=true}
+      s.chart=chart;
+    }
     return s.chart;
   }
   // A figure that plays is laid out at the moment it has reached (fig.pos, 0 at first).
@@ -379,7 +385,7 @@
     const f=s.fig,dt=Math.min(.1,(t-(f.ticked??t))/1000);f.ticked=t;
     if(!f.played&&!paused&&!stage.busy&&stage.rest>1.2&&now.thing?.kind==='marks'){f.pos=Math.min(f.frames.length-1,(f.pos??0)+dt/1.6);if(f.pos>=f.frames.length-1)f.played=true}
     if(f.pos===f.drawn||!s.chart||now.thing?.kind!=='marks')return;
-    f.drawn=f.pos;const c=Object.assign(laid(s),{key:s.chart.key});
+    f.drawn=f.pos;const c=Object.assign(laid(s),{key:s.chart.key,sign:s.chart.sign});
     if(stage.remark(now.thing,c)){s.chart=c;cast.refigure(s)}else{s.chart=null;s.fresh=true}
   }
   function redraw(step){step.fresh=true;step.view=(step.view||0)+1;keep(step);cast.tip()}
@@ -467,10 +473,19 @@
   const sized=s=>{const k=sizes[s.frame?.picture]||1,side=(look.mine?.includes('textPlace')?null:s.frame?.text)||C.worn(look,s).textPlace;return k>1&&side!=='left'&&side!=='right'?1:k};
   // The real photograph stands as a plate beside a machine, and beside any built thing whose writer asked for it.
   const plateFor=s=>(s.frame?.photo==='plate'||!!(s.mech||s.mechanism||s.solidOf==='picture'&&s.solidScene?.picture)&&s.frame?.photo!=='behind')&&!!s.photo&&!s.photo.lent&&!s.photo.logo&&!s.list;
-  const thing=s=>stage.make({size:sized(s),frame:s.image?.frame,arrive:s.arrive,plate:plateFor(s),place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.versus?null:s.image?.mask,depth:s.image?.depth,scene:s.versus?null:s.image?.scene,second:curtained(s)?s.image.second.bitmap:undefined,core2:s.versus?.photo?.core,depth2:curtained(s)?s.image.depth2:undefined,work:!!s.photo?.work,plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:s.shape,model:s.model,solid:s.solidScene,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
+  // The first step of an answer is on air before it has anything to show: its sentence, and the frame of the river's
+  // threads held open where the picture will stand. What comes then grows inside it; if nothing does, the frame goes
+  // back into the river and the sentence stands on the river alone.
+  const answers=s=>!self.FLOW_JOURNEY&&!!s.first&&!!s.say&&!s.card&&!s.place&&!s.things&&!s.detail&&!s.sought&&!s.again&&!visible(s);
+  function opened(s){
+    if(settled(s))return stage.make({color:s.color,river:s.river});
+    if(!s.open){const c=new OffscreenCanvas(48,32),x=c.getContext('2d');x.fillStyle=s.color||'#8a8a84';x.fillRect(0,0,48,32);s.open={form:s.formed,frame:frameOf(c,riverOf(s))}}
+    return stage.make({open:true,ratio:1.5,px:[4800,3200],frame:s.open.frame,work:!!s.work,size:sized(s),arrive:s.arrive,river:s.river,flow:riverOf(s),color:s.color});
+  }
+  const thing=s=>stage.make({size:sized(s),frame:s.image?.frame,arrive:s.arrive,plate:plateFor(s),place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.versus?null:s.image?.mask,depth:s.image?.depth,scene:s.versus||s.solidScene?.picture?null:s.image?.scene,second:curtained(s)?s.image.second.bitmap:undefined,core2:s.versus?.photo?.core,depth2:curtained(s)?s.image.depth2:undefined,work:!!s.photo?.work,plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:s.shape,model:s.model,solid:s.solidScene,pictureMarks:s.solidScene?.picture?s.photo?.marks?.map(m=>m.at):undefined,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
   // A curtain stands only between a photograph and its second picture, both here, with nothing built in front.
   const curtained=s=>!!(s.versus&&s.image?.second&&s.image.second.id===s.versus.photo?.id&&!s.fig&&!s.shape&&!s.model&&!s.solidScene&&!s.mechanism);
-  const same=(s,t)=>(t.photo2?1:0)===(curtained(s)?1:0)&&t.shape===s.shape&&t.model===s.model&&t.solid===s.solidScene&&t.mechanism===(s.bare?undefined:s.mechanism)&&t.atlas===s.atlas&&t.image===s.image?.bitmap&&(s.fig?.kind==='share'||!s.fig?t.fig===s.fig:t.chart===chartOf(s));
+  const same=(s,t)=>(t.photo2?1:0)===(curtained(s)?1:0)&&t.shape===s.shape&&t.model===s.model&&t.solid===s.solidScene&&t.mechanism===(s.bare?undefined:s.mechanism)&&t.atlas===s.atlas&&t.image===s.image?.bitmap&&(s.fig?.kind==='share'||!s.fig?t.fig===s.fig:chartOf(s)===t.chart); // asked first: it may lay the figure out anew on the thing itself
 
   // The channel never stops, so nothing may pile up: a scene that can no longer
   // be returned to gives back its pictures and is let go.
@@ -495,7 +510,7 @@
     // The sentence leaving goes from where it stood, before the new scene is dressed.
     if(cast.step!==s)cast.leave();
     wear();
-    stage.setDoor(s.photo?.door);now.placed=!!s.photo?.door||!s.photo;
+    stage.setDoor(s.photo?.door);now.placed=!!s.photo?.door||!s.photo;now.open=!!m.open;
     if(cast.step!==s){setTimeout(()=>{if(now?.step===s&&cast.step!==s)cast.speak(s)},s.card||s.again?500:1250)}
     taking.draw();
     if(!s.again)post('air',{id:s.id,language}).catch(()=>{});
@@ -590,7 +605,7 @@
     if(now?.step){
       if(!now.placed&&now.step.photo?.door){stage.setDoor(now.step.photo.door);now.placed=true}
       cast.annotate(now.step);
-      if(next&&rest>1800)cast.door(next);
+      if(next&&rest>1800&&!now.open)cast.door(next);
     }
     // New things in a place, as soon as they are here.
     // A closer map takes over only when the view has come to rest where it was built for, so nothing jumps.
@@ -598,6 +613,21 @@
       now.better??=thing(now.step);
       if(stage.go(now.better,{stay:true,speed:now.step.atlas?1.25:1.7,absorb:!!now.step.atlas})){now.thing=now.better;now.better=null;now.step.fresh=false}
       return;
+    }
+    // The frame is held open until the picture or the form is here, or it is known that none will come (three quarters of
+    // a minute at most). Only then does the scene's reading time begin. The viewer may always go on.
+    if(now?.open){
+      const s=now.step;if(visible(s)||settled(s)||t-now.at>45000){
+        if(rest<250)return;
+        const none=!visible(s);if(none&&!now.better)trail('bare',s.id);
+        // A form sculpted meanwhile, only so that the scene should not be empty, gives way to a picture that was first.
+        if(!none&&s.image&&!s.shape&&s.form&&!s.open.form)s.form=null;
+        if(now.better&&!none&&!same(s,now.better)){stage.drop(now.better);now.better=null}
+        now.better??=none?stage.make({color:s.color,river:s.river}):thing(s);
+        if(stage.go(now.better,{stay:true})){now.thing=now.better;now.better=null;now.open=false;now.bare=none;stage.setDoor(s.photo?.door);Object.assign(log.steps.at(-1),{kind:now.thing.kind,photo:!!s.image})}
+        return;
+      }
+      if(!impatient)return;
     }
     // Something about the present step arrived late: it grows into it in place.
     if(now?.step&&visible(now.step)&&!same(now.step,now.thing)&&rest>700&&(now.step.card||rest<reading(now.step)-900&&!now.grown||now.step.solidScene&&now.thing.solid!==now.step.solidScene)){
@@ -615,23 +645,29 @@
       if(built(next)||next.shape||next.model||next.solidScene||next.atlas||next.map){next.photo=null;next.image=null}
       else{queue.shift();return}
     }
-    const due=now?.step?reading(now.step):now?.words?500:0,late=rest-due;
+    const due=now?.step?reading(now.step):now?.words?250:0,late=rest-due;
     // A sentence without a picture is no scene. One that will never have any is
     // left out; one that is still being made lets a finished one go first.
-    if(settled(next)&&!visible(next)&&!next.card){trail('shift',next.id,next.photo===null);queue.shift();return}
-    if(!visible(next)&&!next.card&&!next.sought&&late>(now?.words?3000:2600)){const i=queue.findIndex(s=>settled(s)&&(visible(s)||s.card));if(i>0){queue.unshift(...queue.splice(i,1));return}}
+    if(settled(next)&&!visible(next)&&!next.card&&!answers(next)){trail('shift',next.id,next.photo===null);queue.shift();return}
+    // Four seconds past its time, anything that has something to show goes first, its photograph still to come: it grows
+    // where it stands. The steps of one answer keep their order for those four seconds. What was passed keeps its turn
+    // and holds nobody up again; one passed five times will not come. A saved journey keeps the order it was saved in.
+    if(!visible(next)&&!next.card&&!next.sought&&!answers(next)&&late>(next.passed?0:now?.words?3000:2600)){
+      const long=next.passed||late>4000,i=queue.findIndex(s=>(visible(s)||s.card)&&(settled(s)?long||!(s.from==='hand'&&next.from==='hand'):long&&!self.FLOW_JOURNEY));
+      if(i>0){next.passed=(next.passed||0)+1;const [ready]=queue.splice(i,1);if(next.passed>5)queue.shift();queue.unshift(ready);ready.passing=true;return}
+    }
     // Words, or the last picture, stay until there is something to become.
-    const ready=settled(next)&&(visible(next)||next.card)||visible(next)&&late>(now?.words?0:2600)||late>45000&&!!next.list;
-    if(!ready)return;
+    const ready=settled(next)&&(visible(next)||next.card)||visible(next)&&late>(now?.words||next.passing?0:1200)||late>45000&&!!next.list;
+    if(!ready&&!answers(next))return;
     if((late>-5200||impatient)&&(!coming||coming.step!==next||!same(next,coming.thing))){
       if(coming)stage.drop(coming.thing);
-      coming={step:next,thing:thing(next)};
+      coming={step:next,thing:ready?thing(next):opened(next)};
     }
     if(!coming)return;
     const compiled=stage.prepare(coming.thing);stage.hint(coming.thing);
     // A place stays for as long as the viewer wants it; in a saved journey, nobody is there to leave it, so it stays
     // a while longer than a sentence (at least 16 s) and goes. The river goes on.
-    if((late>0&&!paused&&!setup.shown&&!(now?.step?.place&&(!self.FLOW_JOURNEY||rest<Math.max(16000,1.6*reading(now.step))))&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again||next.sought?120:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again||next.sought?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
+    if((late>0&&!paused&&!setup.shown&&!(now?.step?.place&&(!self.FLOW_JOURNEY||rest<Math.max(16000,1.6*reading(now.step))))&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again||next.sought?120:now?.words?250:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again||next.sought?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
   }
   let shown=0,lastFrame=0;
   // Depth: the sentence floats in front of the picture, so it moves a little
@@ -675,7 +711,7 @@
     }
   },250);
   // ---- the connection
-  let live,hidden,build;
+  let live,hidden,build,answering=false; // answering: the viewer has asked, and the first step of the answer is still to come
   function join(){
     if(live)return;
     live=new EventSource('live?lang='+encodeURIComponent(language));
@@ -688,7 +724,8 @@
       build=s.build;era=s.era;if(s.cut)cutMode=s.cut;if(s.depth)depthMode=s.depth;if(s.look){look=s.look;wear()}
       for(const step of s.steps)if(!steps.has(step.id)){steps.set(step.id,step);compileSolid(step);if(step.id>(now?.step?.id??s.air))queue.push(step)}
     });
-    on('step',s=>{steps.set(s.id,s);queue.push(s);compileSolid(s)});
+    on('step',s=>{if(answering&&s.from==='hand'){answering=false;s.first=true;s.formed=!!(s.form||s.shape)} // formed: written with a form of its own, not given one only for want of a picture
+      steps.set(s.id,s);queue.push(s);compileSolid(s)});
     on('patch',({id,patch})=>{
       const s=steps.get(id);if(!s)return;
       Object.assign(s,patch);if(patch.solidScene)compileSolid(s);
@@ -703,7 +740,7 @@
       if((patch.look||patch.brand||patch.world)&&now?.step?.id===id){if(now.step!==s)Object.assign(now.step,{look:s.look,brand:s.brand,world:s.world});wear()}
     });
     on('drop',({id})=>{trail('drop',id);queue=queue.filter(s=>s.id!==id);steps.delete(id);charted.delete(id)});
-    on('turn',e=>{trail('turn',e.after,queue.map(s=>s.id).join());era=e.era;for(const s of queue)if(s.id>e.after)steps.delete(s.id);queue=queue.filter(s=>s.id<=e.after&&!s.again);if(coming){stage.drop(coming.thing);coming=null}});
+    on('turn',e=>{answering=true;trail('turn',e.after,queue.map(s=>s.id).join());era=e.era;for(const s of queue)if(s.id>e.after)steps.delete(s.id);queue=queue.filter(s=>s.id<=e.after&&!s.again&&!s.passed);if(coming){stage.drop(coming.thing);coming=null}});
     on('pulse',line.pulse);
     on('cut',mode=>{cutMode=mode});on('depth',mode=>{depthMode=mode});
     on('look',l=>{look=l;wear()});
@@ -1008,6 +1045,17 @@
     else if(e.key==='ArrowLeft'&&past.length){const s=past.pop();queue.unshift({...s,again:true});impatient=true}
     else if(e.key.length===1&&!e.metaKey&&!e.ctrlKey&&!e.altKey)input.focus();
   });
+  // ---- the screen, told coarsely to the writers: its shape, touch or pointer, how many words of a sentence and how
+  // many names on a thing fit here, and whether less motion is asked. Measured on the page's own sentence; no size leaves it.
+  const finger=matchMedia('(pointer: coarse)');let screenTimer;
+  function tellScreen(){clearTimeout(screenTimer);screenTimer=setTimeout(()=>{
+    const w=innerWidth,h=innerHeight,touch=finger.matches,probe=document.createElement('section');
+    const shape=touch&&Math.min(w,h)<520?(h>=w?'phone-upright':'phone-side'):touch&&Math.min(w,h)<1100?'tablet':w>=1900||w/h>2.1&&h>=600?'wide':'desktop';
+    probe.className='leaf';probe.style.cssText='visibility:hidden;pointer-events:none;transition:none';probe.textContent='the river of light carries one sentence about a thing '.repeat(5);
+    $('air').append(probe);const c=getComputedStyle(probe),size=parseFloat(c.fontSize)||32,lh=parseFloat(c.lineHeight)>size*.8?parseFloat(c.lineHeight):size*1.12,lines=Math.max(1,Math.round(probe.getBoundingClientRect().height/lh));probe.remove();
+    post('viewer',{shape,input:touch?'touch':'pointer',words:Math.min(22,Math.round(50/lines*Math.max(2,Math.min(3,Math.floor(h*.22/lh))))),names:Math.min(Math.max(3,Math.floor(w/150)),Math.floor(h/64),16),calm:still.matches}).catch(()=>{});
+  },500)}
+  if(!self.FLOW_JOURNEY){tellScreen();addEventListener('resize',tellScreen);still.addEventListener('change',tellScreen);finger.addEventListener('change',tellScreen)}
   window.flowStage=stage;
   taking.draw();if(taking.items.length)act('hello',{basket:taking.items}).catch(()=>{});
   join();requestAnimationFrame(frame);

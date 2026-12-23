@@ -28,6 +28,7 @@ const domeDepth=png(128,96,(x,y)=>{const g=Math.round(255*(.05+.9*(.5+.5*Math.co
 const domeUrl='https://i.example.com/dome.png',isDome=id=>Buffer.from(id,'hex').includes('dome');
 // Two photographs of one place for a curtain: the first red, the second blue, so each side is told by its colour.
 const thenUrl='https://i.example.com/then.png',nowUrl='https://i.example.com/now.png',then={data:png(400,300,(x,y)=>[210,70+y*40,50,255]),type:'image/png'},now={data:png(300,400,(x,y)=>[40,90+y*40,215,255]),type:'image/png'};
+const lateUrl='https://i.example.com/late1.png';
 const isPair=(id,w)=>Buffer.from(id,'hex').includes(w);
 // A made-up network of three lines round the middle of the made-up Earth, built as the open map's answer would be.
 const transit=(()=>{
@@ -40,7 +41,9 @@ const transit=(()=>{
   return {known:()=>net,network:async()=>net};
 })();
 const known=new Set(),brought=new Map();
-const pictures={bring:({type,data})=>{const id='own'+String(brought.size+1).padStart(4,'0');brought.set(id,{type,data});known.add(id);return id},search:async q=>q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:q==='square then'?[{id:Buffer.from(thenUrl).toString('hex').slice(-24),url:thenUrl,title:'The square then',author:'A',license:'CC0'}]:q==='square now'?[{id:Buffer.from(nowUrl).toString('hex').slice(-24),url:nowUrl,title:'The square now',author:'B',license:'CC BY'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
+// Searches and forms that wait until a check lets them go: a scene whose picture is long in coming.
+let letGo=()=>{},held=Promise.resolve();const hold=()=>{held=new Promise(r=>{letGo=r})};
+const pictures={bring:({type,data})=>{const id='own'+String(brought.size+1).padStart(4,'0');brought.set(id,{type,data});known.add(id);return id},search:async q=>/^kept back/.test(q)?held.then(()=>[]):q==='late one'?held.then(()=>[{id:Buffer.from(lateUrl).toString('hex').slice(-24),url:lateUrl,title:'The square now, late',author:'A',license:'CC0'}]):q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:q==='square then'?[{id:Buffer.from(thenUrl).toString('hex').slice(-24),url:thenUrl,title:'The square then',author:'A',license:'CC0'}]:q==='square now'?[{id:Buffer.from(nowUrl).toString('hex').slice(-24),url:nowUrl,title:'The square now',author:'B',license:'CC BY'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
   article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>brought.has(id)?{id,own:true}:known.has(id)?{}:null,get:async id=>brought.get(id)||(isDome(id)?tiles:isPair(id,'then')?then:isPair(id,'now')?now:Buffer.from(id,'hex').includes('fish')?fish:picture),mask:async id=>isDome(id)?null:mask};
 let n=0;const heard=[],ordered=[],attached=[];
 const thought=()=>({see:'rye',focus:'Step '+ ++n,say:'A made-up sentence number '+n+' for this check.',color:'#b06a30',door:'x',fig:{kind:'bars',unit:'g',items:[['One',n%7+2],['Two',5]]}});
@@ -63,19 +66,20 @@ const curtain={see:'square then',focus:'The square',say:'The same square, then a
 const dial={see:'rye',focus:'Pancakes',say:'For four people: four eggs.',color:'#d8b070',list:{rows:[['Eggs','4'],['Flour','2 cups']]},dial:{ask:'For how many?',name:'people',min:1,max:12,step:1,at:4}};
 const shop={focus:'Shop',say:'Everything by department.',color:'#5d9a4a',place:{tool:'find',args:{},tabs:[['Bread',{q:'bread'}],['Fruit',{q:'fruit'}],['Fish',{q:'fish'}]],sorts:[['Popular',{sort:'p'}],['Cheap',{sort:'c'}]],basket:true}};
 // Solid things: a chair; a program the graphics card refuses (it passes every check here), and what mends it.
-const chair=JSON.stringify(examples[0]),stillChair=JSON.stringify({...examples[0],spin:0}),broken=JSON.stringify({...examples[0],map:'return vec2(sdSphere(p,.5)+nothere,0.);'});
+const face=JSON.stringify({...examples[3],parts:examples[3].parts.slice(0,1)}),chair=JSON.stringify(examples[0]),stillChair=JSON.stringify({...examples[0],spin:0}),broken=JSON.stringify({...examples[0],map:'return vec2(sdSphere(p,.5)+nothere,0.);'});
 const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){
-  if(name==='solid'){heard.push(['solid',input]);return /^Build: broken/.test(input)?broken:/graphics card could not compile/.test(input)?stillChair:chair}
+  if(name==='solid'){const words=typeof input==='string'?input:input.find(p=>p.type==='text')?.text||'';heard.push(['solid',words]);return /Rebuild the attached picture/.test(words)?face:/^Build: broken/.test(words)?broken:/graphics card could not compile/.test(words)?stillChair:chair}
   // Eye takes the photograph of tiles, whole, without a part to lift; each half of a curtain plainly shows its moment.
   if(name==='eye')return /A dome of tiles|The square (then|now)/.test(JSON.stringify(input))?'{"pick":1,"shows":"yes","core":[500,500],"part":null,"true":"unclear"}':'';
   // A picture of the viewer's own comes as a part beside the words.
   const words=Array.isArray(input)?input.find(p=>p.type==='text')?.text||'':input;if(Array.isArray(input))attached.push([name,input.find(p=>p.type==='localImage')?.path]);
   const r=(name==='hand'||name==='mind')&&words[0]==='{'?JSON.parse(words):{};heard.push([name,r]);
   // A list keeps no chart beside it: its picture is a sculpted cloud.
-  if(name==='shape'&&/A long list|Pancakes/.test(String(input)))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
+  if(name==='shape'&&/kept back head|late one/.test(String(input)))await held;
+  if(name==='shape'&&/A long list|Pancakes|kept back/.test(String(input)))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
   if(name==='build')return '{"loop":8,"bodies":[["o","O",0.23,"#e5484d",[0,0,0]],["a","H",0.17,"#f4f4f4",[[0,-1.2,0,0],[3,-0.4,0.2,0]]],["b","H",0.17,"#f4f4f4",[[0,1.2,0,0],[3,0.4,0.2,0]]]],"links":[["o","a",1,3],["o","b",1,3]],"flashes":[[3,"o"]],"beats":[[0,"They meet."],[3,"They join."]]}';
   const list=name==='hand'&&r.viewerSet?[{inPlace:true,focus:'Pancakes',say:'For '+r.viewerSet.value+' people: '+r.viewerSet.value+' eggs.',list:{rows:[['Eggs',String(r.viewerSet.value)],['Flour',r.viewerSet.value/2+' cups']]}}]
-    :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='the lines of the city'?[{focus:'Lines',say:'Three lines cross the city and meet at Gamma.',color:'#4060a0',transit:{place:'Testville',stress:['1'],names:['Gamma']}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='build a chair'?[{focus:'Chair',say:'An oak chair, seen from all sides.',color:'#a06040',solid:'oak chair: four legs, a seat, a curved back'}]:r.viewerSays==='build a broken thing'?[{focus:'Mended',say:'A thing that had to be mended once.',color:'#a06040',solid:'broken: a thing'}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
+    :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='a blue square'?[{see:'square now',focus:'Blue',say:'A blue square.',color:'#6080c0'}]:r.viewerSays==='a picture that is late'?[{see:'late one',focus:'Late',say:'The sentence comes first, its picture a little later.',color:'#c07040'}]:r.viewerSays==='one that waits'?[{see:'square now',focus:'Before',say:'A square.',color:'#6080c0'},{see:'kept back head',focus:'Head',say:'This one waits for its picture.',color:'#6080a0'},{see:'kept back second',focus:'Second',say:'This one has its form already.',color:'#6080a0',form:'a wave, kept back second'}]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows&&r.viewerSays==='make it 3D'?[{focus:'Rebuilt',say:'The drawing, given its volume.',color:'#e0a070',marks:[{at:[392,378],text:'eye'},{at:[40,40],text:'paper'}],solid:{build:'the drawn face: head, ears, neck, collar',of:'picture'}}]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='the lines of the city'?[{focus:'Lines',say:'Three lines cross the city and meet at Gamma.',color:'#4060a0',transit:{place:'Testville',stress:['1'],names:['Gamma']}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='build a chair'?[{focus:'Chair',say:'An oak chair, seen from all sides.',color:'#a06040',solid:'oak chair: four legs, a seat, a curved back'}]:r.viewerSays==='build a broken thing'?[{focus:'Mended',say:'A thing that had to be mended once.',color:'#a06040',solid:'broken: a thing'}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
   for(const row of list){await new Promise(x=>setTimeout(x,60));text(JSON.stringify(row)+'\n')}
   return '';
 }})};
@@ -98,6 +102,24 @@ async function counted(page,clip){
     const d=x.getImageData(0,0,i.width,i.height).data;let n=0;for(let k=0;k<d.length;k+=4)if(d[k]>d[k+1]*1.12&&d[k+1]>d[k+2]*1.05&&d[k]>55)n++;return n;
   },b64);
 }
+// How many pixels of a box show a rebuilt drawing's own colours: the green of its eyes, the orange of its collar.
+async function painted(page,clip){
+  const b64=(await page.screenshot({clip})).toString('base64');
+  return page.evaluate(async b64=>{
+    const i=new Image();i.src='data:image/png;base64,'+b64;await i.decode();const c=new OffscreenCanvas(i.width,i.height),x=c.getContext('2d');x.drawImage(i,0,0);
+    const d=x.getImageData(0,0,i.width,i.height).data;let green=0,orange=0;
+    for(let k=0;k<d.length;k+=4){const r=d[k],g=d[k+1],b=d[k+2];if(g>r*1.4&&g>b*1.3&&g>80)green++;if(r>170&&g>80&&g<r*.75&&b<g*.6)orange++}
+    return {green,orange};
+  },b64);
+}
+// How much of the page is plainly blue, as a share: the colour of a picture that should be gone.
+async function blueness(page){
+  const b64=(await page.screenshot()).toString('base64');
+  return page.evaluate(async b64=>{
+    const i=new Image();i.src='data:image/png;base64,'+b64;await i.decode();const c=new OffscreenCanvas(i.width,i.height),x=c.getContext('2d');x.drawImage(i,0,0);
+    const d=x.getImageData(0,0,i.width,i.height).data;let n=0;for(let k=0;k<d.length;k+=4)if(d[k+2]>d[k]*1.15&&d[k+2]>40)n++;return n/(d.length/4);
+  },b64);
+}
 // How much a part of the page changes from one moment to the next: the mean difference of its pixels in two shots, 0-255.
 async function stirred(page,clip,gap=120){
   let sum=0;
@@ -118,7 +140,8 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
     order:async list=>{ordered.push(list);return 'https://shop.example.com/b/'+list.map(i=>i.id+'x'+i.count).join('-')},
     call:async(tool,a)=>tool==='item_details'?{id:a.id,name:'Record of '+a.id,images:['https://i.example.com/again'+a.id+'.png'],secret:'baked at four for '+a.id}:a.q==='plain'?{services:Array.from({length:8},(_,i)=>({id:'s'+i,name:'Extra number '+i,pricePerNight:5+i,description:'A line about extra number '+i+'.'}))}:{items:items(a.sort==='c'?'cheap':a.q)}});
   const browser=await chromium.launch({channel:'chrome',args:['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist']});
-  let asked=0;const ok=text=>console.log('ok  '+text);
+  // FLOW_TIMES=1 also says how many seconds each check took.
+  let asked=0,since0=Date.now();const ok=text=>{console.log('ok  '+text+(process.env.FLOW_TIMES?'  ['+((Date.now()-since0)/1000).toFixed(1)+' s]':''));since0=Date.now()};
   try{
     for(const [name,width,height] of [['desktop',1440,900],['phone',390,844]]){
       const app=await start({memory:null,models,pictures,atlas,connect,transit,config:{mcp:{url:'x',allow:[]},references:[{url:'https://example.com/',palette:['#2dbe64','#fa5f0a']}]}});
@@ -133,7 +156,7 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       // Stay here: the scene is not replaced until the mark is pressed again; the view still answers the hand.
       await page.waitForFunction(()=>!flowStage.busy);await page.locator('#pause').click();
       const stayed=await page.evaluate(()=>({n:flowLog.steps.length,zoom:flowStage.zoom}));
-      await page.mouse.move(width/2,height*.4);await page.mouse.wheel(0,-240);await page.waitForTimeout(Math.max(9000,gaps[0]*2+2500));
+      await page.mouse.move(width/2,height*.4);await page.mouse.wheel(0,-240);await page.waitForTimeout(Math.max(9000,gaps[0]+3500) /* one whole turn of a scene and more */);
       const during=await page.evaluate(()=>({n:flowLog.steps.length,zoom:flowStage.zoom,paused:flowLog.state().paused,label:document.getElementById('pause').ariaPressed}));
       assert.equal(during.n,stayed.n,'the scene was replaced while the viewer stayed');assert.ok(during.paused&&during.label==='true');assert.notEqual(during.zoom,stayed.zoom,'the view did not answer the hand while staying');
       await page.mouse.wheel(0,240);await page.locator('#pause').click();
@@ -193,7 +216,9 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       const fishy=await pixels(page,{x:goods.x+goods.width/2-6,y:goods.y-50,width:12,height:12});assert.ok(fishy.b>fishy.r*1.5,'a made-up blue fish changed its colour: '+JSON.stringify(fishy));
       await tab('Bread');
       // A wish about the screen brings the same place back: wait for that return.
-      const wish=async text=>{const n=await page.evaluate(()=>flowLog.steps.length);await page.fill('#line',text);await page.keyboard.press('Enter');await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='Shop'&&document.querySelector('.board.on')&&document.querySelector('.thing.on')&&!flowStage.busy&&flowStage.rest>1,n,{timeout:15000});await page.waitForTimeout(2600);return hue()};
+      // Colours ease to their new values: what is read after that is read as soon as they have stopped changing.
+      const calmed=async()=>{await page.waitForTimeout(500);let was='';for(let k=0;k<12;k++){const v=await page.evaluate(()=>[...flowStage.tint.flat().map(v=>v.toFixed(2)),getComputedStyle(document.querySelector('.board.on [aria-pressed=true]')||document.body).color].join());if(v===was)return;was=v;await page.waitForTimeout(200)}};
+      const wish=async text=>{const n=await page.evaluate(()=>flowLog.steps.length);await page.fill('#line',text);await page.keyboard.press('Enter');await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='Shop'&&document.querySelector('.board.on')&&document.querySelector('.thing.on')&&!flowStage.busy&&flowStage.rest>1,n,{timeout:15000});await calmed();return hue()};
       const strict=await wish('strictly their colours'),loose=await wish('more from the photos');
       assert.ok(Math.abs(strict-150.9)<2.5,'brandWeight 1 is not the brand hue: '+strict.toFixed(1));assert.ok(Math.abs(loose-150.9)>40,'brandWeight 0 still looks like the brand: '+loose.toFixed(1));
       const still=await pixels(page,{x:goods.x+goods.width/2-6,y:goods.y-50,width:12,height:12});assert.ok(still.r>still.g*1.1&&still.g>still.b,'the goods changed with the brand: '+JSON.stringify(still));
@@ -371,17 +396,20 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
           const c=new OffscreenCanvas(200,150),gl=c.getContext('webgl2'),s=makeSolids(gl,{library:SOLID_LIBRARY}),scene=flowStage.thing.solid;gl.bindVertexArray(gl.createVertexArray());
           const t=s.prepare(scene);for(let k=0;k<200&&!t.ready&&!t.failed;k++)await new Promise(r=>setTimeout(r,20));if(!t.ready)return {error:t.failed?.error||'not compiled'};
           const TAN=Math.tan(23*Math.PI/180),f={view:[1,0,0,0,1,0,0,0,-1],lens:[1/(TAN*4/3),1/TAN],pxu:150/(2*TAN),at:[0,0,-3],turn:[1,0,0,0,1,0,0,0,1],fit:1/scene.size,time:0,clock:0,show:1,quality:1,paper:0};
-          // The depth a body of the stage has at distance z (solidInk); what is behind it must not be drawn.
+          // The depth a body of the stage has at distance z (solidInk); what is behind it must not be drawn. A pixel
+          // counts where anything of the thing stands, veil, thread or grain: its matter is light, not an opaque skin.
           const at=z=>(((z-.05)*1.002-.05)/z)*.5+.5;
-          const count=d=>{gl.viewport(0,0,200,150);gl.depthMask(true);gl.clearDepth(d);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);s.draw(t,f);const p=new Uint8Array(120000);gl.readPixels(0,0,200,150,gl.RGBA,gl.UNSIGNED_BYTE,p);let n=0;for(let i=3;i<p.length;i+=4)if(p[i]>128)n++;return n};
+          const count=d=>{gl.viewport(0,0,200,150);gl.depthMask(true);gl.clearDepth(d);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);s.draw(t,f);const p=new Uint8Array(120000);gl.readPixels(0,0,200,150,gl.RGBA,gl.UNSIGNED_BYTE,p);let n=0;for(let i=3;i<p.length;i+=4)if(p[i]>20)n++;return n};
           const all=count(1),half=count(at(3)),none=count(at(1.95));s.drop(t);return {all,half,none};
         });
         assert.ok(depth.all>500&&depth.half>depth.all*.1&&depth.half<depth.all*.9&&depth.none===0,'the solid does not share depth with the stage\'s bodies: '+JSON.stringify(depth));
-        // A part on the far side waits until the chair turns it towards the eye.
-        await page.waitForFunction(()=>document.querySelector('.mark.here.on'),null,{timeout:12000}).catch(async()=>{throw Error('no part is named: '+JSON.stringify(await page.evaluate(()=>({seen:flowStage.thing.sdf?.seen,parts:flowStage.thing.solid?.parts.map((p,i)=>flowStage.solidPart(i)),marks:document.querySelectorAll('.mark.here').length}))))});
+        // A part on the far side waits until the chair turns it towards the eye. On a narrow screen the thing fills the
+        // width and no name may cover it: there are none.
+        if(width<height)await page.waitForTimeout(2500);
+        else await page.waitForFunction(()=>document.querySelector('.mark.here.on'),null,{timeout:12000}).catch(async()=>{throw Error('no part is named: '+JSON.stringify(await page.evaluate(()=>({seen:flowStage.thing.sdf?.seen,parts:flowStage.thing.solid?.parts.map((p,i)=>flowStage.solidPart(i)),marks:document.querySelectorAll('.mark.here').length}))))});
         const names=await page.evaluate(()=>[...document.querySelectorAll('.mark.here.on')].map(n=>{const b=n.lastChild.getBoundingClientRect();return {text:n.textContent,left:b.left,right:b.right,top:b.top,bottom:b.bottom}}));
         const leaf=await page.locator('.leaf:not(.gone)').boundingBox(),on=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
-        assert.ok(names.length>=1&&names.every(n=>['seat','back rest','leg'].includes(n.text)),'the parts are not named: '+JSON.stringify(names));
+        assert.ok(width<height?names.length===0:names.length>=1&&names.every(n=>['seat','back rest','leg'].includes(n.text)),'the parts are not named as the screen allows: '+JSON.stringify(names));
         assert.ok(names.every((n,i)=>names.every((m,j)=>i===j||!on(n,m))),'names of parts lie on each other: '+JSON.stringify(names));
         assert.ok(names.every(n=>!on(n,{left:leaf.x,right:leaf.x+leaf.width,top:leaf.y,bottom:leaf.y+leaf.height})),'a name of a part lies on the sentence');
         assert.ok(names.every(n=>n.left>=0&&n.top>=0&&n.right<=width&&n.bottom<=height),'a name of a part leaves the window');
@@ -392,18 +420,74 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         await page.waitForFunction(()=>flowStage.thing.kind==='solid'&&flowLog.steps.at(-1)?.focus==='Mended'&&!flowStage.busy,null,{timeout:30000}).catch(async()=>{throw Error('the broken program was not mended: '+JSON.stringify(heard.slice(since).filter(([w])=>w==='solid').map(([,i])=>String(i).slice(0,160))))});
         const asked=heard.slice(since).filter(([w])=>w==='solid').map(([,i])=>i);
         assert.equal(asked.length,2,'the builder was asked '+asked.length+' times');assert.match(asked[1],/graphics card could not compile it: .*(nothere|undeclared)/i);
-        await page.locator('#pause').click();await page.waitForTimeout(1200);
+        // A drag is not taken for 1.6 s after a scene has passed: the hand waits that out before it turns the view.
+        await page.locator('#pause').click();await page.waitForTimeout(1900);
         const at2=await page.evaluate(()=>flowStage.onShape([0,0,0]));
-        // How wide the thing's own left-to-right stands on the page, against its height: a turn of the view narrows it.
+        // How wide the thing's own left-to-right stands on the page, against its height: a turn of the view narrows it, by a
+        // little or by more as the thing sways and stands aside; how far the view went round tells the turn itself.
         const across=()=>page.evaluate(()=>{const o=flowStage.onShape([0,0,0]),x=flowStage.onShape([.5,0,0]),y=flowStage.onShape([0,.5,0]);return Math.abs(x[0]-o[0])/Math.abs(y[1]-o[1])});
         const before=await across();
         await page.mouse.move(at2[0],at2[1]);await page.mouse.down();for(let i=1;i<=12;i++){await page.mouse.move(at2[0]-i*14,at2[1]);await page.waitForTimeout(16)}await page.mouse.up();
-        await page.waitForTimeout(1100);const after=await across(),at3=await page.evaluate(()=>flowStage.onShape([0,0,0]));
+        await page.waitForTimeout(1100);const after=await across(),orbited=await page.evaluate(()=>Math.abs(flowStage.orbit[0])),at3=await page.evaluate(()=>flowStage.onShape([0,0,0]));
         const seen=await counted(page,{x:Math.max(0,at3[0]-160),y:Math.max(0,at3[1]-160),width:320,height:320});
-        assert.ok(after<before*.85&&seen>900,'turning the view does not show another side: '+before.toFixed(2)+' -> '+after.toFixed(2)+' wide, '+seen+' wooden pixels');
-        const turned=Math.round(Math.acos(Math.min(1,after/before))*180/Math.PI),idle=seen;
+        assert.ok(orbited>.5&&after<before*.96&&seen>900,'turning the view does not show another side: '+orbited.toFixed(2)+' round, '+before.toFixed(2)+' -> '+after.toFixed(2)+' wide, '+seen+' wooden pixels');
+        const turned=Math.round(orbited*180/Math.PI),idle=seen;
         await page.mouse.move(2,2);await page.locator('#pause').click();
         ok(name+': a program the graphics card refuses is mended once, and turning the view shows another side (turned by about '+turned+'°, '+idle+' wooden pixels)');
+        // The viewer's own drawing rebuilt in 3D: the builder is handed it, and the solid stands wearing its colours (the
+        // drawing's green eyes and orange collar, which no material of the scene has), with no error from the card.
+        const glErrors=[],listen=m=>{if(m.type()==='error'||/GL_|WebGL/.test(m.text()))glErrors.push(m.text())};page.on('console',listen);
+        // The scene before it is a photograph with much blue in it, so that anything left of it would be seen.
+        await page.fill('#line','a blue square');await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>flowLog.steps.at(-1)?.focus==='Blue'&&flowStage.thing.kind==='photo'&&!flowStage.busy,null,{timeout:20000}).catch(()=>{throw Error('no photograph before the drawing')});
+        const blueBefore=await blueness(page);
+        const before3=heard.length;await page.fill('#line','make it 3D');
+        await page.evaluate(async()=>{
+          const c=new OffscreenCanvas(600,800),x=c.getContext('2d');x.fillStyle='#fbfaf6';x.fillRect(0,0,600,800);x.lineWidth=5;x.strokeStyle='#3a2a1a';
+          x.fillStyle='#ef8a2c';x.beginPath();x.moveTo(100,800);x.quadraticCurveTo(110,640,250,600);x.lineTo(350,600);x.quadraticCurveTo(490,640,500,800);x.closePath();x.fill();x.stroke();
+          x.fillStyle='#f2cfae';x.fillRect(250,500,100,110);x.fillStyle='#f4d3b4';x.beginPath();x.ellipse(300,330,170,200,0,0,Math.PI*2);x.fill();x.stroke();
+          x.fillStyle='#7d5232';x.beginPath();x.moveTo(140,370);x.quadraticCurveTo(160,520,300,532);x.quadraticCurveTo(440,520,460,370);x.quadraticCurveTo(300,395,140,370);x.fill();
+          for(const ex of [235,365]){x.fillStyle='#fff';x.beginPath();x.ellipse(ex,300,40,30,0,0,Math.PI*2);x.fill();x.stroke();x.fillStyle='#22b04a';x.beginPath();x.arc(ex,302,22,0,Math.PI*2);x.fill()}
+          const d=new DataTransfer();d.items.add(new File([await c.convertToBlob({type:'image/png'})],'face.png',{type:'image/png'}));
+          document.getElementById('line').dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));
+        });
+        // Every frame of the way from the photograph to the solid is timed.
+        await page.evaluate(()=>{window.wayFrames=[];let last=0;const tick=()=>{const t=performance.now(),s=flowStage;if(last&&s.busy&&s.thing.kind==='solid'&&s.thing.solid?.picture)wayFrames.push(t-last);last=t;if(!window.wayOver)requestAnimationFrame(tick)};requestAnimationFrame(tick)});
+        await page.waitForFunction(()=>flowStage.thing.kind==='solid'&&flowLog.steps.at(-1)?.focus==='Rebuilt'&&!!flowStage.thing.solid?.picture&&!flowStage.busy,null,{timeout:40000}).catch(async()=>{throw Error('the drawing was not rebuilt: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1),kind:flowStage.thing.kind}))))});
+        assert.ok(heard.slice(before3).some(([w,i])=>w==='solid'&&/Rebuild the attached picture/.test(i)),'the builder was not handed the picture');
+        await page.locator('#pause').click();await page.waitForTimeout(1500);
+        const at4=await page.evaluate(()=>flowStage.onShape([0,0,0])),paint=await painted(page,{x:Math.max(0,at4[0]-200),y:Math.max(0,at4[1]-260),width:400,height:520});
+        assert.ok(paint.green>60&&paint.orange>1500,'the rebuilt drawing does not wear its own colours: '+JSON.stringify(paint));
+        // Nothing of the photograph before stays behind the solid.
+        const left=await blueness(page);assert.ok(blueBefore>.05&&left<.004,'the picture of the scene before is still on the stage: '+[blueBefore,left]);ok(name+': nothing is left of the picture before the solid (blue '+(blueBefore*100).toFixed(0)+' % of the page then, '+(left*100).toFixed(2)+' % now)');
+        // The writer's marks on the drawing are carried onto the solid: the one on an eye stands on the thing, the one on
+        // the bare paper meets nothing there and is not shown. On a narrow screen no name covers the thing.
+        if(width>height){
+          await page.waitForFunction(()=>[...document.querySelectorAll('.mark.here.on')].some(n=>n.textContent==='eye'),null,{timeout:12000}).catch(async()=>{throw Error('the mark on the eye is not on the solid: '+JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('.mark.here')].map(n=>[n.textContent,n.className]))))});
+          const eye=await page.evaluate(()=>{const n=[...document.querySelectorAll('.mark.here.on')].find(n=>n.textContent==='eye'),b=n.getBoundingClientRect(),o=flowStage.onShape([0,0,0]);return {x:b.left,y:b.top,ox:o[0],oy:o[1]}});
+          assert.ok(Math.hypot(eye.x-eye.ox,eye.y-eye.oy)<300,'the mark on the eye stands off the solid: '+JSON.stringify(eye));
+        }
+        await page.waitForTimeout(1500);
+        assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.mark.here.on')].filter(n=>n.textContent==='paper'||n.textContent==='eye'&&innerWidth<innerHeight).length),0,'a mark stands where the solid is not');
+        const way=await page.evaluate(()=>{window.wayOver=true;return {n:wayFrames.length,worst:Math.round(Math.max(...wayFrames))}});
+        assert.ok(way.n>20&&way.worst<=120,'the way from the photograph to the solid hitches: '+JSON.stringify(way));ok(name+': the way from a photograph to its solid has no frame over 120 ms (worst '+way.worst+' of '+way.n+')');
+        // Less motion, asked while the page is open: the solid's own time stands still, and goes on when the wish is gone.
+        const aged=()=>page.evaluate(async()=>{const a=flowStage.solidAge;await new Promise(r=>setTimeout(r,2000));return Math.abs(flowStage.solidAge-a)});
+        await page.emulateMedia({reducedMotion:'reduce'});await page.waitForTimeout(300);
+        const quiet=await aged();await page.emulateMedia({reducedMotion:'no-preference'});await page.waitForTimeout(300);const lively=await aged();
+        assert.ok(quiet<.01&&lively>.5,'a solid moves by itself where less motion is asked: '+[quiet,lively]);ok(name+': with less motion asked a solid keeps its angle, and moves again when the wish is gone');
+        // Another size of window, and back: the sentence, the thing and the foot are inside, names apart from the sentence.
+        if(width>height)for(const [w,h] of [[390,844],[width,height]]){
+          await page.setViewportSize({width:w,height:h});
+          const fits=()=>{const box=n=>n.getBoundingClientRect(),inside=b=>b.left>=-1&&b.top>=-1&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1,leaf=document.querySelector('.leaf:not(.gone)'),at=flowStage.onShape([0,0,0]);if(!leaf||!at)return false;
+            const l=box(leaf),apart=[...document.querySelectorAll('.mark.on b')].map(box).every(b=>b.left>=l.right||b.right<=l.left||b.top>=l.bottom||b.bottom<=l.top);
+            return flowStage.stats.W>innerWidth*.68&&flowStage.stats.W<=innerWidth+1&&inside(l)&&inside(box(document.getElementById('form')))&&inside(box(document.getElementById('state')))&&l.bottom<=box(document.getElementById('form')).top+2&&at[0]>0&&at[0]<innerWidth&&at[1]>0&&at[1]<l.bottom&&apart};
+          await page.waitForFunction(fits,null,{timeout:3000}).catch(()=>{throw Error('the scene does not fit a window of '+w+'x'+h)});
+        }
+        if(width>height)ok(name+': the scene fits a narrow window and the wide one again, while it stands');
+        page.off('console',listen);assert.deepEqual(glErrors,[],'the graphics card complained');
+        await page.mouse.move(2,2);await page.locator('#pause').click();
+        ok(name+': a drawing the viewer brings is rebuilt in 3D, the builder handed the picture, and the solid wears its colours ('+paint.green+' green, '+paint.orange+' orange pixels)');
       }
       // A wish about the screen changes the screen, and the step on it comes back.
       const was=await page.evaluate(()=>flowLog.steps.at(-1).id),since=heard.length;
@@ -688,7 +772,10 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
           assert.deepEqual(fixed,{fixed:'true',tab:-1,value:'12'},'the replayed dial is not fixed at its value');
           const box=await view.locator('.leaf:not(.gone) .dial .thread').boundingBox();await view.mouse.click(box.x+5,box.y+box.height-13);await view.waitForTimeout(400);
           assert.equal(await view.evaluate(()=>document.querySelector('.leaf:not(.gone) .dial .thread').ariaValueText),'12','the replayed dial moved');
-          assert.deepEqual(seen.errors,[]);ok(name+': in the saved journey the figure plays and scrubs, the curtain sweeps and moves, and the dial stays at 12');
+          // The rebuilt drawing comes back as itself: the solid, compiled again with no builder, wearing the drawing.
+          await go('Rebuilt');await view.waitForFunction(()=>flowStage.thing.kind==='solid'&&!!flowStage.thing.solid?.picture&&!flowStage.busy,null,{timeout:20000}).catch(async()=>{throw Error('the replay does not rebuild the drawing: '+JSON.stringify(await view.evaluate(()=>({kind:flowStage.thing.kind,now:FLOW_JOURNEY.now}))))});
+          await view.waitForTimeout(1500);{const at=await view.evaluate(()=>flowStage.onShape([0,0,0])),p=await painted(view,{x:Math.max(0,at[0]-200),y:Math.max(0,at[1]-260),width:400,height:520});assert.ok(p.green>60&&p.orange>1500,'the replayed solid does not wear the drawing: '+JSON.stringify(p))}
+          assert.deepEqual(seen.errors,[]);ok(name+': in the saved journey the figure plays and scrubs, the curtain sweeps and moves, the dial stays at 12, and the drawing rebuilt in 3D stands again in its colours');
         }
         // In the replay the skies come back as they were: the rain's numbers, the rest after it, the weather of each moment.
         {
@@ -726,6 +813,7 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
           ok(name+': in the saved journey a question of three lines keeps the credit inside the window and the sentence above the foot');
         }
         // A saved journey takes no pictures: a drop or a paste there does nothing.
+        // The player numbers each round of the journey a million apart, so a scene's own number is what is left of it.
         {
           const before=await view.evaluate(()=>{window.posted=[];const real=fetch;window.fetch=(u,...a)=>{posted.push(String(u));return real(u,...a)};return flowLog.steps.length});
           const left=await view.evaluate(async()=>{
@@ -734,7 +822,7 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
             for(const x of e)document.getElementById('stage').dispatchEvent(x);return e.every(x=>!x.defaultPrevented);
           });
           await view.waitForTimeout(1500);
-          const after=await view.evaluate(()=>({posted:posted.filter(u=>/picture/.test(u)),inviting:document.getElementById('form').classList.contains('inviting'),viewer:flowLog.steps.filter(s=>s.by==='viewer'&&!FLOW_JOURNEY.steps.some(j=>j.id===s.id)).length}));
+          const after=await view.evaluate(()=>({posted:posted.filter(u=>/picture/.test(u)),inviting:document.getElementById('form').classList.contains('inviting'),viewer:flowLog.steps.filter(s=>s.by==='viewer'&&!FLOW_JOURNEY.steps.some(j=>j.id===s.id%1e6)).length,which:flowLog.steps.filter(s=>s.by==='viewer'&&!FLOW_JOURNEY.steps.some(j=>j.id===s.id%1e6)).map(s=>[s.id,s.focus,s.say]),ids:FLOW_JOURNEY.steps.map(j=>j.id)}));
           assert.ok(left&&!after.posted.length&&!after.inviting&&!after.viewer,'the saved journey took a picture: '+JSON.stringify(after));assert.deepEqual(seen.errors,[]);
           ok(name+': a drop or a paste in the saved journey does nothing ('+before+' scenes seen)');
         }
@@ -786,10 +874,39 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         await page.mouse.move(2,2);await page.locator('#pause').click();
         ok(name+': the lines of a city are drawn on its map in their colours, '+names.length+' stations named without overlap, and a station pointed at is named and asked about');
       }
+      // The first step of an answer does not wait for its picture: the sentence is on air at once, the river's threads hold
+      // a frame open, and the picture grows inside it later, with the sentence and the view where they were.
+      hold();await page.fill('#line','a picture that is late');
+      const step1=page.waitForFunction(()=>flowLog.state().queue.length>0&&!flowStage.busy&&flowStage.thing.kind==='words',null,{timeout:15000,polling:50}).then(()=>Date.now());await page.keyboard.press('Enter');const came=await step1;
+      const stands=()=>page.evaluate(()=>{const l=document.querySelector('.leaf:not(.gone)'),w=l?.querySelector('.w')?.getBoundingClientRect(),m=flowStage.thing;return {focus:flowLog.steps.at(-1)?.focus,say:l?.textContent||'',x:w?.left,y:w?.top,open:!!m.open,kind:m.kind,frame:m.frameGrown||0,busy:flowStage.busy,eye:flowStage.eye,rest:flowStage.rest}});
+      await page.waitForFunction(()=>flowLog.steps.at(-1)?.focus==='Late'&&/sentence comes first/.test(document.querySelector('.leaf:not(.gone)')?.textContent||''),null,{timeout:6000,polling:50}).catch(async()=>{throw Error('the first sentence waits for its picture: '+JSON.stringify(await stands()))});
+      const spokenIn=Date.now()-came;assert.ok(spokenIn<1800,'the first sentence came '+spokenIn+' ms after its step');
+      await page.waitForFunction(()=>!flowStage.busy&&flowStage.thing.frameGrown>=1,null,{timeout:9000}).catch(async()=>{throw Error('no frame is held open: '+JSON.stringify(await stands()))});
+      await page.waitForTimeout(Math.max(1200,6000-(Date.now()-came)));const waiting=await stands();assert.ok(waiting.open&&waiting.focus==='Late','the open frame did not stay: '+JSON.stringify(waiting));
+      letGo();await page.waitForFunction(()=>flowStage.thing.kind==='photo'&&!flowStage.busy,null,{timeout:20000}).catch(async()=>{throw Error('the picture did not come into its frame: '+JSON.stringify(await stands()))});
+      const stood=await stands(),moved=Math.hypot(...stood.eye.map((v,i)=>v-waiting.eye[i]));
+      assert.ok(stood.focus==='Late'&&stood.frame>=1&&Math.abs(stood.x-waiting.x)<12&&Math.abs(stood.y-waiting.y)<60&&moved<.5,'the scene jumped when its picture came: '+JSON.stringify({waiting,stood,moved}));
+      await page.waitForTimeout(2500);assert.equal((await stands()).focus,'Late','the picture was not given its time');
+      ok(name+': the first sentence of an answer is on air '+spokenIn+' ms after it is written, a frame is held open, and the picture comes into it with the view still ('+moved.toFixed(2)+')');
+      // A scene with nothing to show yet holds nobody up: the next one, its form ready and its photograph still sought,
+      // goes on air a few seconds later, and the one that was passed follows as soon as it has something to show.
+      hold();await page.fill('#line','one that waits');await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>flowLog.steps.at(-1)?.focus==='Before'&&!flowStage.busy,null,{timeout:20000});const waited=Date.now();
+      await page.waitForFunction(()=>flowLog.steps.at(-1)?.focus==='Second',null,{timeout:15000}).catch(async()=>{throw Error('a ready scene waits behind one that is not: '+JSON.stringify(await page.evaluate(()=>[flowLog.state().queue,flowLog.steps.at(-1)])))});
+      const passing=Date.now()-waited;assert.ok(passing<12000 /* the scene before is read for 3 s, then 4 more */,'a ready scene waited '+passing+' ms behind one that is not');letGo();
+      await page.waitForFunction(()=>flowLog.steps.at(-1)?.focus==='Head',null,{timeout:30000}).catch(async()=>{throw Error('the scene that was passed did not follow: '+JSON.stringify(await page.evaluate(()=>[flowLog.state().queue,flowLog.steps.slice(-3).map(s=>s.focus)])))});
+      ok(name+': a ready scene passes one that has nothing to show after '+passing+' ms, and that one follows');
       await page.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))});
       await page.waitForTimeout(5600);
       const write=app.flow.snapshot().steps.length;await page.waitForTimeout(1200);assert.equal(app.flow.snapshot().steps.length,write);ok(name+': a hidden tab leaves and nothing more is written');
       assert.deepEqual(broken,[]);await page.close();app.close();
+    }
+    // The page tells the writers what kind of screen it is on.
+    for(const [shape,options] of [['desktop',{viewport:{width:1440,height:900}}],['phone-upright',{viewport:{width:390,height:844},hasTouch:true,isMobile:true}]]){
+      const app=await start({memory:null,models,pictures,atlas,config:{}}),page=await browser.newPage({...options,locale:'en-GB'}),told=page.waitForRequest(q=>q.method()==='POST'&&/\/viewer$/.test(q.url()),{timeout:20000});
+      await page.goto(app.url);const body=(await told).postDataJSON();
+      assert.equal(body.shape,shape);assert.ok(body.words>=8&&body.words<=22&&body.names>=3&&body.names<=16&&body.calm===false,'an odd screen was told: '+JSON.stringify(body));
+      ok('the writers are told of a screen: '+JSON.stringify(body));await page.close();app.close();
     }
   }finally{await browser.close()}
   process.exit(0);

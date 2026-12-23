@@ -32,6 +32,8 @@ function cache({folder=home('files'),most=500e6}={}){
     under.set(url,work);return work;
   }
   trim();
-  return {get,trim};
+  // Whether it is here already; asking fetches nothing.
+  const has=url=>fs.existsSync(nameOf(url));
+  return {get,has,trim};
 }
 export {cache};

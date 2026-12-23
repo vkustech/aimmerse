@@ -4,9 +4,18 @@ import {spawn} from 'node:child_process';
 import readline from 'node:readline';
 import {tmpdir} from 'node:os';
 
+// A writer needs none of a coding agent's tools, and their descriptions are half of what it would read each time.
+// Those who build (a form, a solid, a mechanism) keep the usual threads: what they write is a kind of code.
+const off=['apps','browser_use','browser_use_external','computer_use','image_generation','in_app_browser','shell_tool','unified_exec','multi_agent','goals','plugins','hooks','skill_mcp_dependency_install','tool_suggest','code_mode_host'];
+const lean=web=>({web_search:web?'live':'disabled',...Object.fromEntries(off.map(f=>['features.'+f,false]))});
+
 function models({cli='codex',debug=false}={}){
   let child,serial=0,ready,closed=false;
   const pending=new Map(),turns=new Map();
+  // Whether this app-server takes such threads: tried with the first one, and settled by the first answer. If it refuses,
+  // or that answer fails, every thread after it has the usual options, until the end of this process.
+  let slim=true,proven=false;const slims=new Set();
+  function thicken(why){if(!slim)return;slim=false;if(debug)console.log('codex: threads without tools do not work here ('+String(why).slice(0,120)+'); back to the usual ones')}
   // What has been asked and written since the start, in all and by each role.
   const spent={calls:0,input:0,output:0,roles:{}};
   const count=(name,usage)=>{const r=spent.roles[name]??={calls:0,input:0,output:0},i=usage?.inputTokens||0,o=usage?.outputTokens||0;r.calls++;r.input+=i;r.output+=o;spent.calls++;spent.input+=i;spent.output+=o};
@@ -35,7 +44,7 @@ function models({cli='codex',debug=false}={}){
         if(m.id!==undefined&&m.method){post({id:m.id,error:{code:-32601,message:'This channel has no tools'}});return}
         if(m.id!==undefined){
           const p=pending.get(m.id);pending.delete(m.id);
-          if(p)m.error?p.reject(Error(m.error.message)):p.resolve(m.result);
+          if(p)m.error?p.reject(Object.assign(Error(m.error.message),{refused:true})):p.resolve(m.result);
           return;
         }
         turns.get(m.params?.threadId)?.receive(m);
@@ -44,38 +53,43 @@ function models({cli='codex',debug=false}={}){
       post({method:'initialized'});
     })();
   }
-  async function open({model,system,web}){
+  async function open({model,system,web,builds}){
     await boot();
-    const {thread}=await call('thread/start',{model,ephemeral:true,sandbox:'read-only',approvalPolicy:'never',
-      baseInstructions:system,developerInstructions:system,...(web?{config:{web_search:'live'}}:{})});
-    return thread.id;
+    const start=config=>call('thread/start',{model,ephemeral:true,sandbox:'read-only',approvalPolicy:'never',
+      baseInstructions:system,developerInstructions:system,...(config?{config}:{})});
+    if(slim&&!builds)try{const {thread}=await start(lean(web));slims.add(thread.id);if(slims.size>400)slims.delete(slims.values().next().value);return thread.id}
+    // A process that stopped says nothing about the options.
+    catch(error){if(!error.refused)throw error;if(!proven)thicken(error.message)}
+    return (await start(web?{web_search:'live'}:null)).thread.id;
   }
   // A role: fixed model and voice. `lasting` roles keep one thread so that the
   // path so far stays in their memory; others take a fresh prepared thread.
   // `model` may be a function: then the model can be changed while the channel runs.
-  function role({name,model:named,effort='low',system,lasting=false,prime=false,spare=1,limit=14,web=false}){
+  function role({name,model:named,effort='low',system,lasting=false,prime=false,spare=1,limit=14,web=false,builds=false}){
     const shelf=[];let current,used=0;
-    const which=()=>typeof named==='function'?named():named;
+    const which=()=>typeof named==='function'?named():named,fresh=()=>open({model:which(),system,web,builds});
     // A primed thread has already read its instructions, so the first real
     // question is answered in about half the time.
     async function prepare(){
-      const thread=await open({model:which(),system,web});
+      const thread=await fresh();
       if(prime)await run(thread,'Reply with {} and nothing else.',{}).catch(()=>{});
       return thread;
     }
     function refill(){while(!closed&&shelf.length<spare)shelf.push(prepare().catch(()=>null))}
+    // One prepared without tools is of no use once such threads have failed.
+    const fits=thread=>slim||!slims.has(thread)?thread:null;
     async function take(){
       const prepared=shelf.shift();
-      refill();
       // A thread that is still being primed is slower than one that is not.
       // Whoever waits gets an answer; the primed one serves the next question.
       if(prime&&prepared){
         const now=await Promise.race([prepared,new Promise(r=>setTimeout(r,150,'late'))]);
-        if(now!=='late')return now||open({model:which(),system});
-        shelf.unshift(prepared);
-        return open({model:which(),system});
+        // It stays on the shelf, so nothing is prepared in its place: priming a second one would only be paid for.
+        if(now==='late'){shelf.unshift(prepared);return fresh()}
+        refill();return fits(now)||fresh();
       }
-      return await prepared||open({model:which(),system,web});
+      refill();
+      return fits(await prepared)||fresh();
     }
     async function ask(input,options={}){
       const {signal}=options;
@@ -86,9 +100,14 @@ function models({cli='codex',debug=false}={}){
         thread=current;used++;
       }else thread=await take();
       signal?.throwIfAborted();
-      return run(thread,input,options);
+      try{return await run(thread,input,options)}
+      catch(error){
+        if(!error.unproven||signal?.aborted)throw error;
+        thread=await fresh();if(lasting){current=thread;used=1}
+        signal?.throwIfAborted();return run(thread,input,options);
+      }
     }
-    async function run(thread,input,{signal,text=()=>{},status=()=>{}}){
+    async function run(thread,input,{signal,text=()=>{},status=()=>{},effort:wanted=effort}){
       const started=performance.now();
       let turnId,first,out='',usage;
       const done=Promise.withResolvers();
@@ -105,15 +124,20 @@ function models({cli='codex',debug=false}={}){
           status('writing',Buffer.byteLength(p.delta));text(p.delta);
         }
         if(m.method==='thread/tokenUsage/updated')usage=p.tokenUsage.last;
-        if(m.method==='turn/completed')p.turn.status==='completed'?done.resolve():done.reject(Error(p.turn.error?.message||p.turn.status));
+        if(m.method==='turn/completed')p.turn.status==='completed'?done.resolve():done.reject(Object.assign(Error(p.turn.error?.message||p.turn.status),{refused:true}));
       }});
       signal?.addEventListener('abort',stop,{once:true});
       status('asked',0);
       try{
-        const started=call('turn/start',{threadId:thread,effort,input:typeof input==='string'?[{type:'text',text:input}]:input});
+        const started=call('turn/start',{threadId:thread,effort:wanted,input:typeof input==='string'?[{type:'text',text:input}]:input});
         started.then(r=>{turnId=r.turn.id;if(signal?.aborted)stop()},done.reject);
         await done.promise;
+        if(slims.has(thread))proven=true;
         return out;
+      }catch(error){
+        // The first question to a thread without tools has failed: whoever asked asks again, if nothing was written yet.
+        if(error.refused&&!signal?.aborted&&slims.has(thread)&&!proven){thicken(error.message);error.unproven=!out}
+        throw error;
       }finally{
         signal?.removeEventListener('abort',stop);turns.delete(thread);
         status('idle',0);count(name,usage);

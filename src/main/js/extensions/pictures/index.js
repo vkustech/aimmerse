@@ -11,7 +11,7 @@ import * as smk from './drivers/smk.js';
 import * as vam from './drivers/vam.js';
 import * as wellcome from './drivers/wellcome.js';
 import * as declared from './drivers/declared.js';
-export {gallery,search,article,download,photo,service,shelf,about,measure,wikimedia as wikimediaLine,counting} from './library.js';
+export {gallery,search,article,download,photo,service,shelf,about,measure,counting} from './library.js';
 const drivers=[openverse,pexels,wikimedia,nasa,inaturalist,cleveland,smk,vam,wellcome,declared];
 export default {id:'pictures',purpose:'Pictures for the words of a step, or for a named work, with author, licence and link.',interface:{search:'words -> [{title,image,by,page,licence}]',work:'title, maker -> the work with its picture'},
   settings:{minLong:{type:'int',min:800,max:2400,default:1100,does:'the long side in px below which a found photograph is left out'},

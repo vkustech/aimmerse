@@ -27,8 +27,24 @@ test('every Flow on this computer keeps one count, on disk',()=>fetching(()=>ans
 test('a naturalist\'s photograph only for the very creature asked for',()=>fetching(()=>answer({results:[
   {taxon:{preferred_common_name:'Painted Oil-digger-Cuckoo',name:'Oil cuckoo'},uri:'https://www.inaturalist.org/observations/1',photos:[{url:'https://inaturalist-open-data.s3.amazonaws.com/photos/1/square.jpg',license_code:'cc-by',attribution:'(c) A'}]},
   {taxon:{preferred_common_name:'Snowy Owl',name:'Bubo scandiacus'},uri:'https://www.inaturalist.org/observations/2',photos:[{url:'https://inaturalist-open-data.s3.amazonaws.com/photos/2/square.jpg',license_code:'cc-by',attribution:'(c) B'}]}]}),async()=>{
-  const g=gallery({book:'/nonexistent/never.json',count:false});
+  const g=gallery({book:'/dev/null/never.json',count:false});
   try{assert.deepEqual(await g.house('nature','oil paint'),[]);assert.deepEqual((await g.house('nature','snowy owls')).map(p=>p.title),['Snowy Owl'])}finally{g.close()}
+}));
+test('where questions are counted, one asked twice is asked once, and whoever wants it sooner moves it forward',()=>fetching(async u=>{await new Promise(r=>setTimeout(r,20));return answer({at:u})},async seen=>{
+  const ask=service('Shared',0,undefined,()=>9,{shared:true}),of=n=>'https://a.example/'+n,order=()=>seen.map(([u])=>u.at(-1)).join('');
+  // The line is busy with 0; a study asks 1 far behind, a scene asks 2, then the scene on the screen asks 1 as well.
+  const all=[ask(of(0)),ask(of(1),undefined,1e6),ask(of(2),undefined,5),ask(of(1),undefined,1)],got=await Promise.all(all);
+  assert.equal(order(),'012');assert.deepEqual(got[1],got[3]);assert.notEqual(got[1],got[3],'each has a copy of its own');
+  await ask(of(2));assert.equal(seen.length,3,'an answer is kept for a while');
+  // One who left takes nothing from the one who stayed.
+  const left=new AbortController(),busy=ask(of(3)),gone=ask(of(4),left.signal),stays=ask(of(4));gone.catch(()=>{});left.abort();
+  await busy;await assert.rejects(gone);assert.deepEqual(await stays,{at:of(4)});
+}));
+test('a question for a host that answers does not wait for one that rests',()=>fetching(u=>answer(/busy/.test(u)&&!/again/.test(u)?{error:{code:'maxlag'}}:{ok:1}),async seen=>{
+  const ask=service('Two hosts',0,undefined,()=>9,{shared:true});await assert.rejects(ask('https://busy.example/1'),/busy/);
+  const stop=new AbortController(),late=ask('https://busy.example/again',stop.signal);late.catch(()=>{});await new Promise(r=>setTimeout(r,30));
+  const t=Date.now();await ask('https://free.example/2');assert.ok(Date.now()-t<500,'it is asked at once, not after the present wait of up to five seconds');
+  stop.abort();await assert.rejects(late);
 }));
 test('no more questions a minute than a service allows',()=>fetching(()=>answer({ok:1}),async seen=>{
   const ask=service('Narrow',0,undefined,()=>3),all=Array.from({length:5},(_,i)=>ask('https://a.example/'+i));all.forEach(p=>p.catch(()=>{}));
@@ -40,7 +56,7 @@ test('of photographs that fit equally well the clearly larger comes first; one t
   if(/openverse/.test(u))return answer({results:[shot('a','Red fox in snow',1400,900),shot('b','Red fox at dawn',4000,3000),shot('c','A fox',6000,4000),shot('d','Red fox resting',1500,950)]});
   return answer({});
 },async()=>{
-  const g=gallery({book:'/nonexistent/never.json',count:false});
+  const g=gallery({book:'/dev/null/never.json',count:false});
   try{
     const list=await g.search('red fox',AbortSignal.timeout(9000),1);
     assert.deepEqual(list.map(p=>p.id),['b','a','d','c'],'b is larger than a and d and fits as well; c is the largest but names only the fox');
@@ -54,7 +70,7 @@ test('a copy whose original size is unknown is asked for large first, and smalle
   if(/1280px-Fox/.test(u))return new Response(Buffer.from([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,17,8,0x02,0xd0,0x05,0x00,3,0,0,0,0,0,0,0,0,0,0]),{status:200,headers:{'content-type':'image/jpeg'}});
   return answer({});
 },async seen=>{
-  const g=gallery({book:'/nonexistent/never.json',count:false});
+  const g=gallery({book:'/dev/null/never.json',count:false});
   try{
     const [p]=await g.album('Fox',AbortSignal.timeout(9000),1);
     assert.match(p.url,/\/1920px-Fox\.jpg$/);assert.equal(g.share(p).less,undefined);
@@ -75,7 +91,7 @@ function editions({width=368,own={ru:{width:2000,height:1474}}}={}){
 }
 const asked=seen=>seen.map(([u])=>new URL(u)).filter(u=>u.searchParams.get('prop')==='pageimages').map(u=>u.host.split('.')[0]);
 test('a small copy of a work is replaced by a larger one of another edition, credited there, and asked for once',()=>fetching(editions(),async seen=>{
-  const g=gallery({book:'/nonexistent/never.json',keys:{contact:'https://example.org/flow'},count:false});
+  const g=gallery({book:'/dev/null/never.json',keys:{contact:'https://example.org/flow'},count:false});
   try{
     const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'en');
     assert.equal(a.image.url,'https://upload.wikimedia.org/wikipedia/ru/d/dd/The_Persistence_of_Memory.jpg');assert.equal(a.image.w,2000);
@@ -87,7 +103,7 @@ test('a small copy of a work is replaced by a larger one of another edition, cre
 }));
 test('editions without a larger copy change nothing, at most three are asked, the viewer\'s own first; a large copy asks none',async()=>{
   await fetching(editions({own:{de:{width:400,height:300},it:{width:3000,height:2200}}}),async seen=>{
-    const g=gallery({book:'/nonexistent/never.json',keys:{contact:'https://example.org/flow'},count:false});
+    const g=gallery({book:'/dev/null/never.json',keys:{contact:'https://example.org/flow'},count:false});
     try{
       const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'es');
       assert.match(a.image.url,/wikipedia\/en\//,'no image, or a smaller one, changes nothing');assert.equal(a.image.href,undefined);
@@ -95,7 +111,7 @@ test('editions without a larger copy change nothing, at most three are asked, th
     }finally{g.close()}
   });
   await fetching(editions({width:1800}),async seen=>{
-    const g=gallery({book:'/nonexistent/never.json',keys:{contact:'https://example.org/flow'},count:false});
+    const g=gallery({book:'/dev/null/never.json',keys:{contact:'https://example.org/flow'},count:false});
     try{
       const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'ru');
       assert.match(a.image.url,/wikipedia\/en\//);assert.ok(!seen.some(([u])=>/langlinks|pageimages&/.test(u)||!/en\.wikipedia/.test(u)),'a large copy asks no other edition: '+seen.map(([u])=>u).join(' '));
@@ -108,7 +124,7 @@ test('when the library rests, the encyclopedia shows its articles',()=>fetching(
   if(/pageimages/.test(u))return answer({query:{pages:{1:{index:1,title:'Snowflake',pageimage:'Snowflake_(lumehelves).jpg',original:{source:'https://upload.wikimedia.org/a/b/Snowflake.jpg',width:1400,height:1000}},2:{index:2,title:'Map of snow',pageimage:'Snow_map.jpg',original:{source:'https://upload.wikimedia.org/a/b/Map.jpg',width:1400,height:1000}},3:{index:3,title:'Elsewhere',pageimage:'x.jpg',original:{source:'https://evil.example/x.jpg',width:1400,height:1000}}}}});
   return answer({results:[]});
 },async seen=>{
-  const g=gallery({book:'/nonexistent/never.json',keys:{contact:'https://example.org/flow'},count:false});
+  const g=gallery({book:'/dev/null/never.json',keys:{contact:'https://example.org/flow'},count:false});
   try{const list=await g.search('snow crystal',AbortSignal.timeout(9000),1);assert.deepEqual(list.map(p=>p.title),['Snowflake: Snowflake (lumehelves)']);assert.ok(seen.filter(([u])=>/wiki/.test(u)).every(([,o])=>/example\.org\/flow/.test(o.headers['User-Agent'])),'the contact is named when the owner gave one');assert.ok(seen.filter(([u])=>!/wiki/.test(u)).every(([,o])=>!/example\.org/.test(o.headers['User-Agent']||'')),'and only to Wikimedia')}finally{g.close()}
 }));
 test('photographs found before are remembered by their titles',()=>{
@@ -137,7 +153,7 @@ test('open museums are asked side by side, and one that fails costs nothing',()=
   if(/vam\.ac\.uk/.test(u))return answer({records:[{_primaryTitle:'Abstract composition',_primaryMaker:{name:'Kandinsky, Wassily'},_primaryDate:'1925',systemNumber:'O1',_images:{_iiif_image_base_url:'https://framemark.vam.ac.uk/collections/2006AB1/'}}]});
   return answer({});
 },async()=>{
-  const g=gallery({book:'/nonexistent/never.json',count:false});
+  const g=gallery({book:'/dev/null/never.json',count:false});
   try{
     const list=await g.house('museum','Kandinsky');
     assert.deepEqual(list.map(p=>[new URL(p.url).host,p.license]),[['api.smk.dk','public domain'],['framemark.vam.ac.uk','© V&A, non-commercial']]);
@@ -159,3 +175,10 @@ test('a file from outside is fetched once, also after a restart, and old ones ma
   await assert.rejects(one.get('bad',bring));await assert.rejects(one.get('bad',bring));assert.equal(asked,3,'a failure is not remembered');
   cache({folder,most:1});assert.equal(fs.readdirSync(folder).length,0);fs.rmSync(folder,{recursive:true});
 });
+test('A close look is cut from the largest copy the archive makes, and falls back to the usual one',()=>fetching(u=>{
+  const jpeg=(w,h)=>new Response(Buffer.from([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,17,8,h>>8,h&255,w>>8,w&255,3,0,0,0,0,0,0,0,0,0,0]),{status:200,headers:{'content-type':'image/jpeg'}});
+  return /3840px-Big/.test(u)?jpeg(3840,2580):/1920px-/.test(u)?jpeg(1920,1290):new Response('no such size',{status:400});
+},async()=>{
+  const g=gallery({book:'/dev/null/never.json',count:false}),of=n=>g.adopt({id:'sharp'+n,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/'+n+'.jpg/1920px-'+n+'.jpg'});
+  try{assert.deepEqual(await g.sharp(of('Big'+process.pid)),{w:3840,h:2580});assert.deepEqual(await g.sharp(of('Small'+process.pid)),{w:1920,h:1290});assert.equal(await g.sharp('unknown1'),null)}finally{g.close()}
+}));

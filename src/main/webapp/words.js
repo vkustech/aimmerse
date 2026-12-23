@@ -19,7 +19,17 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   // text size: first the rows come closer, then a long list takes two columns, then all of it gets smaller (never under
   // seven tenths), and only then the list scrolls by itself, so the sentence always stays whole.
   let probe;
+  // No sentence takes more than five lines: a longer one is set smaller, in the same width.
+  function few(n){
+    if(!n?.isConnected||n.classList.contains('gone')||n.matches('.sheet,.quiet'))return;
+    n.style.removeProperty('font-size');n.style.removeProperty('max-width');
+    const words=[...n.children].filter(w=>w.classList.contains('w')),lines=()=>new Set(words.map(w=>w.offsetTop)).size;
+    if(lines()<6)return;
+    const c=getComputedStyle(n),size=parseFloat(c.fontSize);n.style.maxWidth=c.maxWidth;
+    for(let k=.93;k>.5&&lines()>5;k*=.93)n.style.fontSize=(size*k).toFixed(1)+'px';
+  }
   function fit(n){
+    few(n);
     if(!n?.isConnected||n.classList.contains('gone')||n.classList.contains('sheet')||!n.matches('.listed,.coded'))return;
     if(!probe){probe=node('i','fit-probe');host.append(probe)}
     n.classList.remove('fit-1','fit-2','fit-3','fit-4');n.style.removeProperty('--fit');n.style.removeProperty('--room');
@@ -32,7 +42,9 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     for(const step of steps){if(fits())break;step()}
     n.top=n.offsetTop;
   }
-  addEventListener('resize',()=>fit(leaf));
+  // Another size of window: the sentence takes its new place at once, without gliding, and a name that was in the way
+  // for the one frame between does not rest for it.
+  let refitted=-1e4;addEventListener('resize',()=>{refitted=performance.now();if(leaf)leaf.top=undefined;fit(leaf)});
   // Words go the way they came: one after another, each from how it looks now.
   function dissolve(n){
     glide.unobserve(n);if(still.matches)return;
@@ -160,7 +172,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   function annotate(step){
     if(!leaf||leaf.step!==step)return;
     if(card)return card.draw();
-    const sign=JSON.stringify([step.chart?.key,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.solidScene,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length,stage.curtain!==null&&step.versus?.photo?.id]);
+    const sign=JSON.stringify([step.chart?.sign,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.solidScene,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length,stage.curtain!==null&&step.versus?.photo?.id]);
     if(leaf.sign===sign)return;
     leaf.sign=sign;
     leaf.querySelector('.source')?.remove();leaf.querySelector('.sides')?.remove();leaf.querySelector('.way')?.remove();figTags=[];if(sheetOf&&step.chart?.form!=='table'){sheetOf.remove();sheetOf=null}
@@ -236,7 +248,10 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     }
     else if(step.solidScene){
       // The named parts of a solid thing, each on its own place; one that turns to the far side fades until it returns.
-      step.solidScene.parts.forEach(([label],i)=>{const n=node('span','mark here');n.append(node('b','',label));pin(n,()=>place(stage.solidPart(i)),700+i*140)});
+      // At most three names on a thing: its parts first, then the writer's marks on a rebuilt picture, carried onto it.
+      const parts=step.solidScene.parts.slice(0,3);
+      parts.forEach(([label],i)=>{const n=node('span','mark here');n.append(node('b','',label));pin(n,()=>place(stage.solidPart(i)),700+i*140)});
+      if(step.solidScene.picture)(step.photo?.marks||[]).slice(0,Math.min(2,3-parts.length)).forEach((m,k)=>{const n=node('span','mark here');n.append(node('b','',m.text));pin(n,()=>place(stage.solidMark(k)),1100+k*140)});
     }
     else if(step.model){
       step.model.bodies.forEach((b,i)=>{
@@ -313,6 +328,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   let pointer=null;addEventListener('pointermove',e=>{pointer=[e.clientX,e.clientY]},{passive:true});
   function follow(){
     const now=performance.now(),taken=[];
+    // Beside a solid the way on has its own calm place: a name that comes within 48 pixels of it gives way.
+    const way=stage.thing.kind==='solid'&&pins.find(p=>p.door),clear=way&&(q=>q&&{left:q[0]-60,right:q[0]+way.node.lastChild.offsetWidth+48,top:q[1]-56,bottom:q[1]+98})(stage.door);
     // The curtain's thread lies across the pane at its middle: the bead stands on the line the picture draws.
     if(curtain){const a=stage.onPane([0,.5]),b=stage.onPane([1,.5]),n=curtain.node;
       const at=stage.curtain!==null&&stage.onPane([stage.curtain,.5]);
@@ -372,12 +389,12 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
           // Never over the sentence or another name. A town's name stands beside its dot: its box is its own text.
           const h=town?p.node.lastChild.offsetHeight:0,box=town?(p.node.classList.contains('left')?{left:x-w-12,right:x+3,top:y-h*.62-2,bottom:y+h*.4+2}:{left:x-3,right:x+w+12,top:y-h*.62-2,bottom:y+h*.4+2})
             :{left:x-(p.node.classList.contains('left')?w:4),right:x+(p.node.classList.contains('left')?4:w),top:y-8,bottom:y+50};
-          if(hits(box,taken)||y<14)ok=false;
+          if(hits(box,taken)||y<14||clear&&!p.door&&hits(box,[clear]))ok=false;
           else if(ok)taken.push(box);
         }
         p.node.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px)';
       }
-      if(!ok&&p.node.classList.contains('on'))p.rest=now+1600;
+      if(!ok&&now-refitted>400&&p.node.classList.contains('on'))p.rest=now+1600;
       p.node.classList.toggle('on',ok&&!(p.rest>now));
     }
   }

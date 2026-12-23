@@ -9,7 +9,7 @@ import {rows} from '../../../core/rows.js';
 import kit from './mechanism.cjs';
 import * as voices from './mechanisms.voices.js';
 import {home} from '../../../core/home.js';
-import {wikimediaLine as wikimedia} from '../../pictures/index.js';
+import {extensionsOf} from '../../../core/extensions.js';
 import {defaults} from '../../../core/entrypoints.js';
 import {guard} from '../../../core/net.js';
 const headers={'User-Agent':'FlowChannel/0.1 (local interactive viewer; Node.js)'};
@@ -19,11 +19,12 @@ const slug=s=>clean(s,80).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-
 // count per minute and its pauses; studies wait behind the pictures on screen.
 // Every answer is kept on disk. Switched off by the owner, it answers nothing.
 function wikipedia(folder,reach=defaults()){
-  const shared=wikimedia;
+  // The line is the pictures extension's own; it is reached through the host (extensions.js use), never imported.
+  const shared=extensionsOf(reach).use('pictures','line');
   const file=join(folder,'wikipedia.json');let book;try{book=new Map(JSON.parse(fs.readFileSync(file,'utf8')))}catch{book=new Map()}
   const save=()=>{try{fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(file,JSON.stringify([...book].slice(-400)))}catch{}};
   return function ask(params,signal){
-    if(!reach.on('wikipedia'))return Promise.resolve(null);
+    if(!reach.on('wikipedia')||!shared)return Promise.resolve(null);
     const url=reach.entry('wikipedia','api')+'?'+new URLSearchParams({format:'json',formatversion:'2',origin:'*',maxlag:'5',...params});
     if(book.has(url))return Promise.resolve(book.get(url));
     return shared(url,signal,1e6).then(body=>{if(body){book.set(url,body);save()}return body});
@@ -66,9 +67,9 @@ function one(text){let v;rows({row(x){v??=x}}).write(String(text||''));return v}
 function studio({models,pictures,render,folder=home('mechanisms'),names={},debug=false,rounds=2,ask:asked,reach=defaults()}={}){
   const look=models.role({name:'study',model:()=>names.eye||'gpt-6.1-terra',system:voices.study});
   const judge=models.role({name:'judge',model:()=>names.eye||'gpt-6.1-terra',system:voices.compare});
-  const builder=models.role({name:'build',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder,effort:'medium'});
+  const builder=models.role({name:'build',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder,effort:'medium',builds:true});
   // Corrections are smaller decisions: answered sooner, with less thought.
-  const fixer=models.role({name:'fix',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder});
+  const fixer=models.role({name:'fix',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder,builds:true});
   const ask=asked||wikipedia(folder,reach),files=join(folder,'refs'),net=guard(reach,reach.table.filter(e=>e.kind==='pictures').map(e=>e.id),(...a)=>fetch(...a));
   const log=(...a)=>{if(debug)console.log('study:',...a)};
   async function keep(p){
@@ -76,13 +77,14 @@ function studio({models,pictures,render,folder=home('mechanisms'),names={},debug
     if(!fs.existsSync(name)){const {data}=await download(p.url,undefined,net);fs.mkdirSync(files,{recursive:true});fs.writeFileSync(name,data)}
     return {...p,file:name};
   }
-  // Up to four pictures: photographs from Openverse, diagrams from the article.
+  // Up to four pictures: photographs from Openverse, diagrams from the article. Asked behind every picture of a scene
+  // (1e6), like the article: a study must not use up the minute's questions while the viewer waits for a photograph.
   async function gather(subject,signal,onReference,request=''){
     const queries=[subject,subject+' mechanism',subject+' cutaway'].slice(0,3);
     const photos=(async()=>{
       const seen=new Set(),list=[];
       for(const q of queries.slice(0,2)){
-        for(const p of await pictures.search(q,signal,0).catch(()=>[]))if(!seen.has(p.id)){seen.add(p.id);list.push({...p,source:'openverse'})}
+        for(const p of await pictures.search(q,signal,1e6).catch(()=>[]))if(!seen.has(p.id)){seen.add(p.id);list.push({...p,source:'openverse'})}
         if(list.length>=4)break;
       }
       const got=[];

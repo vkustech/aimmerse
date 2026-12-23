@@ -382,6 +382,8 @@ void main(){
   // A sheet that is held by the river's threads at two of its corners comes apart at the other two, and less deep than a photograph does.
   float thin=TIDY>0.?.55:1.;
   float rim=EDGE==1||EDGE==2?smoothstep(0.,.025,edge-.03-n*.13):EDGE==3?smoothstep(0.,.03,edge-.006):smoothstep(0.,.26*thin,edge-.015-n*.17*thin);rim*=rim*(3.-2.*rim);
+  // What only gives its light to the air behind a scene has no border at all: it fades round, from its middle outwards.
+  if(EDGE==4)rim=1.-smoothstep(.1,1.,length(pane*2.-1.));
   // A photograph does not end in haze: at its edge it comes apart into the grains it is made of.
   if(EDGE==0){
     vec2 k=q*330.;uvec2 cell=uvec2(ivec2(floor(k))+4096);uint id=cell.x*1619u+cell.y*31337u;float g=hash(id),size=.30+.22*hash(id*7u+3u);
@@ -714,7 +716,8 @@ void main(){
   const blank=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,blank);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([20,22,26,255]));
   // ---- targets
-  let W=0,H=0,quality=1,thrift=1,targets;
+  // The canvas's size in page pixels, read once a frame: reading it from the element costs a style check each time.
+  let W=0,H=0,CW=1,CH=1,sized='',resized=-1e4,quality=1,thrift=1,targets;
   function target(w,h,half,deepness){
     const tex=gl.createTexture(),fbo=gl.createFramebuffer();
     gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -726,8 +729,10 @@ void main(){
     return {tex,fbo,w,h,drop(){gl.deleteTexture(tex);gl.deleteFramebuffer(fbo);if(z)gl.deleteRenderbuffer(z)}};
   }
   function resize(){
-    const box=canvas.getBoundingClientRect(),scale=Math.min(devicePixelRatio||1,2,Math.sqrt(8.3e6/(box.width*box.height)))*quality; // every pixel of a dense screen, up to those of a 4K one
+    const box=canvas.getBoundingClientRect();CW=box.width;CH=box.height;const scale=Math.min(devicePixelRatio||1,2,Math.sqrt(8.3e6/(box.width*box.height)))*quality; // every pixel of a dense screen, up to those of a 4K one
     const w=Math.max(2,Math.round(box.width*scale)),h=Math.max(2,Math.round(box.height*scale));
+    // Another size of window: what eases to its place at rest hurries there, and the way on finds its place anew.
+    if(sized&&sized!==box.width+'x'+box.height){resized=performance.now();if(to)placeDoor()}sized=box.width+'x'+box.height;
     if(w===W&&h===H)return;
     W=canvas.width=w;H=canvas.height=h;
     if(targets)Object.values(targets).forEach(t=>t.drop());
@@ -782,10 +787,12 @@ void main(){
   }
   // The viewer's own words, as places for vertices to go.
   function spell(words){
-    const c=document.createElement('canvas'),w=c.width=1400,h=c.height=760,x=c.getContext('2d',{willReadFrequently:true});
+    // Drawn at half the size it is seen at: the grains land within a stroke either way, and the frame that makes the
+    // words reads a quarter of the pixels.
+    const c=document.createElement('canvas'),w=c.width=700,h=c.height=380,x=c.getContext('2d',{willReadFrequently:true});
     const narrow=W/H<.8,box=narrow?w*.62:w*.94;
-    let size=170,lines;
-    for(;size>34;size-=6){
+    let size=85,lines;
+    for(;size>17;size-=3){
       x.font='600 '+size+'px "SF Pro Display",system-ui,sans-serif';x.letterSpacing=(-size*.022)+'px';
       lines=[];let line='';
       for(const word of words.split(/\s+/)){const next=line?line+' '+word:word;if(x.measureText(next).width>box&&line){lines.push(line);line=word}else line=next}
@@ -799,7 +806,7 @@ void main(){
     const out=new Float32Array(65536*4),n=lit.length||1;
     for(let i=0;i<65536;i++){
       const at=lit[Math.floor((i*.6180339887%1)*n)]??0;
-      out.set([((at%w)+Math.random()-w/2)/w*2.6,-(Math.floor(at/w)+Math.random()-h/2)/w*2.6,(Math.random()-.5)*.07,lit.length?.95:0],i*4);
+      const k=i*4;out[k]=((at%w)+Math.random()-w/2)/w*2.6;out[k+1]=-(Math.floor(at/w)+Math.random()-h/2)/w*2.6;out[k+2]=(Math.random()-.5)*.07;out[k+3]=lit.length?.95:0;
     }
     const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,256,256,0,gl.RGBA,gl.FLOAT,out);
@@ -849,7 +856,7 @@ void main(){
       for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
     }
     else if(thing.mechanism&&mechs){m.kind='mech';m.mech=mechs.prepare(thing.mechanism.text);m.born=clock;m.asked=performance.now();m.lead=thing.mechanism.lead}
-    else if(thing.solid&&solids){m.kind='solid';m.sdf=solids.prepare(thing.solid);m.born=clock}
+    else if(thing.solid&&solids){m.kind='solid';m.sdf=solids.prepare(thing.solid);m.born=clock;if(thing.solid.picture&&thing.image)m.ground=solids.ground(thing.image)}
     else if(thing.model){m.kind='model';m.data=new Float32Array(32);m.data[31]=thing.model.bodies.length;m.born=clock}
     else if(thing.shape)m.kind='form';
     else if(thing.image)m.kind=thing.cut?'cut':'photo';
@@ -917,7 +924,7 @@ void main(){
     for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
   }
   // The picture foreseen behind the present one fades out when it is no longer coming; it never vanishes at once.
-  function drop(m){if(m&&m===memory?.thing)return;if(m&&m===foretold&&foreseen>.02){fade();return}if(m&&m===ghost?.thing)return;if(m&&m===foretold)foretold=null;if(m?.lines)gl.deleteTexture(m.lines);if(m?.frame)gl.deleteTexture(m.frame);if(m?.around)gl.deleteTexture(m.around);if(m?.table)gl.deleteTexture(m.table);if(m?.lut)gl.deleteTexture(m.lut);m?.mech?.crowd?.drop();m?.mech?.drop();if(m?.sdf){solids.drop(m.sdf);m.sdf=null}if(m?.mask)gl.deleteTexture(m.mask);if(m?.depths)gl.deleteTexture(m.depths);if(m?.back)gl.deleteTexture(m.back);if(m?.photo)gl.deleteTexture(m.photo);if(m?.photo2)gl.deleteTexture(m.photo2);if(m?.depths2)gl.deleteTexture(m.depths2);if(m?.chart2)gl.deleteTexture(m.chart2);if(m?.grid)gl.deleteTexture(m.grid);if(m?.paint)gl.deleteTexture(m.paint);if(m?.cloud)gl.deleteTexture(m.cloud)}
+  function drop(m){if(m&&m===foretold&&foreseen>.02){fade();return}if(m&&m===ghost?.thing)return;if(m&&m===foretold)foretold=null;if(m?.lines)gl.deleteTexture(m.lines);if(m?.frame)gl.deleteTexture(m.frame);if(m?.around)gl.deleteTexture(m.around);if(m?.table)gl.deleteTexture(m.table);if(m?.lut)gl.deleteTexture(m.lut);m?.mech?.crowd?.drop();m?.mech?.drop();if(m?.sdf){solids.drop(m.sdf);m.sdf=null}if(m?.ground){gl.deleteTexture(m.ground);m.ground=null}if(m?.mask)gl.deleteTexture(m.mask);if(m?.depths)gl.deleteTexture(m.depths);if(m?.back)gl.deleteTexture(m.back);if(m?.photo)gl.deleteTexture(m.photo);if(m?.photo2)gl.deleteTexture(m.photo2);if(m?.depths2)gl.deleteTexture(m.depths2);if(m?.chart2)gl.deleteTexture(m.chart2);if(m?.grid)gl.deleteTexture(m.grid);if(m?.paint)gl.deleteTexture(m.paint);if(m?.cloud)gl.deleteTexture(m.cloud)}
   // ---- bodies in time
   const patterns=['silk','vortex','waves','lattice','rings','storm'],weights=[1,0,0,0,0,0];let style=0;
   const hexes=h=>h.slice(1).match(/../g).map(v=>parseInt(v,16)/255);
@@ -960,7 +967,8 @@ void main(){
   let course,tint=palette.map(p=>[...p]),shade=[0,0,0,0],shadeTo=[0,0,0,0],back=0,backTo=0,sheetAt=1.4,sheetTo=1.4,sheetSpeed=0,sheetHand=[.5,0],wave=0;
   const spine=Array.from({length:SPINE},(_,i)=>[0,0,FOCUS+2*STEP-i*STEP]);
   let spineArc=-2*STEP;
-  const view=()=>({halfH:TAN*FOCUS,halfW:TAN*FOCUS*W/H}),ARRIVALS={rise:5,fall:6,sweep:7,bloom:8};
+  // On a very wide window what is shown keeps to a central field; the river, a land and a backdrop fill the rest.
+  const FIELD=2.1,aspect=()=>Math.min(W/H,FIELD),view=()=>({halfH:TAN*FOCUS,halfW:TAN*FOCUS*aspect()}),ARRIVALS={rise:5,fall:6,sweep:7,bloom:8};
   // Where the sentence begins, as a share of the height. Things with names and
   // numbers stand above it; the viewer's slow approach is already counted in.
   let floor=.66,floorTo=.66;
@@ -982,12 +990,12 @@ void main(){
     // Marks were laid out for their frame; only a longer sentence makes them smaller.
     if(m.kind==='marks')return beside(m)?1:Math.min(1,room(m)*.985/m.chart.h);
     // A map of land is the scene itself: it fills the width of the view (a little past it), whatever the words do.
-    if(m.kind==='map'&&!m.atlas.globe)return halfW*APPROACH*1.08/1.22;
+    if(m.kind==='map'&&!m.atlas.globe)return TAN*FOCUS*W/H*APPROACH*1.08/1.22;
     if(m.kind==='map')return beside(m)?Math.min(1.9,halfW*APPROACH*(m.atlas.globe?.56:.60)/1.22,halfH*APPROACH*(m.atlas.globe?.92:1.25)):Math.min(1.35,halfW*APPROACH*(m.atlas.globe?1.02:.96)/1.22,room()/(m.atlas.globe?1.8:1.25));
     return beside(m)?Math.min(1.25,halfW*APPROACH*.50/1.25,halfH*2*APPROACH*.80/1.72):Math.min(1,halfW*APPROACH*.94/1.25,room()/1.72);
   }
   const roomy=m=>!!m.work&&!m.behind&&wide()&&sideOf(m)!==0&&paperNow<.5;
-  const shift=m=>m.kind==='map'&&!m.atlas.globe?0:beside(m)?sideOf(m)*TAN*FOCUS*W/H*APPROACH*(m.kind==='map'&&!m.atlas.globe?.34:.42):roomy(m)?sideOf(m)*TAN*FOCUS*W/H*APPROACH*.12:0;
+  const shift=m=>m.kind==='map'&&!m.atlas.globe?0:beside(m)?sideOf(m)*TAN*FOCUS*aspect()*APPROACH*(m.kind==='map'&&!m.atlas.globe?.34:.42):roomy(m)?sideOf(m)*TAN*FOCUS*aspect()*APPROACH*.12:0;
   // The real picture of a built thing may stand beside it as a small framed
   // plate, clear and whole, instead of a soft backdrop: the source next to the model.
   const plated=m=>!!m.plate&&m.behind&&beside(m);
@@ -996,7 +1004,7 @@ void main(){
   // for each of them it is no longer the picture but a smear of it. So a small picture stays smaller and whole,
   // and nothing in it is opened or brought closer that it has not the pixels for. How much larger the box may
   // still become: 1 is the limit.
-  const UP=1.6,reachOf=(m,box,cut=[0,0,1,1])=>{if(!m.px)return 9;const {halfW,halfH}=view(),dense=W/Math.max(1,canvas.clientWidth);return Math.min(UP*dense*m.px[0]*cut[2]*2*halfW/(box[0]*W),UP*dense*m.px[1]*cut[3]*2*halfH/(box[1]*H))};
+  const UP=1.6,reachOf=(m,box,cut=[0,0,1,1])=>{if(!m.px)return 9;const {halfW,halfH}=view(),dense=W/Math.max(1,canvas.clientWidth);return Math.min(UP*dense*m.px[0]*cut[2]*2*TAN*FOCUS/(box[0]*H),UP*dense*m.px[1]*cut[3]*2*halfH/(box[1]*H))};
   function boxOf(m){
     let b=boxRaw(m),k=m.behind?1:m.size||1;
     if(m.kind==='photo'&&!m.behind){const r=reachOf(m,[b[0]*k,b[1]*k],cutOf(m,b));if(r<1)k*=r}
@@ -1008,7 +1016,8 @@ void main(){
   function boxRaw(m){
     const {halfW,halfH}=view();
     if(plated(m)){const h=halfH*2*APPROACH*.31,w=Math.min(h*m.ratio,halfW*2*APPROACH*.27);return [w,w/m.ratio]}
-    if(m.behind){const h=halfH*2*1.5,w=Math.max(h*m.ratio,halfW*2*1.5);return [w,w/m.ratio<h?h:w/m.ratio]}
+    // A backdrop reaches well past the window, so that no end of it is ever seen.
+    if(m.behind){const h=halfH*2*2.5,w=Math.max(h*m.ratio,TAN*FOCUS*W/H*2*2.5);return [w,w/m.ratio<h?h:w/m.ratio]}
     if(m.card&&m.kind==='cut'){
       if(wide()){const w=Math.min(halfW*2*APPROACH*.50,halfH*2*APPROACH*.80*m.ratio);return [w,w/m.ratio]}
       const h=room(m)*.94,w=Math.min(h*m.ratio,halfW*2*APPROACH*.92);return [w,w/m.ratio];
@@ -1032,11 +1041,11 @@ void main(){
   let field=null,fieldTo=null,airNow=[.02,.02,.03],airTo=[.02,.02,.03],topNow=0,topTo=0,airyNow=0,airyTo=0,driftKind=0,driftTo=0,driftNow=0,followNow=.7,followTo=.7,led=0,weaveNow=.5,weaveTo=.5,depthNow=1,depthTo=1,meltNow=0,meltTo=0;
   function layersOf(m,box,cut){
     const {halfW,halfH}=view(),R=smooth(m.rise||0),[px,py,pw,ph]=m.part,s=[pw/cut[2]*box[0],ph/cut[3]*box[1]],o=[((px+pw/2-cut[0])/cut[2]-.5)*box[0],(.5-(py+ph/2-cut[1])/cut[3])*box[1]];
-    const close=(1-.5*depthNow/FOCUS)/(1+.22*meltNow),aside=wide()&&sideOf(m),more=Math.max(1,reachOf(m,box,cut)),g=Math.min(more*1.5,clamp(Math.min((aside?halfH*2*APPROACH*.98:room(m)*.97)/s[1],halfW*(aside?1.06:1.76)/s[0])*close,.6,aside?3.6:2.4)),k=mix(1,g,R),goal=[aside?halfW*.30*aside:0,(aside?.04+.05*meltNow*halfH:middle(0))-lift(m)],cover=paperNow>.5&&m.work?1:clamp(Math.max(halfW*2*1.16/box[0],halfH*2*1.1/box[1]),1.12,3); // on paper a painting stays a sheet in its place: dark words would drown on it
+    const close=(1-.5*depthNow/FOCUS)/(1+.22*meltNow),aside=wide()&&sideOf(m),more=Math.max(1,reachOf(m,box,cut)),g=Math.min(more*1.5,clamp(Math.min((aside?halfH*2*APPROACH*.98:room(m)*.97)/s[1],halfW*(aside?1.06:1.76)/s[0])*close,.6,aside?3.6:2.4)),k=mix(1,g,R),goal=[aside?halfW*.30*aside:0,(aside?.04+.05*meltNow*halfH:middle(0))-lift(m)],cover=paperNow>.5&&m.work?1:clamp(Math.max(TAN*FOCUS*W/H*2*1.16/box[0],halfH*2*1.1/box[1]),1.12,3); // on paper a painting stays a sheet in its place: dark words would drown on it
     return {R,over:Math.max(0,Math.log2(mix(1,cover,R)/more)),rear:[-lift(m)*R,mix(1,cover,R),-.8*R*depthNow,R],fore:[mix(o[0],goal[0],R),mix(o[1],goal[1],R),s[0]*k,s[1]*k],lift:[.42*R*depthNow,R*Math.min(1,depthNow)*m.thick/cut[3]*box[1]*k*.38]};
   }
   const sagged=(x,y,w,h,m)=>{if(meltNow<=.001||m?.work)return y;const v=clamp(.5-y/h,0,1.2),u=x/w+.5,d=Math.pow(.5+.5*Math.sin(u*9.3+Math.sin(u*4.1+clock*.11)*2.2),3)*.8+Math.pow(.5+.5*Math.sin(u*23+clock*.07),6)*.4;return y-meltNow*h*(.03*v+.40*v*v*d)};
-  const lift=m=>m.work?middle(0,m)-(roomy(m)?room(m)*.98*.06:0):m.card&&wide()?.10:m.kind==='cut'?middle(m.place?0:.07,m):m.kind==='photo'&&W<H?middle(-.04):m.flat||m.kind==='words'||m.kind==='none'?(W<H?.30:.06):beside(m)?.12:middle(0);
+  const lift=m=>m.work?middle(0,m)-(roomy(m)?room(m)*.98*.06:0):m.card&&wide()?.10:m.kind==='cut'?middle(m.place?0:.07,m):(m.kind==='photo'||m.open)&&W<H?middle(-.04):m.flat||m.kind==='words'||m.kind==='none'?(W<H?.30:.06):beside(m)?.12:middle(0);
   // One map taking the place of another, closer or further (go with absorb). The old one is scaled by g about a point
   // c and the camera with it; the new one stands where every map stands, lifted above the words (lift) like the old.
   // A map lies tilted, so c is chosen on the view's axis through the middle of the view such that the scaled old
@@ -1053,22 +1062,55 @@ void main(){
     if(!Number.isFinite(k))return {c:mid,x:mid};
     const c=add(mid,d,k);return {c,x:add(c,L,1/g)};
   }
+  // Where the viewer's system asks for less motion (calm), nothing moves by itself: swing goes to 0, things answer only
+  // the hand, the river keeps a quarter of its pace, a scene dissolves into the next where it stands. It applies live.
+  let swing=calm.matches?0:1,tide=0;
   function floatOf(m,spot,behind){
     // Never still: a slow breath, a slight turn, a drift.
-    const t=clock+spot.pos[2]*.37,k=calm.matches?.25:1;
-    const yaw=(Math.sin(t*.23)*.055+lean[0]*.10)*k,pitch=(Math.sin(t*.19+1.3)*.035-lean[1]*.07)*k,roll=Math.sin(t*.13+.6)*.012*k;
+    const t=clock+spot.pos[2]*.37,k=swing;
+    const yaw=Math.sin(t*.23)*.055*k+lean[0]*.10,pitch=Math.sin(t*.19+1.3)*.035*k-lean[1]*.07,roll=Math.sin(t*.13+.6)*.012*k;
     const {r,u,f}=spot,b=f.map(v=>-v);
     const x=unit(add(add(r,b,-yaw),u,roll)),z=unit(add(add(b,r,yaw),u,pitch)),y=cross(z,x);
     let at=add(add(spot.pos,u,(behind?.06:lift(m))+Math.sin(t*.31)*.028*k),r,(behind?0:shift(m))+Math.sin(t*.21)*.035*k);
-    if(behind&&plated(m)){const {halfW,halfH}=view();at=add(add(add(spot.pos,u,halfH*APPROACH*.60+Math.sin(t*.27)*.012*k),r,-sideOf(m)*halfW*APPROACH*.60+Math.sin(t*.19)*.014*k),f,.25)}
-    else if(behind)at=add(at,f,1.5);
+    if(behind&&plated(m)){
+      // The source beside its model is there to be read: it keeps its place and faces the eye, and takes only a little
+      // of the view's turn, never more than ten degrees of it.
+      const {halfW,halfH}=view(),e=unit(sub(eye,spot.pos)),far=Math.acos(clamp(e[0]*z[0]+e[1]*z[1]+e[2]*z[2],-1,1)),n=unit(mix3(e,z,Math.min(.15,.17/Math.max(far,.01)))),h=unit(cross(u,n)),v=cross(n,h);
+      at=add(add(add(spot.pos,v,halfH*APPROACH*.60+Math.sin(t*.27)*.012*k),h,-sideOf(m)*halfW*APPROACH*.60+Math.sin(t*.19)*.014*k),n,-.25);
+      if(m.carry){const c=m.carry;at=add(c.o,sub(at,c.c),c.g)}
+      return {at,turn:[...h,...v,...n]};
+    }
+    if(behind)at=add(at,f,1.5);
     // A scene left by a dive or a pull is carried at the scale it was seen at.
     if(m.carry){const c=m.carry;at=add(c.o,sub(at,c.c),c.g)}
     return {at,turn:[...x,...y,...z]};
   }
   // Where, in the present thing, the next one waits. Local units of its plane.
   let door=[.5,.2],leak=0,wanted=0,picture=0;
-  function doorPlace(){const pose=floatOf(to.thing,to.spot,false),t=pose.turn;return add(add(add(pose.at,t.slice(0,3),door[0]),t.slice(3,6),door[1]),t.slice(6,9),.12)}
+  function doorPlace(){
+    const m=to.thing,pose=floatOf(m,to.spot,false),t=pose.turn,at=add(add(add(pose.at,t.slice(0,3),door[0]),t.slice(3,6),door[1]),t.slice(6,9),.12);
+    if(travel<1||m.flat&&zoom>.05)return at;
+    // Beside any solid the way on keeps one calm place, however the thing is turned: low, in the outer corner of the
+    // field, on the side away from the sentence; on an upright screen above the sentence, at the right. Beside
+    // anything else it is held inside the window, above the foot.
+    const low=Math.min(CH-(CH<480?126:164),CH*.86),half=Math.min(CW,CH*FIELD)/2;let p;
+    if(m.kind==='solid')p=W<H?[CW-Math.max(76,CW*.2),Math.min(low,floor*CH-60)]:[CW/2+(wide()&&sideOf(m)<0?-1:1)*(half-Math.max(96,half*.17)),low];
+    else{const s=screenOf(at);if(!s)return at;p=[clamp(s[0],30,CW-30),clamp(s[1],24,low)];if(Math.hypot(p[0]-s[0],p[1]-s[1])<1)return at}
+    // At the depth of the scene's middle, on the line of sight through that place of the window.
+    const far=len(sub(to.spot.pos,eye));return add(add(add(eye,look,far),basis.slice(0,3),(p[0]/CW*2-1)*TAN*W/H*far),basis.slice(3,6),(1-p[1]/CH*2)*TAN*far);
+  }
+  // Set when a scene arrives, and again when the window takes another size.
+  function placeDoor(){
+    const m=to.thing,q=doorQ,luck=m.luck||[0,.5];
+    if(q&&m.kind==='photo'){const b=boxOf(m),c=cutOf(m,b);door=[clamp((q[0]-c[0])/c[2]-.5,-.40,.40)*b[0],clamp(.5-(q[1]-c[1])/c[3],-.34,.40)*b[1]]}
+    else if(m.place||m.card){const {halfW,halfH}=view();door=m.card?[halfW*(W<H?.72:.02)-shift(m),halfH*.70-lift(m)]:[halfW*.74,-halfH*(W<H?.50:.60)-lift(m)]}
+    else if(m.flat){const b=boxOf(m);door=[b[0]*.40*(luck[0]<.7?1:-1),b[1]*.36]}
+    // Beside a chart the next subject waits below its last value, out of the way.
+    else if(m.kind==='line'){const k=fit(m),d=m.data,rising=d[(d[31]-1)*4+1]>=d[1];door=[(rising?-.62:.62)*k,.62*k]}
+    else if(m.kind==='marks'){const c=m.chart;door=[c.w*(beside(m)?.40:.44)*fit(m),-c.h*.5*fit(m)-(beside(m)?.02:.06)]}
+    else if(m.kind!=='form'){const k=fit(m);door=[1.06*k,-.80*k]}
+    else{const k=fit(m);door=[(W<H?.62:.98)*k*(luck[0]<.75?1:-.7),(.30+luck[1]*.42)*k]}
+  }
   const shared=new Map();
   // A sculpture being left needs no new program: it fades in its own, and the
   // next thing condenses out of the river in a shared one. Only arriving at a
@@ -1119,16 +1161,16 @@ void main(){
   // the thing (dive), back out of it (pull), around it (turn), or in place (dissolve).
   function go(m,{stay=false,speed:quick=1,absorb=false,move='travel'}={}){
     if(travel<1)return false;
+    if(calm.matches&&!absorb)move='dissolve';
     const inPlace=move==='dive'||move==='pull'||move==='dissolve';if(inPlace)stay=true;
     if(!prepare(m))return false;
     if(nextCrowd.p.error){console.warn('Shape program:',nextCrowd.p.error.slice(0,300));nextCrowd.p.drop();nextCrowd=null;m.kind=m.photo?'photo':'none';m.behind=false;return false}
     const left=from;from=to;
-    // The scene this one grew out of stays as a trace until the way goes on.
-    // The trace being replaced fades with the way out, instead of vanishing at once.
-    const old=memory?.thing;if(!stay){if(lastMemory&&lastMemory.thing!==old)release(lastMemory.thing);lastMemory=memory&&{...memory,amount:memoryAmount};memory={thing:from.thing,born:clock,side:memory?-memory.side:side?-side:1}}
-    for(const x of new Set([left.thing,old]))if(x&&x!==from.thing&&x!==m&&x!==memory?.thing&&x!==lastMemory?.thing)drop(x);
+    // Of the scene before nothing stays: once the way is over, its picture is gone from the stage.
+    if(left.thing!==from.thing&&left.thing!==m)drop(left.thing);
     // The next picture foreseen inside the scene left fades with it, never at once.
-    if(foretold===m){parting={thing:m,amount:foreseen*echoHere,side:memory?-memory.side:side?-side:1};foretold=null;foreseen=0}else parting=null;
+    if(foretold===m){parting={thing:m,amount:foreseen*echoHere,side:hintSide};foretold=null;foreseen=0}else parting=null;
+    if(!stay)hintSide=-hintSide;
     let spot=from.spot;
     if(!stay){
       const hole=doorPlace();leak=wanted=0;
@@ -1142,7 +1184,8 @@ void main(){
     }else course=null;
     to={thing:m,spot};
     // The same picture seen anew (another part of it steps out) keeps the frame it has.
-    if(m.frame&&from.thing.frameOf===m.frameOf){m.frameGrown=from.thing.frameGrown;m.kept=true}
+    // So does a picture that comes into the frame held open for it: the frame goes over from the room it kept to the picture's own.
+    if(m.frame&&from.thing.frameOf===m.frameOf){m.frameGrown=from.thing.frameGrown;m.kept=true;if(from.thing.open)m.frameFrom=boxOf(from.thing)}
     if(fading){fading.p.drop();fading=null}
     if(crowd&&nextCrowd.standIn)fading={p:crowd.p,node:{thing:from.thing,spot:from.spot}};else crowd?.p.drop();
     crowd=nextCrowd;nextCrowd=null;
@@ -1197,7 +1240,7 @@ void main(){
     if(travel<1){
       // A hurry speeds the way up gradually: a sudden pace would be a jolt.
       pace+=(paceTo-pace)*Math.min(1,dt*2.5);
-      const span=(moving?3.5:2.1)/pace;
+      const span=calm.matches?.36:(moving?3.5:2.1)/pace;
       travel=Math.min(1,travel+dt/span);
       if(travel===1){arrived=clock;if(fading){fading.p.drop();fading=null}}
       const c=from.thing.carry;if(c?.G)c.g=1+(c.G-1)*smooth(Math.min(1,travel*1.25));
@@ -1211,7 +1254,7 @@ void main(){
     }else{
       // At rest the viewer still closes in and circles a little; round a picture that has depth a little more, so
       // that its depth is seen without anyone touching it.
-      const near=FOCUS*(to.thing.place?.90+.05*Math.exp(-age/3):.86+.20*Math.exp(-age/10)),still=to.thing.place?.45:1,deep=risen(to.thing),side=(Math.sin(clock*.17)*(.16+.2*deep)+lean[0]*.34)*still,up=(Math.sin(clock*.13+1)*(.07+.05*deep)+lean[1]*.2)*still;
+      const near=FOCUS*(to.thing.place?.90+.05*swing*Math.exp(-age/3):.86+.20*swing*Math.exp(-age/10)),still=to.thing.place?.45:1,deep=risen(to.thing),side=(Math.sin(clock*.17)*(.16+.2*deep)*swing+lean[0]*.34)*still,up=(Math.sin(clock*.13+1)*(.07+.05*deep)*swing+lean[1]*.2)*still;
       const [yaw,pitch]=orbit,c=Math.cos(pitch),d=near*Math.exp(-zoom),loose=Math.exp(-Math.max(0,zoom)*1.2);
       const out=add(add(spot.f.map(v=>-v*c*Math.cos(yaw)),spot.r,c*Math.sin(yaw)),spot.u,Math.sin(pitch));
       const centre=add(add(spot.pos,spot.r,pan[0]),spot.u,pan[1]);
@@ -1228,7 +1271,7 @@ void main(){
     const v=len(speed);
     rush+=(clamp(v/5)-rush)*Math.min(1,dt*4);
     heading=unit(mix3(heading,v>.4?unit(speed):to.spot.f,Math.min(1,dt*1.2)));
-    arc+=Math.max(0,speed[0]*heading[0]+speed[1]*heading[1]+speed[2]*heading[2])*dt+dt*.06;
+    arc+=Math.max(0,speed[0]*heading[0]+speed[1]*heading[1]+speed[2]*heading[2])*dt+dt*.06*(calm.matches?.25:1);
     // The silk follows the known way and eases into every newly chosen bend.
     while(arc-spineArc>3*STEP){spine.shift();spine.push(add(spine[SPINE-2],unit(sub(spine[SPINE-2],spine[SPINE-3])),STEP));spineArc+=STEP}
     for(let i=0;i<SPINE;i++){
@@ -1248,50 +1291,46 @@ void main(){
     else if(value.length===4)gl.uniform4fv(l,value);else if(value.length===9)gl.uniformMatrix3fv(l,false,value);
   };
   function lensOf(p,basis){load(p,'VIEW',basis);load(p,'LENS',[1/(TAN*W/H),1/TAN]);load(p,'PXU',H/(2*TAN))}
-  // ---- echoes. Behind a scene stands a thin trace of the one it grew out of,
-  // and before it goes on, of the one it leads to: the thought itself, seen.
+  // ---- echoes. Before a scene goes on, the light of the picture it leads to gathers behind it: its colours only, round
+  // and without an outline, now on one side, now on the other.
   let litNow=0,litTo=0,litRect=null;
-  let memory=null,foretold=null,foreseen=0,lastMemory=null,memoryAmount=0,echoHere=1,ghost=null,parting=null;
+  let foretold=null,foreseen=0,hintSide=1,echoHere=1,ghost=null,parting=null;
   // A foreseen picture that is no longer coming becomes a ghost and fades out.
-  function fade(){if(ghost){const g=ghost.thing;ghost=null;if(g!==foretold)drop(g)}if(foretold&&foreseen>.02)ghost={thing:foretold,amount:foreseen,side:memory?-memory.side:side?-side:1};foretold=null;foreseen=0}
-  const release=x=>{if(x&&x!==from.thing&&x!==to.thing&&x!==memory?.thing&&x!==foretold)drop(x)};
+  function fade(){if(ghost){const g=ghost.thing;ghost=null;if(g!==foretold)drop(g)}if(foretold&&foreseen>.02)ghost={thing:foretold,amount:foreseen,side:hintSide};foretold=null;foreseen=0}
+  const release=x=>{if(x&&x!==from.thing&&x!==to.thing&&x!==foretold)drop(x)};
   const trace=m=>m&&(m.back||m.kind!=='cut'&&!m.behind&&m.photo)||null;
   function drawEcho(tex,ratio,amount,away,node,basis){
     if(amount<=.004)return;
     const {halfW,halfH}=view(),pose=floatOf(node.thing,node.spot,true),t=pose.turn,h=halfH*2*1.22,wide=Math.min(h*ratio,halfW*2*1.15),drift=Math.sin(clock*.043)*.12*halfW;
     gl.useProgram(pane.program);lensOf(pane,basis);
-    load(pane,'AT',sub(add(add(pose.at,t.slice(0,3),away*halfW*.62+drift),t.slice(3,6),halfH*.16),eye));load(pane,'TURN',t);load(pane,'BOX',[wide,wide/ratio]);load(pane,'CUT',[0,0,1,1]);load(pane,'CORE',[.5,.5]);load(pane,'TIME',clock*.5);load(pane,'SHOW',1);load(pane,'RATIO',ratio);load(pane,'BREATH',0);load(pane,'SOFT',1.1);load(pane,'VEIL',1);load(pane,'SOLO',amount);load(pane,'TIDY',0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,node.thing);
-    for(const k of ['CUTOUT','RAISED','LAYER','ARRIVE'])gl.uniform1i(pane.at(k),0);gl.uniform1i(pane.at('EDGE'),4);load(pane,'HOLE',0);load(pane,'LITA',0);load(pane,'RELIEF',0);load(pane,'SPLIT',-1); // an echo stays a haze
+    load(pane,'AT',sub(add(add(pose.at,t.slice(0,3),away*halfW*.62+drift),t.slice(3,6),halfH*.16),eye));load(pane,'TURN',t);load(pane,'BOX',[wide,wide/ratio]);load(pane,'CUT',[0,0,1,1]);load(pane,'CORE',[.5,.5]);load(pane,'TIME',clock*.5);load(pane,'SHOW',1);load(pane,'RATIO',ratio);load(pane,'BREATH',0);load(pane,'SOFT',5.5);load(pane,'VEIL',1);load(pane,'SOLO',amount);load(pane,'TIDY',0);load(pane,'DROP',0);load(pane,'SWELL',0);load(pane,'HIGH',0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,node.thing);
+    for(const k of ['CUTOUT','RAISED','LAYER','ARRIVE'])gl.uniform1i(pane.at(k),0);gl.uniform1i(pane.at('EDGE'),4);load(pane,'HOLE',0);load(pane,'LITA',0);load(pane,'RELIEF',0);load(pane,'SPLIT',-1);
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,blank);gl.uniform1i(pane.at('MASK'),1);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(pane.at('IMG'),0);
     // Light on light: a trace never covers what it lies on.
     gl.blendFunc(gl.ONE,gl.ONE);gl.drawArrays(gl.TRIANGLES,0,72*54*6);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   }
   function echoes(node,basis,strength=1){
     if(paperNow>.4||node.thing.place||node.thing.card||node.thing.work)return;
-    const here=echoHere,age=memory?clock-memory.born:0;
-    memoryAmount=smooth(age/3)*(1-.75*smooth((age-9)/10));
-    if(memory&&memory.thing!==node.thing&&trace(memory.thing))drawEcho(trace(memory.thing),memory.thing.ratio,strength*.15*here*memoryAmount,memory.side,node,basis);
-    // The trace of the scene before fades where it hung, beside the scene that is left; it does not leap to the new one.
-    if(lastMemory&&travel<1&&lastMemory.thing!==node.thing&&lastMemory.thing!==from.thing&&trace(lastMemory.thing))drawEcho(trace(lastMemory.thing),lastMemory.thing.ratio,strength*.15*lastMemory.amount*(1-smooth(travel/.4)),lastMemory.side,from.spot===to.spot?node:from,basis);
+    const here=echoHere;
     const f=foretold,key=trace(f);
-    if(key&&f!==node.thing)drawEcho(key,f.ratio,strength*.17*smooth(foreseen)*here,memory?-memory.side:side?-side:1,node,basis);
+    if(key&&f!==node.thing)drawEcho(key,f.ratio,strength*.17*smooth(foreseen)*here,hintSide,node,basis);
     if(ghost&&ghost.thing!==node.thing&&trace(ghost.thing))drawEcho(trace(ghost.thing),ghost.thing.ratio,strength*.17*smooth(Math.max(0,ghost.amount))*here,ghost.side,node,basis);
   }
   function drawPhoto(node,show,basis){
     const m=node.thing;
     if(!m.photo||show<=0)return;
     // A picture rebuilt in 3D is worn by its solid; it stands beside it only as a small plate, never as a backdrop.
-    if(m.kind==='solid'&&m.solid?.picture&&!plated(m))return;
+    if(m.kind==='solid'&&m.solid?.picture&&!plated(m)&&m.sdf?.ready)return;
     const pose=floatOf(m,node.spot,m.behind),box=boxOf(m),cut=cutOf(m,box);
     gl.useProgram(pane.program);lensOf(pane,basis);
     load(pane,'AT',sub(pose.at,eye));load(pane,'TURN',pose.turn);load(pane,'BOX',box);load(pane,'CUT',cut);
     const core=[(m.core[0]-cut[0])/cut[2],(m.core[1]-cut[1])/cut[3]].map(v=>clamp(v,.1,.9));
     load(pane,'CORE',core);load(pane,'TIME',clock);load(pane,'SHOW',show);load(pane,'RATIO',box[0]/box[1]);
     const age=node===to&&travel>=1?clock-arrived:node===from?9:0;
-    load(pane,'BREATH',m.kind==='cut'?0:.02+.07*(1-Math.exp(-age/11))+.012*Math.sin(clock*.27));
+    load(pane,'BREATH',m.kind==='cut'?0:.02+swing*(.07*(1-Math.exp(-age/11))+.012*Math.sin(clock*.27)));
     const plate=plated(m);
     load(pane,'LITA',m.kind==='cut'&&node===to&&travel>=1?litNow:0);if(litRect)load(pane,'LIT',litRect);
-    gl.uniform1i(pane.at('CUTOUT'),m.kind==='cut'?1:0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,m);gl.uniform1i(pane.at('EDGE'),Math.max(0,edge));load(pane,'VEIL',plate?1.02:m.behind?m.kind==='mech'||m.kind==='marks'?.20:.30:1.06);load(pane,'SOFT',plate?0:m.behind?2.6:0);
+    gl.uniform1i(pane.at('CUTOUT'),m.kind==='cut'?1:0);load(pane,'SHADOW',0);load(pane,'PAPER',paperNow);treated(pane,m);gl.uniform1i(pane.at('EDGE'),m.behind&&!plate?4:Math.max(0,edge));load(pane,'VEIL',plate?1.02:m.behind?m.kind==='mech'||m.kind==='marks'?.20:.30:1.06);load(pane,'SOFT',plate?0:m.behind?2.6:0);
     gl.uniform1i(pane.at('ARRIVE'),node===to&&travel<1?ARRIVALS[m.arrive]||0:0);
     // Its depth, if it has been measured: it rises into the picture over a few seconds, never at a jump.
     const relief=risen(m);
@@ -1371,7 +1410,7 @@ void main(){
   }
   // A painting's frame, of the river's own threads, drawn round it as it arrives.
   function drawFrame(node,show,basis){
-    const m=node.thing;if(!m.frame||show<=.01||!strokeP.ready||!(m.frameGrown>0))return;
+    const m=node.thing;if(!m.frame||show<=.01||!strokeP.ready||!(m.frameGrown>0)||!(m.kind==='photo'||m.open||plated(m)))return;
     // The frame belongs to the picture as it was made: it goes as the layers open.
     const whole=m.part?1-smooth(m.rise||0):1;if(whole<=.01)return;
     strokesOf(node,basis,m.frame,m.frameOf,show*whole,false,m.frameGrown);
@@ -1388,9 +1427,9 @@ void main(){
     if(round){
       const box=boxOf(m),{fore,lift}=layersOf(m,box,cutOf(m,box));
       at=add(add(add(at,t.slice(0,3),fore[0]),t.slice(3,6),fore[1]),t.slice(6,9),lift[0]*.8);load(strokeP,'SCALE',[fore[3],-fore[3]]);load(strokeP,'OFF',[0,0]);
-    }else if(m.kind==='photo'||plated(m)){
+    }else if(m.kind==='photo'||m.open||plated(m)){
       if(m.behind)at=floatOf(m,node.spot,true).at;
-      const box=boxOf(m),cut=cutOf(m,box);let k=1,up=0,back=0;
+      let box=boxOf(m),cut=cutOf(m,box),k=1,up=0,back=0;if(m.open||m.frameFrom&&table===m.frame){cut=[0,0,1,1];if(m.frameFrom&&node===to&&travel<1)box=box.map((v,i)=>mix(m.frameFrom[i],v,smooth(travel)));if(W<H)box=[Math.min(box[0],view().halfW*2*APPROACH*.96),box[1]]} // on an upright screen the threads stay inside it, even where the picture goes past its sides
       if(m.part){const r=layersOf(m,box,cut).rear;up=r[0];k=r[1];back=r[2]}
       at=add(add(at,t.slice(3,6),up),t.slice(6,9),back);
       // The tracer thinks in heights of the whole picture, measured from its middle.
@@ -1446,13 +1485,31 @@ void main(){
   }
   // A free solid thing: its program marches it as real surfaces in this same space, with the stage's light and depth.
   // When the frames grow slow, the stage's thrift lowers its steps and shadows first.
+  // The points of a rebuilt picture that carry names (the writer's marks on it): they
+  // stand where the picture's paint does, met along z on the thing's front, in the thing's unturned frame.
+  function picturePoints(m){
+    const p=m.solid?.picture;if(!p)return [];
+    const [x0,y0,x1,y1]=p.box,at=q=>({q,at:[x0+q[0]*(x1-x0),y1-q[1]*(y1-y0),1.6*m.solid.size]});
+    return (m.pictureMarks||[]).slice(0,2).map(at);
+  }
+  // A point of a rebuilt picture on the page, where the probe met the thing; none where it met nothing or is hidden.
+  function onPicture(m,j){
+    const from=Math.min(8,m.solid.parts.length),i=from+j,p=picturePoints(m)[j];
+    if(!p||m.sdf.seen?.[i]!==1||!m.sdf.shift?.[i])return null;
+    const v=solids.turned(m.sdf,clock-m.born,p.at.map((x,k)=>x+m.sdf.shift[i][k])).map(x=>x*solidScale(m)),pose=floatOf(m,to.spot,false),t=pose.turn,k=fit(m);
+    return screenOf(add(add(add(pose.at,t.slice(0,3),v[0]*k),t.slice(3,6),v[1]*k),t.slice(6,9),v[2]*k));
+  }
   // A rebuilt picture stands at about the size the picture had: its frame's height fills what a thing's height may.
+  let doorQ=null;
   const solidScale=m=>SOLID/m.solid.size;
   function sdfDraw(m,spot,show,basis){
-    const pose=floatOf(m,spot,false),frame={view:basis,lens:[1/(TAN*W/H),1/TAN],pxu:H/(2*TAN),at:sub(pose.at,eye),turn:pose.turn,fit:fit(m)*solidScale(m),time:clock-m.born,clock,show,quality:clamp(thrift,.5,1),paper:paperNow,rim:tint[2].map(v=>Math.min(1,v)),picture:m.solid.picture&&m.photo||null};
+    const pose=floatOf(m,spot,false),frame={view:basis,lens:[1/(TAN*W/H),1/TAN],pxu:H/(2*TAN),at:sub(pose.at,eye),turn:pose.turn,fit:fit(m)*solidScale(m),time:clock-m.born,clock:tide,show,fade:calm.matches,quality:clamp(thrift,.5,1),paper:paperNow,dpr:W/Math.max(1,canvas.clientWidth),rim:tint[2].map(v=>Math.min(1,v)),picture:m.solid.picture&&m.photo||null,ground:m.ground||null};
     const drawn=solids.draw(m.sdf,frame);
     // Every few frames the stage asks which of its named parts the eye can see; the answer comes a frame or two later.
-    if(drawn&&m===to.thing&&travel>=1&&m.solid.parts.length&&(m.probed=(m.probed||0)+1)%5===0)solids.probe(m.sdf,frame,solids.partsAt(m.sdf,clock-m.born).map(p=>p.at));
+    if(drawn&&m===to.thing&&travel>=1&&(m.solid.parts.length||m.solid.picture)&&(m.probed=(m.probed||0)+1)%5===0){
+      const raw=solids.partsAt(m.sdf,clock-m.born,true).map(p=>p.at).slice(0,8);
+      solids.probe(m.sdf,frame,[...raw,...picturePoints(m).map(p=>p.at)],raw.length);
+    }
     return drawn;
   }
   const early=new Map();
@@ -1465,7 +1522,9 @@ void main(){
   }
   function crowdWith(p,nodes,M,veil,basis,count){
     gl.useProgram(p.program);lensOf(p,basis);
-    load(p,'TIME',clock);load(p,'M',M);load(p,'MELT',nodes.some(n=>n.thing.work)?0:meltNow);load(p,'DRIFT',clock);gl.uniform1i(p.at('WAY'),style);
+    // With less motion the grains do not fly from one thing to the next: they fade out of the one and into the other.
+    if(calm.matches&&nodes[0]!==nodes[1]&&M<1){veil=[veil[0]*(1-smooth(M*2)),veil[1]*smooth(M*2-1)];M=M<.5?0:1}
+    load(p,'TIME',tide);load(p,'M',M);load(p,'MELT',nodes.some(n=>n.thing.work)?0:meltNow);load(p,'DRIFT',clock);gl.uniform1i(p.at('WAY'),style);
     nodes.forEach((node,i)=>{
       const m=node.thing,pose=floatOf(m,node.spot,false),box=m.photo?boxOf(m):[1,1];
       const carry=m.carry;
@@ -1509,13 +1568,16 @@ void main(){
     gl.useProgram(p.program);set();gl.drawArrays(gl.TRIANGLES,0,3);
   }
   const bind=(p,name,tex,slot)=>{gl.activeTexture(gl.TEXTURE0+slot);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(p.at(name),slot)};
-  let matte=0;const times=[];let basis=[1,0,0,0,1,0,0,0,1],lastTune=0;
+  let matte=0;const times=[];let basis=[1,0,0,0,1,0,0,0,1],lastTune=0,native=.018,lowered=-1e6,raised=-1e6,patience=5000;
   function draw(now){
     const raw=(now-past)/1000;past=now;
     resize();
     if(raw<.5){times.push(raw);if(times.length>90)times.shift()}
     // A covered window draws once a second. Real time still passes there.
-    tempo+=(tempoTo-tempo)*Math.min(1,raw*3);const dt=(raw>.25?Math.min(raw,1.2):Math.min(raw,.05))*tempo;clock+=dt;
+    tempo+=(tempoTo-tempo)*Math.min(1,raw*3);const dt=(raw>.25?Math.min(raw,1.2):Math.min(raw,.05))*tempo,flow=dt*(calm.matches?.25:1);clock+=dt;tide+=flow;
+    swing+=((calm.matches?0:1)-swing)*Math.min(1,raw*4);if(swing<.002)swing=0;
+    // A solid turns and sways by its own time, which stands still too.
+    if(calm.matches)for(const m of new Set([from.thing,to.thing]))if(m.kind==='solid'&&m.born!==undefined)m.born+=dt;
     // Left alone, the view eases back to where the flow would have it.
     const idle=now-gripped;
     if(idle>(to.thing.place||to.thing.card?9000:5000)&&(zoomTo||orbitTo[0]||orbitTo[1]))letGo();
@@ -1529,9 +1591,9 @@ void main(){
     meltNow+=(meltTo-meltNow)*Math.min(1,raw*.55);if(!meltTo&&meltNow<.002)meltNow=0;depthNow+=(depthTo-depthNow)*Math.min(1,raw*2);
     {const k=Math.min(1,raw*1.1);for(let i=0;i<SKY;i++)skyNow[i]+=(skyTo[i]-skyNow[i])*k;
       const gust=Math.max(.15,1+skyNow[21]*(.6*Math.sin(clock*.9)+.4*Math.sin(clock*2.3+1)+.3*Math.sin(clock*5.1)));
-      fallen[0]+=fallOf(skyNow[1])*dt;fallen[1]+=fallOf(skyNow[11])*dt;blownBy+=Math.sign(skyNow[20])*Math.abs(skyNow[20])**1.5*7*gust*dt;
+      fallen[0]+=fallOf(skyNow[1])*flow;fallen[1]+=fallOf(skyNow[11])*flow;blownBy+=Math.sign(skyNow[20])*Math.abs(skyNow[20])**1.5*7*(calm.matches?1:gust)*flow;
       // Lightning: now and then, twice in quick succession, as it does.
-      const on=driftKind===9?skyNow[26]*driftNow:0;flash*=Math.exp(-raw*7);
+      const on=driftKind===9&&!calm.matches?skyNow[26]*driftNow:0;flash*=Math.exp(-raw*7);
       if(on>.02&&Math.random()<on*.35*raw){flash=1;reflash=clock+.1+Math.random()*.12}
       if(reflash>0&&clock>reflash){flash=Math.max(flash,.75);reflash=-1}}torchNow+=((clock-torchSeen<3?1:0)-torchNow)*Math.min(1,raw*3);weaveNow+=(weaveTo-weaveNow)*Math.min(1,raw*1.2);followNow+=(followTo-followNow)*Math.min(1,raw*1.2);
     airNow=mix3(airNow,airTo,Math.min(1,raw*1.1));topNow+=(topTo-topNow)*Math.min(1,raw*.9);airyNow+=(airyTo-airyNow)*Math.min(1,raw*1.1);
@@ -1544,14 +1606,14 @@ void main(){
     // it: dimmer, slower and thinner, until the way goes on. What is made of the
     // river's own grains keeps them.
     {const m=to.thing,want=m.side??side;m.sideNow??=want;if(m.sideNow!==want){m.sideNow+=(want-m.sideNow)*Math.min(1,raw*2.6);if(Math.abs(want-m.sideNow)<.002)m.sideNow=want}}
-    {const m=to.thing,own=m.kind==='words'||m.kind==='form',goal=travel<.82?0:own?.4:1;settled+=(goal-settled)*Math.min(1,raw*(goal>settled?.9:3));grains=own?1:1-.5*settled;drifted+=dt*(1-.55*settled);echoHere+=((travel>=1?1:smooth((travel-.45)/.55))-echoHere)*Math.min(1,raw*4);if(lastMemory&&travel<1&&echoHere<.01){release(lastMemory.thing);lastMemory=null}if(ghost){ghost.amount-=raw/.7;if(ghost.amount<=0){const g=ghost.thing;ghost=null;release(g)}}foreseen=foretold&&foretold!==to.thing&&travel>=1?Math.min(1,foreseen+raw/2.4):Math.max(0,foreseen-raw/.5)}
+    {const m=to.thing,own=m.kind==='words'||m.kind==='form',goal=travel<.82?0:own?.4:1;settled+=(goal-settled)*Math.min(1,raw*(goal>settled?.9:3));grains=own?1:1-.5*settled;drifted+=flow*(1-.55*settled);echoHere+=((travel>=1?1:smooth((travel-.45)/.55))-echoHere)*Math.min(1,raw*4);if(ghost){ghost.amount-=raw/.7;if(ghost.amount<=0){const g=ghost.thing;ghost=null;release(g)}}foreseen=foretold&&foretold!==to.thing&&travel>=1?Math.min(1,foreseen+raw/2.4):Math.max(0,foreseen-raw/.5)}
     // A layered picture is first seen whole; then its thing steps out of it.
-    if(to.thing.part){const m=to.thing,goal=travel<1||!opens(m)?0:m.want===false?0:m.want||clock-arrived>(m.work?1.7:.7)?1:0;m.rise=clamp((m.rise||0)+Math.sign(goal-(m.rise||0))*Math.min(Math.abs(goal-(m.rise||0)),raw/2.1))}
+    if(to.thing.part){const m=to.thing,goal=travel<1||!opens(m)?0:m.want===false?0:m.want||!calm.matches&&clock-arrived>(m.work?1.7:.7)?1:0;m.rise=clamp((m.rise||0)+Math.sign(goal-(m.rise||0))*Math.min(Math.abs(goal-(m.rise||0)),raw/2.1))}
     paperNow+=(paperTo-paperNow)*Math.min(1,raw*4);fxNow=fxNow.map((v,i)=>v+(fxTo[i]-v)*Math.min(1,raw*4));tintNow=mix3(tintNow,tintTo,Math.min(1,raw*4));grainNow+=(grainTo-grainNow)*Math.min(1,raw*4);paperC=mix3(paperC,paperCTo,Math.min(1,raw*4));inkC=mix3(inkC,inkCTo,Math.min(1,raw*4));glowNow+=(glowTo-glowNow)*Math.min(1,raw*4);
     const want=to.thing.worn;
     tint=tint.map((c,i)=>mix3(c,want[i],Math.min(1,raw*1.1)));
-    floor+=(floorTo-floor)*Math.min(1,raw*1.6);ceil+=(ceilTo-ceil)*Math.min(1,raw*1.6);
-    shade=shade.map((v,i)=>v+(shadeTo[i]-v)*Math.min(1,raw*5));back+=(backTo-back)*Math.min(1,raw*3.2);
+    {const k=Math.min(1,raw*(now-resized<500?22:1.6));floor+=(floorTo-floor)*k;ceil+=(ceilTo-ceil)*k}
+    shade=shade.map((v,i)=>v+(shadeTo[i]-v)*Math.min(1,raw*(now-resized<500?22:5)));back+=(backTo-back)*Math.min(1,raw*3.2);
     // The sheet comes and goes like something with weight: it swings a little past its place and settles; while it moves, its edge flexes.
     {const dt=Math.min(.05,raw);sheetSpeed+=((sheetTo-sheetAt)*46-sheetSpeed*9.2)*dt;sheetAt+=sheetSpeed*dt;if(Math.abs(sheetTo-sheetAt)<.0004&&Math.abs(sheetSpeed)<.002){sheetAt=sheetTo;sheetSpeed=0}wave+=dt*(1+Math.min(6,Math.abs(sheetSpeed)*9))}
     const r=unit(cross(look,[0,1,0])),u=cross(r,look);
@@ -1626,17 +1688,27 @@ void main(){
     });
     // Keep the motion smooth first; give up resolution only if it is not.
     if(now-lastTune>2500&&times.length>80){
-      const mid=[...times].sort((x,y)=>x-y)[45];
+      const mid=[...times].sort((x,y)=>x-y)[times.length>>1];
+      // The screen's own pace, 60 or 120 frames a second: the shortest median seen. At that pace there is room to give back.
+      native=Math.min(native,Math.max(.007,mid));
       // Sharpness is the last thing given up: first the crowd thins, only then the picture loses pixels, and never many.
-      if(mid>.0215&&(thrift>.5||quality>.7)){if(thrift>.5)thrift=Math.max(.5,thrift*.8);else quality=Math.max(.7,quality*.9);lastTune=now}
-      else if(mid<.0125&&(quality<1||thrift<1)){if(quality<1)quality=Math.min(1,quality*1.07);else thrift=Math.min(1,thrift*1.15);lastTune=now}
+      if(mid>.0215&&(thrift>.5||quality>.7)){
+        // What was given back and did not hold is not tried again soon: each time it waits twice as long.
+        if(now-raised<9000)patience=Math.min(160000,patience*2);
+        if(thrift>.5)thrift=Math.max(.5,thrift*.8);else quality=Math.max(.7,quality*.9);lowered=lastTune=now;
+      }else if(mid<native*1.12&&(quality<1||thrift<1)&&now-lowered>patience){
+        if(now-raised>9000)patience=Math.max(5000,patience/2);
+        if(quality<1)quality=Math.min(1,quality*1.07);else thrift=Math.min(1,thrift*1.15);raised=lastTune=now;
+      }
     }
   }
-  function screenOf(world){
-    const p=sub(world,eye),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],z=dot(p,basis.slice(6));
+  // Called for thousands of points a frame (the names of a machine): it makes no garbage but its answer.
+  function screenOf(world){return screenAt(world[0],world[1],world[2])}
+  function screenAt(wx,wy,wz){
+    const b=basis,x=wx-eye[0],y=wy-eye[1],q=wz-eye[2],z=x*b[6]+y*b[7]+q*b[8];
     if(z<.3)return null;
-    const x=dot(p,basis.slice(0,3))/(z*TAN*W/H),y=dot(p,basis.slice(3,6))/(z*TAN);
-    return [(x*.5+.5)*canvas.clientWidth,(.5-y*.5)*canvas.clientHeight,z];
+    const u=(x*b[0]+y*b[1]+q*b[2])/(z*TAN*W/H),v=(x*b[3]+y*b[4]+q*b[5])/(z*TAN);
+    return [(u*.5+.5)*CW,(.5-v*.5)*CH,z];
   }
   return {
     make,drop,prepare,go,draw,
@@ -1678,11 +1750,13 @@ void main(){
       return {o:own(sub(eye,pose.at)).map(v=>v/k),d:own(d)};
     },
     // A moving body, for its name; and the moment its story has reached.
-    // Names of the parts of a machine that can be seen now, at most five.
-    mechLabels(){const m=to.thing;if(m.kind!=='mech'||travel<1||!m.mech?.model||!mechs)return [];if(m.labelsAt!==clock){m.labelsAt=clock;m.labels=mechs.labels(m.mech,{width:canvas.clientWidth,height:canvas.clientHeight,project:v=>this.onShape(v)})}return m.labels},
+    // Names of the parts of a machine that can be seen now, at most five. Found anew every 30 ms,
+    // not every frame: the search walks thousands of points of the machine.
+    mechLabels(){const m=to.thing;if(m.kind!=='mech'||travel<1||!m.mech?.model||!mechs)return [];const now=performance.now();if(!m.labels||!(Math.abs(now-m.labelsAt)<30)){m.labelsAt=now;m.labels=mechs.labels(m.mech,{width:canvas.clientWidth,height:canvas.clientHeight,project:this.projector()})}return m.labels},
     // A named part of a solid thing on the page, where it is now; none while something stands between it and the eye.
     solidPart(i){
-      const m=to.thing;if(m.kind!=='solid'||travel<1||!m.sdf?.ready)return null;
+      // On a narrow screen a thing fills the width: any name on it would cover it, so the sentence speaks for it alone.
+      const m=to.thing;if(m.kind!=='solid'||travel<1||!m.sdf?.ready||W<H)return null;
       const s=m.solid,part=solids.partsAt(m.sdf,clock-m.born)[i];if(!part||m.sdf.seen?.[i]===0)return null;
       const r=solidScale(m),v=part.at.map(x=>x*r),pose=floatOf(m,to.spot,false),t=pose.turn,k=fit(m);
       return screenOf(add(add(add(pose.at,t.slice(0,3),v[0]*k),t.slice(3,6),v[1]*k),t.slice(6,9),v[2]*k));
@@ -1703,8 +1777,8 @@ void main(){
     onShape(v){return this.projector()(v)},
     // The same for many points at once: the pose of this frame is read once.
     projector(){
-      const pose=floatOf(to.thing,to.spot,false),k=fit(to.thing),t=pose.turn;
-      return v=>screenOf(add(add(add(pose.at,t.slice(0,3),v[0]*k),t.slice(3,6),v[1]*k),t.slice(6,9),(v[2]||0)*k));
+      const pose=floatOf(to.thing,to.spot,false),k=fit(to.thing),t=pose.turn,a=pose.at;
+      return v=>{const x=v[0]*k,y=v[1]*k,z=(v[2]||0)*k;return screenAt(a[0]+t[0]*x+t[3]*y+t[6]*z,a[1]+t[1]*x+t[4]*y+t[7]*z,a[2]+t[2]*x+t[5]*y+t[8]*z)};
     },
     // Which point of the photograph is under the pointer.
     // `loose`: also points beside the picture, as if it went on (for what is seen).
@@ -1721,17 +1795,7 @@ void main(){
       return x>.03&&x<.97&&y>.03&&y<.97?[cut[0]+x*cut[2],cut[1]+y*cut[3]]:null;
     },
     // Photo points are 0..1. Without one, a place beside the words is chosen.
-    setDoor(q){
-      const m=to.thing;
-      if(q&&m.kind==='photo'){const b=boxOf(m),c=cutOf(m,b);door=[clamp((q[0]-c[0])/c[2]-.5,-.40,.40)*b[0],clamp(.5-(q[1]-c[1])/c[3],-.34,.40)*b[1]]}
-      else if(m.place||m.card){const {halfW,halfH}=view();door=m.card?[halfW*(W<H?.72:.02)-shift(m),halfH*.70-lift(m)]:[halfW*.74,-halfH*(W<H?.50:.60)-lift(m)]}
-      else if(m.flat){const b=boxOf(m);door=[b[0]*.40*(Math.random()<.7?1:-1),b[1]*.36]}
-      // Beside a chart the next subject waits below its last value, out of the way.
-      else if(m.kind==='line'){const k=fit(m),d=m.data,rising=d[(d[31]-1)*4+1]>=d[1];door=[(rising?-.62:.62)*k,.62*k]}
-      else if(m.kind==='marks'){const c=m.chart;door=[c.w*(beside(m)?.40:.44)*fit(m),-c.h*.5*fit(m)-(beside(m)?.02:.06)]}
-      else if(m.kind!=='form'){const k=fit(m);door=[1.06*k,-.80*k]}
-      else{const k=fit(m);door=[(W<H?.62:.98)*k*(Math.random()<.75?1:-.7),(.30+Math.random()*.42)*k]}
-    },
+    setDoor(q){doorQ=q||null;to.thing.luck=[Math.random(),Math.random()];placeDoor()},
     // The room a figure gets, in its own units, and how many of them a page pixel takes.
     frame(){
       const {halfW,halfH}=view(),px=2*halfH*APPROACH/canvas.clientHeight,far=wide()&&side!==0;
@@ -1779,7 +1843,13 @@ void main(){
     get lastSwap(){return lastSwap},
     // A map is moved by the hand: the land under the fingers follows them.
     slide(dx,dy){gripped=performance.now();const k=2*TAN*FOCUS*.86*Math.exp(-zoom)/canvas.clientHeight;panTo=[clamp(panTo[0]-dx*k,-2.2,2.2),clamp(panTo[1]+dy*k,-2.2,2.2)]},get orbit(){return [...orbit]},get gripped(){return performance.now()-gripped<900},
+    // Over a rebuilt picture the door stands on the thing where the picture's door is, or not at all.
     get door(){return screenOf(doorPlace())},
+    get eye(){return [...eye]},
+    // How long a solid has been living its own time, in seconds: it turns and sways by it.
+    get solidAge(){const m=to.thing;return m.kind==='solid'?clock-m.born:null},
+    // A writer's mark on a rebuilt picture, carried onto the thing as a part is; none on a narrow screen, as parts.
+    solidMark(k){const m=to.thing;if(m.kind!=='solid'||travel<1||!m.sdf?.ready||!m.solid.picture||W<H)return null;return onPicture(m,k)},
     hurry(){if(travel<1)paceTo=Math.max(paceTo,2.6)},
     point(x,y){pointer=[clamp(x*2-1,-1,1),clamp(1-y*2,-1,1)]},
     slow(v){tempoTo=v},

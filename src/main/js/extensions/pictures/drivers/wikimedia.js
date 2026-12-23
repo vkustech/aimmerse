@@ -11,4 +11,5 @@ export const id='wikimedia',kind='api',declares=[
     links:{page:'https://en.wikipedia.org/?curid={id}',editionPage:'https://{lang}.wikipedia.org/?curid={id}'},
     sends:'titles of articles and search words; the owner\'s contact, if given'}
 ];
-export const calls={search:library.commons,leads:library.leads,album:library.album,logos:library.logos,article:library.article};
+// line: the one polite line to Wikimedia, with its count per minute and its pauses, for other extensions to ask through.
+export const calls={search:library.commons,leads:library.leads,album:library.album,logos:library.logos,article:library.article,line:(...a)=>library.wikimedia(...a)};

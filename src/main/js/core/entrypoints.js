@@ -90,6 +90,8 @@ function tableOf(entries){
 // The built-in table, made on first use: the declarations come from the drivers, which may still be loading now.
 let builtTable=null;
 const table=()=>builtTable??=tableOf(declared());
+// The built-in table with the entries of drivers the owner's configuration loaded (extensions.js load).
+const tableWith=extra=>extra?.length?tableOf([...declared(),...extra]):table();
 
 // The table with the owner's "entrypoints" applied, made once at start. Throws with the reason for anything malformed.
 // "<id>": false switches a declared source off; {"entry","purpose","key"} changes one; an unknown id with
@@ -143,7 +145,7 @@ function reachOf(rows){
   function describe(){
     const mark={off:' [switched off by the owner]',changed:' [changed by the owner]',added:' [added by the owner]'};
     return KINDS.map(kind=>{const of=rows.filter(e=>e.kind===kind);if(!of.length)return '';
-      return kind.toUpperCase()+'\n'+of.map(e=>['  '+e.name+' ('+e.id+')'+(mark[e.owner]||''),'    '+e.purpose,
+      return kind.toUpperCase()+'\n'+of.map(e=>['  '+e.name+' ('+e.id+')'+(e.from?' [loaded by the owner from '+e.from+']':'')+(mark[e.owner]||''),'    '+e.purpose,
         ...(e.entry?Object.entries(e.entry).map(([r,v])=>'    '+r+': '+list(v).join('  ')):['    no fixed address: '+e.rule]),
         ...(e.entry&&e.rule?['    '+e.rule]:[]),'    hosts: '+(e.hosts.join(', ')||'none of its own'),'    sends: '+e.sends,
         ...(e.key?['    key: '+e.key]:[]),...(e.credit?['    credit: '+e.credit.title+' '+e.credit.href]:[]),...(e.terms?['    terms: '+e.terms]:[])].join('\n')).join('\n\n');
@@ -192,4 +194,4 @@ function steering(reach,{most=8}={}){
   }
   return {steer,order,ranked,told,fits:reach.fits,get own(){return [...own]}};
 }
-export {table,tableOf,KINDS,configure,defaults,steering,entry,entries,link,hostsOf,creditOf,describe};
+export {table,tableWith,tableOf,KINDS,configure,defaults,steering,entry,entries,link,hostsOf,creditOf,describe};

@@ -787,7 +787,7 @@ test('A saved journey is named by what it is about, and Download puts it into th
 const smallJpeg=Buffer.from('/9j/4AAQSkZJRgABAQAASABIAAD/wAARCAAQABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9sAQwAGBgYGBgYKBgYKDgoKCg4SDg4ODhIXEhISEhIXHBcXFxcXFxwcHBwcHBwcIiIiIiIiJycnJycsLCwsLCwsLCws/9sAQwEHBwcLCgsTCgoTLh8aHy4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u/90ABAAC/9oADAMBAAIRAxEAPwDx620Tp8tdBbaJ0+Wu+ttE6fLW/baJ0+WuzE515nk5LxDtqcDbaJ0+Wr39if7NeoW2idPlq9/Yn+zXi1M613P03C8Q/u1qf//Z','base64');
 test('A picture the viewer brings is kept for the run and served like any other, with nothing fetched for it',async()=>{
   const real=globalThis.fetch;let fetched=0;globalThis.fetch=async(...a)=>{fetched++;return real(...a)};
-  const g=gallery({book:'/nonexistent/never.json',count:false});
+  const g=gallery({book:'/dev/null/never.json',count:false});
   try{
     const id=g.bring({type:'image/jpeg',data:smallJpeg});
     assert.match(id,/^[\w-]{6,60}$/);assert.equal(g.bring({type:'image/jpeg',data:smallJpeg}),id,'the same picture brought twice is one picture');
@@ -824,7 +824,7 @@ test('Only a real JPEG of sensible size is taken as a picture of the viewer\'s o
   try{assert.equal((await fetch(other.url+'picture',{method:'POST',headers:{'Content-Type':'application/json',Origin:new URL(other.url).origin},body:JSON.stringify({image:smallJpeg.toString('base64')})})).status,409)}finally{other.close()}
 });
 test('A picture the viewer brings is on the screen before anyone is asked, and the writer speaks about it there',async()=>{
-  const g=gallery({book:'/nonexistent/never.json',count:false});let seenAt=-1,image=null;
+  const g=gallery({book:'/dev/null/never.json',count:false});let seenAt=-1,image=null;
   const s=studio({mind:async()=>'',hand:async r=>{
     if(!Array.isArray(r))return r.viewerSays?'':row();
     seenAt=s.events.length;image=r.find(p=>p.type==='localImage');const said=JSON.parse(r[0].text);
@@ -850,7 +850,7 @@ test('A picture the viewer brings is on the screen before anyone is asked, and t
   }finally{c.close();g.close()}
 });
 test('A journey carries the viewer\'s own picture as it was shown, and nothing of where it was kept',async()=>{
-  const g=gallery({book:'/nonexistent/never.json',count:false}),id=g.bring({type:'image/jpeg',data:smallJpeg}),file=await g.file(g.address(id));
+  const g=gallery({book:'/dev/null/never.json',count:false}),id=g.bring({type:'image/jpeg',data:smallJpeg}),file=await g.file(g.address(id));
   const files={'index.html':'<title>Flow</title>\n<script src="main.js"></script>\n</html>','main.js':'','journey.js':'','scene.js':''};
   try{
     const step={id:4,era:2,from:'viewer',focus:'Engine',say:'A calculating engine.',photo:{...g.share(g.address(id)),tour:[{part:[.1,.1,.3,.3],say:'Its wheels.'}],marks:[]},made:Date.now(),done:true};

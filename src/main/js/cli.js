@@ -8,8 +8,9 @@ import {start} from './core/server.js';
 import {anthropic,api} from './extensions/writers/index.js';
 const {models:claude,chosen}=anthropic,{models:router}=api;
 import {split} from './core/args.js';
-import {configure} from './core/entrypoints.js';
-import {extensionsOf} from './core/extensions.js';
+import {dirname,resolve} from 'node:path';
+import {configure,tableWith} from './core/entrypoints.js';
+import {extensionsOf,load} from './core/extensions.js';
 
 const usage=`Usage: aimmerse [options] [prompt]
 
@@ -48,7 +49,8 @@ Options:
   --downloads <dir>
                    where Download in the settings puts a saved journey
                    (default $AIMMERSE_DOWNLOADS or ~/Downloads)
-  --fresh          start from an empty screen instead of the last steps
+  --fresh          start from an empty screen instead of the scenes
+                   kept from last time
   --no-open        print the address without opening the browser
   --no-depth       leave photographs flat: fetch no depth model (see below)
   --quiet          print only the address, not what the models, pictures
@@ -72,6 +74,10 @@ facts, places, pages, maps, transit, weather): {"pictures":{"prefer":[...],
 sets their knobs, and with "lock" keeps the writer from changing them; an
 entry with "for" brings a declared driver of the owner's own; "bring":"off"
 refuses drivers the writer would bring for a session ("session", the default).
+A driver of the owner's own code: {"for":"pictures|facts|places","kind":"code"
+or "library","module":"./my-driver.js"} (a path from the configuration's
+folder, an absolute path or a package name). It exports id, kind, declares
+and calls, and asks only the hosts it declares; a wrong one is left out.
 
 Subjects are lifted off their backgrounds by macOS itself. On other systems a
 small open model does it in the browser; it is fetched once (20 MB) into the
@@ -113,7 +119,10 @@ async function main(argv=process.argv.slice(2)){
   if(values.config)try{config=JSON.parse(fs.readFileSync(values.config,'utf8'))}catch(error){console.error('Cannot read the configuration '+values.config+': '+error.message);return 2}
   if(!config||typeof config!=='object'||Array.isArray(config)){console.error('The configuration '+values.config+' must be a JSON object: {...}');return 2}
   // The outside services, with the owner's changes: made once here, refused at once if anything is wrong.
-  let reach,extensions;try{reach=configure(config.entrypoints);extensions=extensionsOf(reach,config.extensions)}catch(error){console.error('The configuration '+values.config+': '+error.message);return 2}
+  // The owner's drivers of code load first: one that is wrong is refused with its reason, and the rest go on.
+  const loaded=await load(config.extensions,{from:values.config?dirname(resolve(values.config)):process.cwd()});
+  for(const why of loaded.refused)console.error('A driver is left out: '+why);
+  let reach,extensions;try{reach=configure(config.entrypoints,tableWith(loaded.declares));extensions=extensionsOf(reach,config.extensions,{loaded})}catch(error){console.error('The configuration '+values.config+': '+error.message);return 2}
   if(values.sources){console.log(reach.describe()+'\n\n'+extensions.describe());return 0}
   // What happens is told here, line by line, unless asked to be quiet.
   const log=!values.quiet;

@@ -99,7 +99,7 @@ test('a malformed "entrypoints" is refused with the reason',()=>{
 const answer=body=>new Response(JSON.stringify(body),{status:200,headers:{'content-type':'application/json'}});
 async function fetching(run){const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(String(u));return answer({})};try{return await run(seen)}finally{globalThis.fetch=real}}
 test('a source switched off is never asked, and what uses it finds nothing',()=>fetching(async seen=>{
-  const g=gallery({book:'/nonexistent/never.json',count:false,keys:{pexels:'k'},reach:configure(owner)});
+  const g=gallery({book:'/dev/null/never.json',count:false,keys:{pexels:'k'},reach:configure(owner)});
   try{await g.search('red fox',AbortSignal.timeout(9000),1);assert.ok(seen.length&&!seen.some(u=>/pexels/.test(u)),seen.join(' '))}finally{g.close()}
   const off=configure({'open-meteo':false,overpass:false,terrain:false,'mcp-registry':false,'open-web':false,'depth-anything':false}),asked=[],fetcher=async u=>{asked.push(u);return answer({})};
   assert.equal(await forecast('Lisbon',{fetcher,reach:off}),null);
@@ -111,13 +111,13 @@ test('a source switched off is never asked, and what uses it finds nothing',()=>
   assert.deepEqual(asked,[],'nobody was asked');
 }));
 test('a changed entry point is the one asked',()=>fetching(async seen=>{
-  const g=gallery({book:'/nonexistent/never.json',count:false,reach:configure({openverse:{entry:{search:'https://openverse.example.org/v1/images/'}}})});
+  const g=gallery({book:'/dev/null/never.json',count:false,reach:configure({openverse:{entry:{search:'https://openverse.example.org/v1/images/'}}})});
   try{await g.search('grey heron',AbortSignal.timeout(9000),1);assert.ok(seen.some(u=>u.startsWith('https://openverse.example.org/v1/images/?q=grey+heron')),seen.join(' '));assert.ok(!seen.some(u=>/api\.openverse\.org/.test(u)))}finally{g.close()}
   const asked=[];await forecast('Lisbon',{fetcher:async u=>{asked.push(u);return answer({results:[]})},reach:configure({'open-meteo':{entry:{place:'https://geo.example.org/v1/search'}}})});
   assert.match(asked[0],/^https:\/\/geo\.example\.org\/v1\/search\?name=Lisbon/);
 }));
 test('the writer reorders the picture sources and undoes it; the order asked follows',()=>fetching(async seen=>{
-  const reach=configure(),steer=steering(reach),g=gallery({book:'/nonexistent/never.json',count:false,keys:{pexels:'k'},reach});
+  const reach=configure(),steer=steering(reach),g=gallery({book:'/dev/null/never.json',count:false,keys:{pexels:'k'},reach});
   try{
     await g.search('blue whale',AbortSignal.timeout(9000),1);assert.match(seen[0],/api\.pexels\.com/,'the usual order asks the stock photographs first');
     steer.steer({sources:{prefer:['commons'],avoid:['pexels']}});g.steer(steer.ranked());seen.length=0;

@@ -1,0 +1,7 @@
+{
+  "extensions": {
+    "sample-pictures": {"for": "pictures", "kind": "code", "module": "./sample-pictures.js"},
+    "sample-facts": {"for": "facts", "kind": "library", "module": "./sample-facts.js", "name": "Sample facts"},
+    "pictures": {"prefer": ["sample-pictures"]}
+  }
+}

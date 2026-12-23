@@ -88,7 +88,7 @@ test('the owner wins: locked extensions, switched-off drivers and built-in addre
 });
 const fetching=async(reply,run)=>{const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(String(u));return new Response(JSON.stringify(reply(String(u))),{status:200,headers:{'content-type':'application/json'}})};try{return await run(seen)}finally{globalThis.fetch=real}};
 test('a declared pictures driver brings its candidates into the picture search, credited to it',()=>fetching(()=>({}),async()=>{
-  const x=extensionsOf(configure(),{},{get:standIn().get}),g=gallery({book:'/nonexistent/never.json',count:false,keys:{contact:'tests@example.org'},extensions:x});
+  const x=extensionsOf(configure(),{},{get:standIn().get}),g=gallery({book:'/dev/null/never.json',count:false,keys:{contact:'tests@example.org'},extensions:x});
   try{
     x.line(met);x.line({id:'pictures',prefer:['met']});
     const list=await g.search('sunflowers',AbortSignal.timeout(9000),1);
@@ -169,7 +169,7 @@ test('pages setting: "most" is the largest answer a read may bring',async()=>{
   const y=extensionsOf(configure(),{},{get});y.line(met);await y.call('met','search',{words:'w'});assert.equal(asked.at(-1).options.max,2.5e6);
 });
 test('a brought pictures driver is asked for copies of a named work, and a preferred one\'s matching copy comes first',()=>fetching(()=>({}),async()=>{
-  const {asked,get}=standIn(),x=extensionsOf(configure(),{},{get}),g=gallery({book:'/nonexistent/never.json',count:false,keys:{contact:'tests@example.org'},extensions:x});
+  const {asked,get}=standIn(),x=extensionsOf(configure(),{},{get}),g=gallery({book:'/dev/null/never.json',count:false,keys:{contact:'tests@example.org'},extensions:x});
   try{
     assert.deepEqual(await g.house('museum','Painter Work 11'),[],'not brought: only the museums are asked');
     x.line(met);x.line({id:'pictures',prefer:['met']});

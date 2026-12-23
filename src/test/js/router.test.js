@@ -35,7 +35,9 @@ test('An endpoint of the owner\'s choice is asked as the OpenAI chat API wants, 
     assert.equal(first.body.model,'big/writer','a name from another service means the owner\'s usual writer');
     assert.deepEqual(first.body.messages,[{role:'system',content:'You write.'},{role:'user',content:'First'}]);assert.equal(first.body.stream,true);
     assert.ok(!('reasoning_effort' in first.body)&&!('max_tokens' in first.body),'nothing is sent that an endpoint might not take');
-    assert.ok(!JSON.stringify(first).includes(os.userInfo().username)&&!JSON.stringify(first).includes(os.homedir()),'something about this computer was sent');
+    // The runtime names itself as the agent ("node"); a user of that very name is no leak.
+    const {agent,...sent}=first,me=os.userInfo().username;
+    assert.ok(!JSON.stringify(sent).includes(me)&&!JSON.stringify(first).includes(os.homedir())&&(agent==='node'||!String(agent).includes(me)),'something about this computer was sent');
     // A picture goes as the picture itself; a lasting role remembers the words, not the picture.
     await hand.ask([{type:'text',text:'Look'},{type:'localImage',path:picture}]);
     const second=e.asked[1].body.messages;

@@ -219,4 +219,4 @@ export const declares=[
     rule:'Plain public https addresses only (port 443), never inside this computer or its network, checked again after every redirect; no cookies and no account; an address of a writer\'s own with a query is followed only if a page or the viewer gave it.',sends:'only the address'}
 ];
 // What this driver is to its extension: its id, its kind and its calls.
-export const id='open-web',kind='api',calls={read:web};
+export const id='open-web',kind='api',calls={read:web,reader:web,address};

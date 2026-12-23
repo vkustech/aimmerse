@@ -31,7 +31,7 @@ function models({url,key,writer,eye,web,headers={},effort=false,debug=false,fetc
     // The owner's choice for this part, as the endpoint names it; a name from another service means "the usual one".
     const usual=writers.has(name)?writer:eye||writer,which=()=>{const v=typeof named==='function'?named():named;return searches?web:v&&v!==undefined&&!/^(gpt-6\.\d-(sol|terra)|claude-)/.test(v)?v:usual};
     let history=[],used=0;
-    async function ask(input,{signal,text=()=>{},status=()=>{}}={}){
+    async function ask(input,{signal,text=()=>{},status=()=>{},effort:now=wanted}={}){
       if(closed)throw Error('Channel closed');
       signal?.throwIfAborted();
       const id=which(),started=performance.now();
@@ -42,7 +42,7 @@ function models({url,key,writer,eye,web,headers={},effort=false,debug=false,fetc
       let out='',first,usage;
       status('asked',0);
       try{
-        const send=()=>fetcher(base+'/chat/completions',{method:'POST',signal,headers:head(),body:JSON.stringify({model:id,messages,stream:true,...(counted?{stream_options:{include_usage:true}}:{}),...(effort?{reasoning_effort:wanted}:{})})});
+        const send=()=>fetcher(base+'/chat/completions',{method:'POST',signal,headers:head(),body:JSON.stringify({model:id,messages,stream:true,...(counted?{stream_options:{include_usage:true}}:{}),...(effort?{reasoning_effort:now}:{})})});
         let res=await send();
         // Not every endpoint counts tokens in a stream: one that refuses the wish is asked again without it, from then on.
         if(res.status===400&&counted){counted=false;res=await send()}

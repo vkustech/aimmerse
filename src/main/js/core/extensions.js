@@ -9,6 +9,11 @@
 // order, then the owner's configuration ("extensions"), then the writer's lines, in that order of authority: the
 // owner always wins. Settings are knobs that exist in the code as thresholds; each is read where it acts.
 import {createHash} from 'node:crypto';
+import {isAbsolute,resolve,join} from 'node:path';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {guard} from './net.js';
+import {table as builtInTable,tableOf} from './entrypoints.js';
 import {get as webGet} from '../extensions/pages/index.js';
 import {catalogue} from '../extensions/index.js';
 
@@ -17,6 +22,8 @@ const HOLES=['words','id','name','lang'];
 const FIELDS={pictures:['title','image','by','page','licence','width','height'],facts:['title','text','page'],places:['name','lat','lon','country','region']};
 const BRINGS=Object.keys(FIELDS);
 const MOST_BROUGHT=6,MOST_ASKED=30,MOST_ITEMS=6;
+// The one call a driver of code answers, per ability the host can ask it for.
+const CALLS={pictures:'search',facts:'ask',places:'find'};
 // The abilities, their calls, their knobs, and which drivers work them, as each extension's index.js declares them
 // (src/main/js/extensions/*/index.js). Made on use: the extensions may still be loading when this module is.
 const abilities=()=>catalogue().filter(e=>e.listed).map(e=>({id:e.id,purpose:e.purpose,calls:e.interface,drivers:e.asks,settings:e.settings}));
@@ -94,9 +101,61 @@ function declared(raw,who,taken){
   return {id:raw.id,for:raw.for,kind:'declared',name:text(raw.name,where+'.name',60),purpose:text(raw.purpose,where+'.purpose',200),entry,read,credit,by:who};
 }
 
+// Drivers of the owner's own code, from the configuration only: {"for":"pictures","kind":"code","module":"./my.js"}
+// (or "library"; "module" is an absolute path, a path from the configuration file's folder, or a package found
+// from there). Each module must export what every built-in driver exports: id, kind, declares (its entries for the
+// table: plain https addresses) and calls (the call its ability asks: pictures.search, facts.ask, places.find).
+// Anything wrong refuses that driver with one line naming the file and the fault; the others load, and the app starts.
+// from: the folder of the configuration file. importer: how a module is loaded (tests give their own).
+async function load(config,{from=process.cwd(),importer=spec=>import(spec)}={}){
+  const out={drivers:[],declares:[],refused:[]};
+  if(!config||typeof config!=='object'||Array.isArray(config))return out;
+  const takenIds=new Set([...builtInTable().map(e=>e.id),...catalogue().flatMap(e=>[e.id,...e.drivers.map(d=>d.id)])]);
+  for(const [k,v] of Object.entries(config)){
+    if(!v||typeof v!=='object'||v.module===undefined)continue;
+    let file=String(v.module);
+    const fault=why=>{out.refused.push(file+': '+why)};
+    try{
+      if(typeof v.module!=='string'||!v.module.trim())throw Error('"module" is a path or a package name');
+      if(!Object.hasOwn(CALLS,v.for))throw Error('"for" is one of '+Object.keys(CALLS).join(', ')+'; other abilities take no code drivers yet');
+      if(!['code','library'].includes(v.kind))throw Error('"kind" is "code" or "library"');
+      const wrong=Object.keys(v).find(x=>!['for','kind','module','id','name','purpose'].includes(x));if(wrong)throw Error('"'+wrong+'" is not part of a driver of code');
+      // An absolute path, a path from the configuration's folder, or a package found from there.
+      if(isAbsolute(v.module))file=v.module;
+      else if(/^\.\.?\//.test(v.module))file=resolve(from,v.module);
+      else try{file=createRequire(join(from,'aimmerse.config.js')).resolve(v.module)}catch{throw Error('no such package is found from '+from)}
+      let m;try{m=await importer(pathToFileURL(file).href)}catch(error){throw Error('cannot be loaded: '+String(error.message).split('\n')[0].slice(0,160))}
+      const id=m.id;
+      if(typeof id!=='string'||!/^[a-z][a-z0-9-]{1,30}$/.test(id))throw Error('exports no "id" in small letters, digits and dashes');
+      if(id!==(v.id??k))throw Error('exports the id "'+id+'", but the configuration names it "'+(v.id??k)+'"');
+      if(takenIds.has(id))throw Error('the id "'+id+'" is taken');
+      if(m.kind!==v.kind)throw Error('exports the kind '+JSON.stringify(m.kind)+', but the configuration says "'+v.kind+'"');
+      if(!Array.isArray(m.declares))throw Error('exports no "declares" list (an empty one if it reaches nothing outside)');
+      if(!m.calls||typeof m.calls!=='object')throw Error('exports no "calls"');
+      const unknown=Object.keys(m.calls).find(c=>c!==CALLS[v.for]);if(unknown)throw Error('calls "'+unknown+'", which '+v.for+' does not know (it asks "'+CALLS[v.for]+'")');
+      if(typeof m.calls[CALLS[v.for]]!=='function')throw Error('has no "'+CALLS[v.for]+'" call, which '+v.for+' asks');
+      const entries=m.declares.map(e=>({...e}));
+      for(const e of entries){
+        if(!e||typeof e!=='object')throw Error('declares something that is not an entry');
+        if(takenIds.has(e.id)||entries.filter(x=>x.id===e.id).length>1)throw Error('declares the entry "'+String(e.id).slice(0,30)+'", whose id is taken');
+        for(const a of Object.values(e.entry||{}).flat())try{publicAddress(a,'its entry')}catch(error){throw Error('declares '+String(a).slice(0,80)+', which is not a plain https address of a public host')}
+        if(e.settled)throw Error('cannot declare a settled entry');
+      }
+      // The table's own checks, with the file named; an entry is marked with where it came from.
+      try{tableOf(entries.map(e=>({...e,from:file})))}catch(error){throw Error(error.message)}
+      for(const e of entries)takenIds.add(e.id);takenIds.add(id);
+      out.declares.push(...entries.map(e=>({...e,from:file})));
+      out.drivers.push(Object.freeze({id,for:v.for,kind:v.kind,from:file,name:typeof v.name==='string'?text(v.name,'name',60):id,purpose:typeof v.purpose==='string'?text(v.purpose,'purpose',200):'A driver of the owner\'s own code.',
+        call:m.calls[CALLS[v.for]],ids:entries.map(e=>e.id),by:'owner'}));
+    }catch(error){fault(error.message)}
+  }
+  return out;
+}
+
 // The applied registry for one run. reach: the table of entry points (entrypoints.js configure). config: the
 // owner's "extensions". get: how a declared driver's address is read (the open web's own reader; tests give theirs).
-function extensionsOf(reach,config={},{get=webGet}={}){
+// loaded: the drivers of code that load() brought in for this run.
+function extensionsOf(reach,config={},{get=webGet,loaded={drivers:[]}}={}){
   if(config!==undefined&&config!==null&&(typeof config!=='object'||Array.isArray(config)))throw Error('"extensions" must be an object');
   config??={};
   const built=abilities(),byId=new Map(built.map(e=>[e.id,e])),brought=new Map(),asked=new Map();
@@ -166,11 +225,22 @@ function extensionsOf(reach,config={},{get=webGet}={}){
     const ids=walk(first,d.read.ids),some=(Array.isArray(ids)?ids:[ids]).filter(x=>(typeof x==='string'||typeof x==='number')&&String(x).length<=80).slice(0,MOST_ITEMS);
     return (await Promise.all(some.map(x=>ask('item',{...vars,id:x}).then(b=>read(b,d.read.fields),()=>null)))).filter(Boolean);
   }
+  // A driver of code at work: its one call, with a fetch that asks only the hosts of its own entries (none if it
+  // declared none), at most 30 times a session, and what it answers read into the ability's fields like any other.
+  async function runCode(id,vars,{signal}={}){
+    const d=brought.get(id),n=asked.get(id)||0;if(n>=MOST_ASKED)throw Error(id+' has been asked '+MOST_ASKED+' times in this session');asked.set(id,n+1);
+    const limit=AbortSignal.any([signal,AbortSignal.timeout(15000)].filter(Boolean)),fetcher=guard(reach,d.ids,(...a)=>fetch(...a));
+    const said=await Promise.race([d.call(d.for==='places'?vars.name:vars.words,{fetch:fetcher,signal:limit}),new Promise((r,no)=>limit.addEventListener('abort',()=>no(Error(id+' did not answer in time')),{once:true}))]);
+    const list=Array.isArray(said)?said:said&&typeof said==='object'?[said]:[];
+    return list.slice(0,MOST_ITEMS).filter(x=>x&&typeof x==='object').map(x=>Object.fromEntries(FIELDS[d.for].map(k=>[k,plain(x[k])]).filter(([,v])=>v!==undefined&&v!=='')));
+  }
+  // What a brought driver answers: a declared one through its templates, a driver of code through its call.
+  const items=(id,vars,ctx)=>brought.get(id)?.call&&!brought.get(id).off?runCode(id,vars,ctx):run(id,vars,ctx);
   const https=v=>{try{const u=new URL(String(v));return u.protocol==='https:'?u.href:undefined}catch{return undefined}};
   // Pictures from a declared driver, as candidates like any other: fetched by the rules of the open web, credited to it.
   async function pictures(id,words,signal){
-    const d=brought.get(id),items=await run(id,{words},{signal});
-    return items.map(x=>{const url=https(x.image);if(!url||x.licence===false)return null;
+    const d=brought.get(id),found=await items(id,{words},{signal});
+    return found.map(x=>{const url=https(x.image);if(!url||x.licence===false)return null;
       return {id:createHash('sha1').update(url).digest('hex').slice(0,24),url,guest:true,from:id,title:String(x.title||words).slice(0,90),author:String(x.by||d.credit?.title||d.name).slice(0,70),
         license:typeof x.licence==='string'?x.licence.slice(0,30):x.licence===true?'public domain':'',href:https(x.page)||d.credit?.href,
         ...(x.width>0&&x.height>0?{ratio:x.width/x.height}:{})}}).filter(Boolean);
@@ -185,7 +255,7 @@ function extensionsOf(reach,config={},{get=webGet}={}){
     const only=typeof n.from==='string'?n.from:undefined,tried=[];
     for(const id of order(kind).filter(x=>!only||x===only)){
       try{
-        if(brought.has(id)){const items=await run(id,kind==='facts'?{words}:{name:words,words},{signal});if(items.length){const d=brought.get(id),out={[kind==='facts'?'factsFor':'placesFor']:words,from:d.name,found:items,note:'From '+d.name+', a source brought for this session: say what it says, credit it, never more.'};if(d.credit)Object.defineProperty(out,'ground',{value:{...d.credit,live:true},enumerable:false});return out}}
+        if(brought.has(id)){const found=await items(id,kind==='facts'?{words}:{name:words,words},{signal});if(found.length){const d=brought.get(id),out={[kind==='facts'?'factsFor':'placesFor']:words,from:d.name,found,note:'From '+d.name+', a source brought for this session: say what it says, credit it, never more.'};if(d.credit)Object.defineProperty(out,'ground',{value:{...d.credit,live:true},enumerable:false});return out}}
         else if(kind==='facts'&&id==='wikipedia'&&article){const a=await article(words,signal);if(a)return {factsFor:words,from:'Wikipedia',found:[{title:a.title,text:String(a.text).slice(0,1400),page:a.href}]}}
         else if(kind==='places'&&id==='open-meteo'&&locate){const s=await locate(words,{signal});if(s)return {placesFor:words,from:'Open-Meteo',found:[{name:s.name,lat:s.latitude,lon:s.longitude,region:s.admin1,country:s.country}]}}
       }catch(error){signal?.throwIfAborted?.();tried.push(id+': '+String(error.message).slice(0,80))}
@@ -210,6 +280,9 @@ function extensionsOf(reach,config={},{get=webGet}={}){
   function line(raw,who='writer'){
     if(raw==='default'){if(who!=='writer')throw Error('Only the writer has a default to go back to');reset();return 'back to the owner\'s state'}
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('"extension" is an object or "default"');
+    // Code is loaded from the owner's configuration only; what a model brings is data.
+    if(who!=='owner'&&(['module','path','code','package','file','script','require','import','url'].some(k=>raw[k]!==undefined)||['code','library'].includes(raw.kind)))
+      throw Error('A line never brings code: a module, a path or code comes only from the owner\'s configuration. Bring the source as data, with "entry" and "read".');
     if(raw.for!==undefined||raw.kind!==undefined){const d=add(raw,who);return 'brought '+d.id+' for '+d.for}
     if(raw.drop===true){drop(raw.id,who);return 'dropped '+raw.id}
     const wrong=Object.keys(raw).find(k=>!['id','prefer','avoid','set'].includes(k));if(wrong)throw Error('"'+wrong+'" cannot be changed here');
@@ -219,7 +292,9 @@ function extensionsOf(reach,config={},{get=webGet}={}){
     return 'changed '+raw.id;
   }
   // The owner's configuration, applied once: anything malformed stops the start with the reason.
-  for(const [k,v] of Object.entries(config)){
+  // Drivers first, so that the owner's order of an extension may name them.
+  const drivers1st=Object.entries(config).sort(([a,x],[b,y])=>(byId.has(a)||a==='bring')-(byId.has(b)||b==='bring'));
+  for(const [k,v] of drivers1st){
     const where='extensions.'+k;
     try{
       if(k==='bring'){if(!['off','session'].includes(v))throw Error('is "off" or "session"');bring=v;continue}
@@ -229,21 +304,26 @@ function extensionsOf(reach,config={},{get=webGet}={}){
         if(Object.keys(rest).length)line({id:k,...rest},'owner');if(lock)locked.add(k);continue;
       }
       if(!v||typeof v!=='object'||(v.for===undefined&&v.kind===undefined))throw Error('is neither an extension ('+built.map(e=>e.id).join(', ')+') nor a driver with "for"');
+      // A driver of code is the one load() checked and brought in; one it refused, or that was never loaded, stays off.
+      if(v.module!==undefined){const d=loaded.drivers.find(x=>x.id===(v.id??k));if(!d&&taken(v.id??k))continue;
+        brought.set(v.id??k,d?Object.freeze({...d}):Object.freeze({id:v.id??k,for:v.for,kind:v.kind,name:String(v.id??k),purpose:'Not loaded: see the start.',by:'owner',off:true}));continue}
       add({...v,id:v.id??k},'owner');
     }catch(error){throw Error(where+': '+error.message)}
   }
   function describe(){
-    return 'EXTENSIONS\n'+built.map(e=>'  '+e.id+(locked.has(e.id)?' [locked by the owner]':'')+': '+e.purpose+'\n    drivers in order: '+(order(e.id).map(x=>x+(brought.has(x)?' ('+brought.get(x).kind+', by '+brought.get(x).by+')':'')).join(', ')||'none')+
+    return 'EXTENSIONS\n'+built.map(e=>'  '+e.id+(locked.has(e.id)?' [locked by the owner]':'')+': '+e.purpose+'\n    drivers in order: '+(order(e.id).map(x=>x+(brought.has(x)?' ('+brought.get(x).kind+', by '+brought.get(x).by+(brought.get(x).from?', from '+brought.get(x).from:'')+')':'')).join(', ')||'none')+
       (Object.keys(e.settings).length?'\n    settings: '+Object.entries(e.settings).map(([k,s])=>k+'='+value(e.id,k)+(s.type==='enum'?' ('+s.of.join('|')+')':' ('+s.min+'-'+s.max+')')).join(', '):'')).join('\n')+
       '\n  bringing drivers: '+(bring==='off'?'off':'for a session, at most '+MOST_BROUGHT);
   }
   return {list:()=>built.map(e=>e.id),describe,answer,settings:id=>Object.fromEntries(Object.keys(byId.get(id)?.settings||{}).map(k=>[k,value(id,k)])),value,set:(id,name,v,who='writer')=>set(id,name,v,who),
     order,prefer:(id,drivers,who='writer')=>steer(id,{prefer:drivers},who),avoid:(id,drivers,who='writer')=>steer(id,{avoid:drivers},who),
     bring:(raw,who='writer')=>add(raw,who),drop:(id,who='writer')=>drop(id,who),reset,line,need,plan,call:(id,name,args,ctx)=>run(id,args,ctx),pictures,
+    // The usage interface between extensions: one extension reaches another's call only here, from a driver that is on.
+    use:(ext,call)=>{for(const d of catalogue().find(e=>e.id===ext)?.drivers||[])if(typeof d.calls?.[call]==='function'&&(!reach.get(d.id)||reach.on(d.id)))return d.calls[call]},
     // The drivers put first, the writer's before the owner's, of those that are on and not avoided.
     preferred:id=>[...new Set([...(writer.prefer[id]||[]),...(owner.prefer[id]||[])])].filter(x=>order(id).includes(x)),
     // Whether anyone changed the order of an extension's drivers or brought one for it.
     changed:id=>[owner,writer].some(l=>l.prefer[id]?.length||l.avoid[id]?.length)||[...brought.values()].some(d=>d.for===id),
     get brought(){return [...brought.values()]},locked:id=>locked.has(id)};
 }
-export {extensionsOf,pathOf,walk,publicAddress,FIELDS};
+export {extensionsOf,load,pathOf,walk,publicAddress,FIELDS};

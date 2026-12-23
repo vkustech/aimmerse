@@ -16,7 +16,7 @@ function systems(){
   return Object.fromEntries(Object.entries(seen).sort().map(([k,v])=>[k,v.map(hash).join(',')]));
 }
 const golden={
-  systems:{"build":"094dbb41373237a6,dd6269c90c86b7c2","closer":"c38395f3b29b0e7c","eye":"59f3af7e4bd82771","fix":"dd6269c90c86b7c2","hand":"b133e3eefd8ca915","judge":"2a16deeffdfa012a","look":"58e616dca8af4deb","mind":"7c1b7e85265a253b","scout+web":"29f29caa68a0ac98","shape":"8bbbcdf4ae50e282","solid":"51c32fb539eca3d5","study":"7b3d452f742dc26f","words":"ec310ba5245f0e9e"},
+  systems:{"build":"094dbb41373237a6,dd6269c90c86b7c2","closer":"c38395f3b29b0e7c","eye":"59f3af7e4bd82771","fix":"dd6269c90c86b7c2","hand":"5190ce9a1f65bf59","judge":"2a16deeffdfa012a","look":"58e616dca8af4deb","mind":"d561c813083bf5cb","scout+web":"29f29caa68a0ac98","shape":"8bbbcdf4ae50e282","solid":"b5633dc2d889b43d","study":"7b3d452f742dc26f","words":"ec310ba5245f0e9e"},
   printed:{"table":"2542d4021c46048d","registry":"54510335d3702eb9","answer":"31280bb294341a8d"}};
 test('the instructions to every model are exactly as they were',()=>{
   const now=systems();

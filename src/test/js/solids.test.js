@@ -50,6 +50,8 @@ test('Brackets, loops, return, length and characters are checked',()=>{
   assert.equal(refusal(withMap(' '.repeat(6000-body.length)+body)),undefined,'6000 characters are still fine');
   refused('float d=0.;// é\n'+body);
   refused('float dé=0.;'+body,/ASCII/);
+  // A word GLSL keeps for itself, or the name of one of its functions, may name nothing in a program.
+  refused('vec2 patch=p.xy;'+body,/keeps for itself/);refused('float floor=1.;'+body,/GLSL function/);refused('float sample(vec3 q){return 0.;}\n'+body,/keeps for itself/);
 });
 
 test('Numbers, materials and parts are kept inside their ranges',()=>{
@@ -176,7 +178,10 @@ test('A rebuilt picture: its box and painted materials are kept within the scene
   assert.deepEqual(s.picture,{box:[-.75,-1,.75,1],paint:[0,1,2]});assert.equal(s.sway,.7);assert.equal(s.spin,0);
   assert.ok(builderPrompt.includes('Rebuilding a picture')&&builderPrompt.includes(JSON.stringify(face)));
   assert.deepEqual(solidOf({...face,picture:{box:[-.75,-1,.75,1],paint:[0,2,7,-1,1.5,2]},sway:3}).picture.paint,[0,2]);
-  assert.equal(solidOf({...face,sway:3}).sway,1);assert.equal(solidOf({...face,sway:0}).sway,undefined);
+  assert.equal(solidOf({...face,sway:3}).sway,1);
+  // What it is drawn in: the stage's own matter unless the builder names one of the four.
+  assert.equal(solidOf(face).matter,undefined);for(const m of ['woven','grains','threads','surface'])assert.equal(solidOf({...face,matter:m}).matter,m);assert.equal(solidOf({...face,matter:'plastic'}).matter,undefined);
+  assert.ok(examples.every(e=>e.matter!=='surface')&&/"woven" \(the default\)/.test(builderPrompt));assert.equal(solidOf({...face,sway:0}).sway,undefined);
   for(const bad of [{box:[-.75,-1,.75]},{box:[-.75,-1,.75,9]},{box:[.5,-1,.5,1],paint:[0]},{box:[-.75,-1,.75,1],paint:[]},{box:[-.75,-1,.75,1],paint:[5]},'x'])
     assert.equal(solidOf({...face,picture:bad}).picture,undefined,JSON.stringify(bad));
   assert.match(mendPrompt(s,'it failed'),/"sway":0\.7,"picture":\{"box":\[-0\.75,-1,0\.75,1\]/);
