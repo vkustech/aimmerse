@@ -8,8 +8,9 @@ import {network as asked,known,build,facts,scheme,trim} from '../../main/js/exte
 import {locate} from '../../main/js/extensions/places/index.js';
 // The core gives transit its places: so does this test.
 const network=(place,o={})=>asked(place,{...o,locate:(q,x)=>locate(q,{...x,fetcher:o.fetcher,...(o.reach?{reach:o.reach}:{})})});
-import {channel,transitOf} from '../../main/js/core/channel.js';
+import {transitOf} from '../../main/js/core/channel.js';
 import {still,sealed} from '../../main/js/core/journey.js';
+import {channel} from './closing.js';
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 // A made-up city in the shape the open map answers. Line 1 runs both ways (two routes under one master, which says
 // "red" where its routes say an exact colour); line 2 has no colour; line 3 stops near line 2's Delta under another name.

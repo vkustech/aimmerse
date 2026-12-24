@@ -107,10 +107,12 @@ const atlas=(()=>{
     return n;
   }
   const weights={motorway:3,trunk:2.6,primary:2.2,secondary:1.5,tertiary:1,rail:1,minor:.55,service:.2,path:.12};
-  async function land({at,span,places,routes,transit,narrow,relief:kept},seen,language){
+  async function land({at,span,places,routes,transit,narrow,tall,relief:kept},seen,language){
     const [lat0,lon0]=at,circle=40075*Math.cos(lat0*rad);
     const z=Math.max(3,Math.min(14,Math.round(Math.log2(circle/(span/2.1))))),km=circle/2**z; // one tile in km
-    const cx=mercX(lon0,z),cy=mercY(lat0,z),hx=span/km/2,hy=hx*HALF[1]/HALF[0],k=HALF[0]/hx; // k: units per tile
+    // On an upright screen the sheet is upright too: a wide strip of land would lie across it like a cut-out.
+    const steep=tall?1.55:HALF[1]/HALF[0];
+    const cx=mercX(lon0,z),cy=mercY(lat0,z),hx=span/km/2,hy=hx*steep,k=HALF[0]/hx; // k: units per tile
     const x0=Math.floor(cx-hx),x1=Math.floor(cx+hx),y0=Math.floor(cy-hy),y1=Math.floor(cy+hy),nx=x1-x0+1,ny=y1-y0+1;
     const zr=Math.min(13,z),f=2**(zr-z),rx=Math.floor((cx-hx)*f),ry=Math.floor((cy-hy)*f);
     const cells=[];for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++)cells.push([i,j]);
@@ -118,7 +120,7 @@ const atlas=(()=>{
       ...cells.map(([i,j])=>get('vector',z,i,j,seen).then(async b=>b&&[i,j,read(await b.arrayBuffer())]).catch(()=>null))]);
     if(!vectors.some(Boolean)&&height(cx,cy)===0)throw Error('No map');
     // One small painting tells what is where: blue water, green wood, red houses.
-    const W=1100,H=Math.round(W*HALF[1]/HALF[0]),c=new OffscreenCanvas(W,H),pen=c.getContext('2d',{willReadFrequently:true}),px=(x,y)=>[(x-cx+hx)/(2*hx)*W,(y-cy+hy)/(2*hy)*H];
+    const W=1100,H=Math.round(W*steep),c=new OffscreenCanvas(W,H),pen=c.getContext('2d',{willReadFrequently:true}),px=(x,y)=>[(x-cx+hx)/(2*hx)*W,(y-cy+hy)/(2*hy)*H];
     pen.fillStyle='#000';pen.fillRect(0,0,W,H);
     const fill=(i,j,lines,colour)=>{pen.beginPath();for(const l of lines)l.forEach((p,q)=>{const [a,b]=px(i+p[0],j+p[1]);q?pen.lineTo(a,b):pen.moveTo(a,b)});pen.fillStyle=colour;pen.fill('evenodd')};
     const strokes=[],names=[],houses=z>=13;
@@ -338,8 +340,8 @@ const atlas=(()=>{
   };
   worker.onerror=()=>{for(const w of waiting.values())w.reject(Error('The atlas stopped'));waiting.clear()};
   return {build(map,{seen,language='en'}={}){
-    map={...map,narrow:Math.min(innerWidth,innerHeight)<560};
-    const t=map.transit,key=JSON.stringify([map.relief,map.narrow,map.at.map(v=>v.toFixed(4)),map.span.toPrecision(3),map.places,map.routes,language,t&&[t.place,t.mode,t.lines.length,t.stations.length]]);
+    map={...map,narrow:Math.min(innerWidth,innerHeight)<560,tall:innerHeight>innerWidth*1.2};
+    const t=map.transit,key=JSON.stringify([map.relief,map.narrow,map.tall,map.at.map(v=>v.toFixed(4)),map.span.toPrecision(3),map.places,map.routes,language,t&&[t.place,t.mode,t.lines.length,t.stations.length]]);
     if(!known.has(key)){
       const made=new Promise((resolve,reject)=>{const id=++serial;waiting.set(id,{resolve,reject,seen});worker.postMessage({id,map,language})});
       known.set(key,made);made.catch(()=>known.delete(key));

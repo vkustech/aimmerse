@@ -14,28 +14,26 @@
     paused=!!to;const mark=$('pause');if(!mark||!words)return;
     mark.ariaPressed=String(paused);mark.ariaLabel=mark.title=paused?words.play:words.pause;
   }
-  // The page speaks the language of the last line.
+  // The page speaks the language chosen in the settings, or the first of the browser's that it knows.
   function speak(to){
     if(to===language)return;
     language=to;words=languages[to];document.documentElement.lang=to;
     input.ariaLabel=words.say;send.ariaLabel=words.send;stay?.(paused);setup?.speak();
     number=new Intl.NumberFormat(to,{maximumFractionDigits:2});line?.speak(words);cast?.redraw();
-    try{localStorage.language=to}catch{}
   }
   // A saved journey switches the page's language the same way, scene by scene.
   if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.speak=to=>{if(Object.hasOwn(languages,to))speak(to)};
   // Its timeline takes the viewer to another scene: what was waiting is forgotten, the scene asked for goes at once.
   if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.clear=()=>{queue=[];if(coming){stage.drop(coming.thing);coming=null}impatient=true};
-  let before;try{before=localStorage.language}catch{}
-  speak(Object.hasOwn(languages,before||'')?before:/^ru/i.test(navigator.language)?'ru':'en');
+  speak([self.FLOW_JOURNEY?.language,...(navigator.languages||[])].map(l=>String(l||'').split('-')[0].toLowerCase()).find(l=>Object.hasOwn(languages,l))||'en');
   const stage=makeStage($('stage'),window.SHAPE_HELPERS);
-  if(!stage){$('air').textContent='WebGL 2 is needed to show the flow.';return}
-  line=makeLine($('traffic'),$('doing'),$('ahead'),words);
+  if(!stage){$('air').textContent=words.webgl;return}
+  line=makeLine($('traffic'),$('doing'),$('ahead'),words,document.querySelector('#aloud p+p'));
   $('pause').onclick=e=>{e.stopPropagation();stay(!paused)};stay(false);
   // A mark pressed with the pointer does not keep the focus: otherwise the next key (space, an arrow)
   // would draw the keyboard's frame round it and leave it there. Reached with Tab, a mark keeps its frame.
   addEventListener('click',e=>{if(e.detail>0){const b=e.target.closest?.('button,a');if(b&&document.activeElement===b)b.blur()}},true);
-  setup=makeSetup($('more'),$('setup'),{say:()=>words,language:()=>language,onShown:()=>wear(),tiles:()=>Object.fromEntries(charted)});setup.speak();
+  setup=makeSetup($('more'),$('setup'),{say:()=>words,language:()=>language,choose:speak,onShown:on=>{for(const n of [$('air'),$('basket'),document.querySelector('body>footer')])n.inert=on;wear()},tiles:()=>Object.fromEntries(charted)});setup.speak();
   const post=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
   // What the viewer has gathered stays with them through the whole flow, and
@@ -51,7 +49,7 @@
     };
     function draw(){
       corner.hidden=!held.length||!!now?.step?.card?.basket;document.body.classList.toggle('carrying',!corner.hidden);
-      const priced=held.filter(i=>i.price!==undefined),text=words.basket+': '+held.reduce((s,i)=>s+i.count,0)+(priced.length?' · '+money(priced.reduce((s,i)=>s+i.price*i.count,0),priced[0].currency)+(priced.every(i=>i.plain&&i.unit&&i.unit===priced[0].unit)?' / '+priced[0].unit:''):'');
+      const priced=held.filter(i=>i.price!==undefined),text=words.labelled(words.basket,held.reduce((s,i)=>s+i.count,0))+(priced.length?' · '+money(priced.reduce((s,i)=>s+i.price*i.count,0),priced[0].currency)+(priced.every(i=>i.plain&&i.unit&&i.unit===priced[0].unit)?' / '+priced[0].unit:''):'');
       if(corner.textContent!==text)corner.textContent=text;
     }
     const find=t=>held.find(i=>i.id===t.id);
@@ -129,13 +127,13 @@
   const scheme=window.makeTransit?makeTransit($('air'),stage,{onStation:(name,lines,place)=>{if(!self.FLOW_JOURNEY)act('station',{thing:name,around:lines.join('; '),where:place}).catch(()=>{})}}):null;
   window.flowScheme=scheme;
   const steps=new Map(),past=[];let queue=[],now=null,coming=null,impatient=false,spoken=null,typedAt=null,era=0;
-  const log=window.flowLog={steps:[],gaps:[],said:null,state:()=>({paused,cut:cutMode,depth:depthMode,relief:!!now?.thing?.depths,kept:steps.size,past:past.length,now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
+  const log=window.flowLog={steps:[],gaps:[],said:null,film:()=>({on:reel&&{id:reel.id,video:reel.video,shown:!!reel.thing},ahead:wound&&{id:wound.id,video:wound.video},spoilt:[...spoilt]}),state:()=>({paused,cut:cutMode,depth:depthMode,relief:!!now?.thing?.depths,kept:steps.size,past:past.length,now:now?.step?.id,explored:!!now?.explored,impatient,coming:coming?.step?.id,walk:now?.step?.walk&&{at:now.step.walk.at,over:now.step.walk.over,back:!!now.step.walk.back,ready:now.step.walk.ready===undefined?"?":!!now.step.walk.ready},queue:queue.map(s=>({id:s.id,detail:!!s.detail,image:!!s.image,settled:settled(s),visible:visible(s),again:!!s.again}))})};
   // A short trail of what the server did to the queue, for whoever looks into the page.
   const trail=(...e)=>{(log.trail??=[]).push(e);if(log.trail.length>60)log.trail.shift()};
   const held=()=>holding&&!holding.dragging&&performance.now()-holding.at>320;
   let holding=null;
   const taking=gathering();
-  cast=makeWords($('air'),stage,{onPlace:(step,name,x,y)=>{if(self.FLOW_JOURNEY)return;cast.ring(x,y);keep(step,14);act('place',{id:step.id,thing:name}).catch(()=>{})},format:v=>number.format(v),onFrame:(step,v)=>{const f=step.fig;if(!f?.frames)return;f.pos=v;f.taken=f.played=true;keep(step)},onDial:(step,v)=>{keep(step,14);if(now)now.asked=era;act('set',{id:step.id,index:v}).catch(()=>{})},onDoor:()=>{impatient=true},onOffer:(step,i)=>{act('offer',{index:i,id:step.id}).catch(()=>{});impatient=true},money,
+  cast=makeWords($('air'),stage,{onPlace:(step,name,x,y)=>{if(self.FLOW_JOURNEY)return;cast.ring(x,y);keep(step,14);act('place',{id:step.id,thing:name}).catch(()=>{})},format:v=>number.format(v),onFrame:(step,v)=>{const f=step.fig;if(!f?.frames)return;f.pos=v;f.taken=f.played=true;keep(step)},onDial:(step,v)=>{keep(step,14);if(now)now.asked=era;act('set',{id:step.id,index:v}).catch(()=>{})},onDoor:()=>{impatient=true},onReel:step=>{step.reel='asked';films()},onOffer:(step,i)=>{act('offer',{index:i,id:step.id}).catch(()=>{});impatient=true},money,
     onThing:openThing,onTake:taking,onView:view,onForm:(step,f)=>{step.shown={...step.shown,form:f};redraw(step);act('turned').catch(()=>{})},onUp:(step,n)=>openPart(step,step.chart.path.slice(0,n)),onOpen:(step,v)=>{if(step.mechanism){if(!!step.bare===!v)return;step.bare=!v;step.fresh=true}else{stage.open(v);wear()}step.linger=stage.rest+2;act('turned').catch(()=>{})},edited:step=>C.edited(C.imageFor(C.worn(look,step),{paper:face.paper})),sheet:step=>makeSheet(step,{say:words,money,number:v=>number.format(v),basket:taking,press,back,order}),say:new Proxy({},{get:(_,k)=>words[k]})});
 
   async function fetchPicture(id){
@@ -279,13 +277,22 @@
   const strokesOf=(image,kind,soft)=>new Promise(done=>{const id=++measured;measures.set(id,done);measurer.postMessage({id,image,kind,soft})});
   const riverOf=s=>{const w=C.worn(look,s),r=w.river;if(w.manner==='blocks')return 'grid';return r&&r!=='auto'?r:s.river||'silk'};
   // A detail is cut from the larger copy.
+  // The part comes from the best copy the source has, by a route of its own; a saved journey, or a source that has no
+  // better, cuts it from the picture at hand. It is cut first and developed after: an original may be tens of megapixels.
   async function detail(photo){
-    const [c0,c1,cw,ch]=photo.crop,[big]=await Promise.all([fetchPicture(photo.id+'/large').catch(()=>fetchPicture(photo.id)).then(b=>printed(photo.id,b,photo.work||photo.flat))]);
-    const cut=(image,smooth)=>{const x=Math.round(c0*image.width),y=Math.round(c1*image.height),w=Math.max(8,Math.round(cw*image.width)),h=Math.max(8,Math.round(ch*image.height));
-      return createImageBitmap(image,x,y,Math.min(w,image.width-x),Math.min(h,image.height-y),smooth?{resizeQuality:'high'}:{})};
-    log.detail={w:big.width,h:big.height,crop:photo.crop};// A close view is the picture itself, sharp and whole: nothing is lifted out of a part of a figure.
-    const out=[await cut(big,true),null];big.close?.();
-    return out;
+    const long=Math.min(8192,Math.ceil(Math.max(innerWidth,innerHeight)*devicePixelRatio));let at=photo.crop,big,real=null;
+    try{
+      if(self.FLOW_JOURNEY)throw Error('no server');
+      const res=await fetch('photo/'+photo.id+'/close?part='+at.map(n=>Math.min(1,Math.max(0,n)).toFixed(4)).join(',')+'&long='+long);if(res.status!==200)throw Error(res.status);
+      const blob=await res.blob(),lies=(res.headers.get('x-part')||'').split(',').map(Number);if(lies.length!==4||!lies.every(Number.isFinite))throw Error('no part');
+      line.mark('data',blob.size);big=await createImageBitmap(blob);at=lies;real=+res.headers.get('x-long')||null;
+    }catch{at=photo.crop;big=await fetchPicture(photo.id+'/large').catch(()=>fetchPicture(photo.id))}
+    const {width:W,height:H}=big,x=Math.min(W-1,Math.max(0,Math.round(at[0]*W))),y=Math.min(H-1,Math.max(0,Math.round(at[1]*H))),w=Math.min(W-x,Math.max(1,Math.round(at[2]*W))),h=Math.min(H-y,Math.max(1,Math.round(at[3]*H)));
+    const cut=x||y||w<W||h<H?await createImageBitmap(big,x,y,w,h):big;if(cut!==big)big.close?.();
+    log.detail={w,h,crop:photo.crop,real};
+    // A part takes the tone found for the whole picture, if that was seen; what is found for a part stays the part's own.
+    // A close view is the picture itself, sharp and whole: nothing is lifted out of a part of a figure.
+    return [await printed(grades.has(photo.id)?photo.id:photo.id+'/'+photo.crop.join(),cut,photo.work||photo.flat),null];
   }
   // The second picture of a curtain, once the first is here: it never holds the first back. Its depth rises when it comes.
   function second(step){
@@ -308,7 +315,8 @@
     const sheet=photo.work||photo.flat,form=(yields(step)?null:step.form||step.shape)||step.build||step.solid||step.model||step.fig||step.mech||step.mechanism;
     step.loading=photo.id;
     try{
-      const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:photo.crop?await detail(photo):await Promise.all([fetchPicture(photo.id).then(b=>printed(photo.id,b,sheet)),step.versus||sheet||form?null:outline(photo.id).then(m=>shredded(m)?null:m)]);
+      const [bitmap,mask]=photo.logo?[await fetchPicture(photo.id).then(plate),null]:photo.crop?await detail(photo):await Promise.all([fetchPicture(photo.id).then(b=>photo.film?b:printed(photo.id,b,sheet)),step.versus||sheet||form?null:outline(photo.id).then(m=>shredded(m)?null:m)]);
+      // (A film's still is shown as it came: its frames are not printed either, and the colour would jump between them.)
       // A curtain scene is never lifted into layers: its two pictures stand in one pane.
       const scene=photo.part!==false&&!step.versus&&!sheet&&mask&&!form?await layered(bitmap,mask,photo).catch(()=>null):null;
       if(step.photo?.id===photo.id){const own=step.image={id:photo.id,sheet:!!sheet,bitmap,mask,scene,around9:C.surround(pixels(bitmap,mask,scene),step.world?.air),frame:step.open&&!(step.open.form||step.build||step.solid||step.shape&&!yields(step)||step.model||step.fig)&&!photo.logo&&!step.versus?step.open.frame:(sheet||plateFor(step)||(step.shape||step.form)&&yields(step))&&!photo.logo?frameOf(bitmap,riverOf(step),sheet||!plateFor(step)?0:({left:1,right:-1})[(look.mine?.includes('textPlace')?null:step.frame?.text)||C.worn(look,step).textPlace]||0):undefined};if(!form&&!own.frame)strokesOf(bitmap,riverOf(step),!photo.work).then(l=>{own.lines=l});if(!form&&!sheet&&!photo.logo&&!photo.crop)depthOf(photo.id).then(d=>{if(d&&step.image===own)own.depth=d;else d?.close?.()});if(scene?.rim?.length>40)flowRound(scene,bitmap.width/bitmap.height,riverOf(step)).then(l=>{own.around=l})}
@@ -367,15 +375,17 @@
     return (u,v)=>{const i=(Math.min(35,v*36|0)*48+Math.min(47,u*48|0))*4;return m&&m[i]>110?null:[p[i],p[i+1],p[i+2]]};
   }
   const built=s=>s.fig&&s.fig.kind!=='share'||s.mechanism;
+  // Complete as the server tells it: all it will bring is known, though the page may load its picture only when its turn comes.
+  const complete=s=>!!s.done&&!!(s.photo||s.shape||s.fig||s.list||s.code||s.model||s.mechanism||s.solidScene||s.solid||s.things||s.map||s.card)&&!(s.mech&&!s.mechanism)&&!(s.build&&!s.model);
   const settled=s=>s.things?!!s.image&&s.image.id==='things':(s.photo===null||s.image&&s.image.id===s.photo?.id||built(s)&&s.from==='hand')&&(!s.form||s.shape||yields(s)&&!!s.image)&&(!s.build||s.model)&&(!s.solid||s.solidScene)&&(!s.mech||s.mechanism)&&(!s.map||s.atlas)&&(s.done||built(s)&&s.from==='hand');
   // ---- numbers. The layout belongs to the step; another form or part is a new one.
   const amounts=(f,unit=f.unit)=>v=>{
     if(unit==='bytes'){const i=Math.min(4,Math.max(0,Math.floor(Math.log(Math.max(1,v))/Math.log(1024))));return number.format(Number((v/1024**i).toPrecision(3)))+' '+words.bytes[i]}
-    const t=Math.abs(v)>=1e5?new Intl.NumberFormat(language,{notation:'compact',maximumSignificantDigits:3}).format(v):number.format(v);return unit==='%'?t+' %':t;
+    const t=Math.abs(v)>=1e5?new Intl.NumberFormat(language,{notation:'compact',maximumSignificantDigits:3}).format(v):number.format(v);return unit==='%'?words.percent(t):t;
   };
   function chartOf(s){
     if(!s.fig||s.fig.kind==='share')return;
-    const key=[s.shown?.form,(s.shown?.path||[]).map(n=>n.n).join('/'),Math.round(innerWidth/40),Math.round(innerHeight/40),language].join('|');
+    const key=[s.shown?.form,(s.shown?.path||[]).map(n=>n.n).join('/'),Math.round(innerWidth/40)+':'+stage.frame().w.toFixed(2),Math.round(innerHeight/40),language].join('|');
     // A figure on the screen that is laid out anew (another size of window, another form) is built anew where it stands.
     if(s.chart?.key!==key){
       const show=amounts(s.fig),same=s.chart?.key.split('|').toSpliced(2,2).join()===key.split('|').toSpliced(2,2).join();s.fig.show=(v,u)=>u===undefined?show(v):amounts(s.fig,u)(v);
@@ -407,7 +417,7 @@
     stage.light(t.index);
     if(t.item){
       keep(s);const k=t.item,unit=s.fig.unit&&!['bytes','%'].includes(s.fig.unit)?' '+s.fig.unit:'';
-      cast.tip(x,y,k.rows?[[k.name,''],...k.rows.map(([n,v])=>[v,n])]:[[s.fig.show(k.value)+unit,k.name],...(k.share&&k.share<.9995?[[number.format(Math.round(k.share*1000)/10)+' %',k.dot?'':words.whole]]:[])]);
+      cast.tip(x,y,k.rows?[[k.name,''],...k.rows.map(([n,v])=>[v,n])]:[[s.fig.show(k.value)+unit,k.name],...(k.share&&k.share<.9995?[[words.percent(number.format(Math.round(k.share*1000)/10)),k.dot?'':words.whole]]:[])]);
       if(press){if(k.opens)openPart(s,k.path);else if(k.path||k.name){const names=(k.path||[{n:k.name}]).map(n=>n.n).join('/');cast.ring(x,y);act('part',{thing:names,index:1}).catch(()=>{})}}
       return true;
     }
@@ -477,7 +487,9 @@
   const visible=s=>!!(s.image||s.shape||s.fig||s.model||s.solidScene||s.mechanism||s.atlas);
   // A story in time is watched to its end.
   // A picture whose volume is being built stands until it comes, for up to 45 s.
-  const reading=s=>s.solidOf==='picture'&&s.solid&&!s.solidScene&&!self.FLOW_JOURNEY?45000:(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000+(s.fig.frames?(s.fig.frames.length-1)*1600+3000:0):s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.solidScene?Math.min(18,Math.max(11,4+s.say.length*.06))*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000+(s.offers?.length&&!s.card?6000:0); // a step that offers ways on gives time to take one
+  // So is a film, once it plays, for up to 14 s of it. One that waits for a press gives time to press.
+  const reading=s=>Math.max(readingOf(s)+(s.reel?5000:0),s.reelFrom===undefined?0:(s.reelFrom+Math.min(14,s.photo?.film?.seconds||0)+.6)*1000);
+  const readingOf=s=>s.solidOf==='picture'&&s.solid&&!s.solidScene&&!self.FLOW_JOURNEY?45000:(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000+(s.fig.frames?(s.fig.frames.length-1)*1600+3000:0):s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.solidScene?Math.min(18,Math.max(11,4+s.say.length*.06))*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000+(s.offers?.length&&!s.card?6000:0); // a step that offers ways on gives time to take one
   const sizes={small:.76,near:1,wide:1.2};
   // A picture grows only where the sentence stands beside it, never under it.
   const sized=s=>{const k=sizes[s.frame?.picture]||1,side=(look.mine?.includes('textPlace')?null:s.frame?.text)||C.worn(look,s).textPlace;return k>1&&side!=='left'&&side!=='right'?1:k};
@@ -519,14 +531,14 @@
     const t=performance.now();
     if(log.last)log.gaps.push(Math.round(t-log.last));log.last=t;
     now={step:s,thing:m,at:t};coming=null;impatient=false;
-    queue=queue.filter(q=>q!==s);
+    queue=queue.filter(q=>q!==s);films();
     log.steps.push({id:s.id,focus:s.focus,say:s.say,at:Math.round(t),kind:m.kind,photo:!!s.image,by:s.from,frame:s.frame,move:s.move,arrive:s.arrive,key:s.key});
     if(log.said&&!log.said.answered){log.said.answered=Math.round(t-log.said.at)}
     // The sentence leaving goes from where it stood, before the new scene is dressed.
     if(cast.step!==s)cast.leave();
     wear();
     stage.setDoor(s.photo?.door);now.placed=!!s.photo?.door||!s.photo;now.open=!!m.open;
-    if(cast.step!==s){setTimeout(()=>{if(now?.step===s&&cast.step!==s)cast.speak(s)},s.card||s.again?500:s.first?1000:1250)}
+    if(cast.step!==s){setTimeout(()=>{if(now?.step===s&&cast.step!==s)cast.speak(s)},s.card||s.again?500:s.first?1100:1250)}
     taking.draw();
     if(!s.again)post('air',{id:s.id,language}).catch(()=>{});
     // In a saved journey the scene speaks the language it was seen in, and its question is typed into the line.
@@ -584,7 +596,54 @@
     // Words on an accent button take whichever of ground and ink reads better on it.
     const a=C.unhex(hex);root.style.setProperty('--onaccent',C.contrast(a,ground)>C.contrast(a,C.unhex(face.ink[0]==='#'?face.ink:'#f4f2ec'))?face.ground:face.ink);
   }
+  // ---- films. A picture may have one: a few silent seconds of real footage, played in the picture's own frame. The still
+  // stands first; the film is loaded for the scene on air, and ahead for the next one only, and one plays at a time. What
+  // the viewer stops stops with it; a scene that leaves takes it away, and its decoder is given back at once. A film that
+  // fails leaves its still, is not asked for again, and is told to the writers once.
+  let reel=null,wound=null;const spoilt=new Set();
+  const filmOf=s=>!self.FLOW_JOURNEY&&s?.photo?.film&&s.image?.id===s.photo.id&&!s.versus&&!plateFor(s)&&!spoilt.has(s.photo.id)?s.photo.id:null;
+  function loaded(s,once=false){
+    const v=document.createElement('video'),one={id:s.photo.id,step:s,video:v,once};
+    v.muted=v.playsInline=true;v.loop=!once;v.preload='auto';v.disablePictureInPicture=true;
+    // The archive takes the still of a film from its middle. There the film begins, so that the still melts into the same
+    // picture, which then moves; it goes on to its end and round from the start. (Begun at its first frame, a film that
+    // opens dark would put the picture out.) Whoever presses a mark is shown it from the start.
+    if(once)v.addEventListener('playing',()=>{one.on=true});
+    else{
+      v.addEventListener('loadedmetadata',()=>{const long=Number.isFinite(v.duration)?v.duration:s.photo.film.seconds;if(long>0)v.currentTime=long/2});
+      v.addEventListener('seeked',()=>{one.ready=true});
+    }
+    v.addEventListener('error',()=>spoil(one,'it could not be loaded or read (code '+(v.error?.code??0)+')'));
+    // Asked for with less motion on the screen, it plays once and the still comes back, with its mark.
+    v.addEventListener('ended',()=>{if(reel!==one)return;stage.halt(one.thing,true);freed(one);reel=null;one.step.reel='offered'});
+    v.src='photo/'+one.id+'/film';return one;
+  }
+  // Pausing alone would keep the decoder and the connection.
+  function freed(one){if(!one||one.gone)return;one.gone=true;one.video.pause();one.video.removeAttribute('src');one.video.load()}
+  function spoil(one,why){
+    if(one.gone)return;spoilt.add(one.id);freed(one);if(wound===one)wound=null;
+    if(reel===one){stage.halt(one.thing,true);reel=null}one.step.reel=undefined;
+    trouble('film',{id:one.step.id,what:one.step.focus||'',where:'step '+one.step.id,detail:'the film of this picture did not play: '+why+'; its still stands'});
+  }
+  function films(){
+    const s=now?.step,id=filmOf(s),calm=still.matches;
+    // The scene has left with its last frame standing; or its film was taken back, and the still returns.
+    if(reel&&(reel.step!==s||reel.id!==id||calm!==reel.once)){stage.halt(reel.thing,reel.step===s);freed(reel);reel.step.reel=reel.step.reelFrom=undefined;reel=null;if(s)s.reel=s.reelFrom=undefined}
+    if(s&&(!id||!calm))s.reel=undefined;else if(id)s.reel??='offered';
+    if(id&&!reel&&(!calm||s.reel==='asked')){reel=wound?.id===id&&!calm?wound:loaded(s,calm);reel.step=s;if(wound===reel)wound=null}
+    const next=!calm&&s&&queue[0],ahead=next&&next!==s?filmOf(next):null;
+    if(wound&&wound.id!==ahead){freed(wound);wound=null}
+    if(ahead&&!wound&&reel?.id!==ahead)wound=loaded(next);
+    if(!reel)return;
+    const {video:v}=reel,one=reel,go=!paused&&!held()&&!document.hidden&&(reel.on||now.thing.kind==='photo'&&!stage.busy&&stage.rest>.8);
+    // The frame of the still's moment stands until it has taken the still's place: only then does anything move.
+    if(go&&reel.ready&&v.readyState>1)reel.on=true;
+    if(go&&v.paused&&!v.ended&&v.readyState>1&&(reel.once||reel.on&&reel.thing?.reel?.share===1))v.play()?.catch?.(e=>{if(e?.name!=='AbortError')spoil(one,'the browser would not play it')}); // an AbortError is a pause that came first
+    else if(!go&&!v.paused)v.pause();
+    if(reel.on&&now.thing!==reel.thing&&stage.roll(now.thing,v,reel.thing?1:0)){if(!reel.thing)s.reelFrom=stage.rest;reel.thing=now.thing;s.reel&&='playing'}
+  }
   function conduct(t){
+    films();
     if(now?.step?.image?.depth&&now.thing?.kind==='photo')stage.relief(now.thing,now.step.image.depth);
     if(now?.step?.image?.depth2&&now.thing?.photo2)stage.relief(now.thing,now.step.image.depth2,false,true);
     if(now?.step?.fig?.frames)play(now.step,t);
@@ -595,7 +654,7 @@
     if(now?.step?.image?.lines&&now.thing?.kind==='photo'){stage.grow(now.thing,now.step.image.lines);if(now.step.image.around)stage.grow(now.thing,now.step.image.around,'around')}
     for(const s of queue.slice(0,5))picture(s);
     if(now?.step){picture(now.step);self.FLOW_JOURNEY?.at?.(stage.busy?0:stage.rest*1000/reading(now.step))}
-    line.reserve(queue.map(s=>!!settled(s)));
+    line.reserve(queue.map(s=>!!settled(s)||complete(s)));
     if(stage.busy||held()||stage.gripped&&!impatient&&!spoken)return;
     const rest=stage.rest*1000;
     // The viewer's words go first, at once.
@@ -626,7 +685,9 @@
     // The frame is held open until the picture or the form is here, or it is known that none will come (three quarters of
     // a minute at most). Only then does the scene's reading time begin. The viewer may always go on.
     if(now?.open){
-      const s=now.step;if(visible(s)||settled(s)||t-now.at>45000){
+      const s=now.step;
+      if(s.withdrawn&&next&&settled(next)&&visible(next))now.open=false;
+      else if(visible(s)||settled(s)||t-now.at>45000){
         if(rest<250)return;
         const none=!visible(s);if(none&&!now.better)trail('bare',s.id);
         // A form sculpted meanwhile, only so that the scene should not be empty, gives way to a picture that was first.
@@ -652,18 +713,18 @@
     // a part of it is another view, not a repeat.
     if(next.photo&&now?.step&&now.step.id!==next.id&&!next.again&&!next.sought&&!next.card&&!next.things&&!next.detail&&now.step.photo?.id===next.photo.id&&String(now.step.photo.crop)===String(next.photo.crop)){
       if(built(next)||next.shape||next.model||next.solidScene||next.atlas||next.map){next.photo=null;next.image=null}
-      else{queue.shift();return}
+      else{leaveOut(next);return}
     }
     const due=now?.step?reading(now.step):now?.words?250:0,late=rest-due;
     // A sentence without a picture is no scene. One that will never have any is
     // left out; one that is still being made lets a finished one go first.
-    if(settled(next)&&!visible(next)&&!next.card&&!answers(next)){trail('shift',next.id,next.photo===null);queue.shift();return}
+    if(settled(next)&&!visible(next)&&!next.card&&!answers(next)){trail('shift',next.id,next.photo===null);leaveOut(next);return}
     // Four seconds past its time, anything that has something to show goes first, its photograph still to come: it grows
     // where it stands. The steps of one answer keep their order for those four seconds. What was passed keeps its turn
     // and holds nobody up again; one passed five times will not come. A saved journey keeps the order it was saved in.
     if(!visible(next)&&!next.card&&!next.sought&&!answers(next)&&late>(next.passed?0:now?.words?3000:2600)){
       const long=next.passed||late>4000,i=queue.findIndex(s=>(visible(s)||s.card)&&(settled(s)?long||!(s.from==='hand'&&next.from==='hand'):long&&!self.FLOW_JOURNEY));
-      if(i>0){next.passed=(next.passed||0)+1;const [ready]=queue.splice(i,1);if(next.passed>5)queue.shift();queue.unshift(ready);ready.passing=true;return}
+      if(i>0){next.passed=(next.passed||0)+1;const [ready]=queue.splice(i,1);if(next.passed>5)leaveOut(next);queue.unshift(ready);ready.passing=true;return}
     }
     // Words, or the last picture, stay until there is something to become.
     const ready=settled(next)&&(visible(next)||next.card)||visible(next)&&late>(now?.words||next.passing?0:1200)||late>45000&&!!next.list;
@@ -676,7 +737,7 @@
     const compiled=stage.prepare(coming.thing);
     // A place stays for as long as the viewer wants it; in a saved journey, nobody is there to leave it, so it stays
     // a while longer than a sentence (at least 16 s) and goes. The river goes on.
-    if((late>0&&!paused&&!setup.shown&&!(now?.step?.place&&(!self.FLOW_JOURNEY||rest<Math.max(16000,1.6*reading(now.step))))&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again||next.sought?120:now?.words?250:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again||next.sought?1.9:now?.words?1.35:1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
+    if((late>0&&!paused&&!setup.shown&&!(now?.step?.place&&(!self.FLOW_JOURNEY||rest<Math.max(16000,1.6*reading(now.step))))&&!now?.step?.card&&!now?.explored||impatient&&rest>(next.from==='viewer'||next.again||next.sought?120:now?.words?250:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again||next.sought?1.9:now?.words?(next.first?1.9:1.35):1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
   }
   let shown=0,lastFrame=0;
   // Depth: the sentence floats in front of the picture, so it moves a little
@@ -730,13 +791,28 @@
     on('hello',s=>{
       // A newer version of the page: take it. The channel itself goes on.
       if(build&&build!==s.build)return location.reload();
-      build=s.build;era=s.era;if(s.cut)cutMode=s.cut;if(s.depth)depthMode=s.depth;if(s.look){look=s.look;wear()}
-      for(const step of s.steps)if(!steps.has(step.id)){steps.set(step.id,step);compileSolid(step);if(step.id>(now?.step?.id??s.air))queue.push(step)}
+      build=s.build;era=s.era;if(Object.hasOwn(languages,s.language||''))speak(s.language);if(s.cut)cutMode=s.cut;if(s.depth)depthMode=s.depth;if(s.look){look=s.look;wear()}
+      // While nobody listened the server went on: scenes the page knows take what is new of them, and those the server
+      // has withdrawn meanwhile are withdrawn here too.
+      const have=new Set(s.steps.map(x=>x.id));
+      for(const q of [...queue])if(!q.again&&!q.things&&!have.has(q.id))withdraw(q.id);
+      if(now?.open&&!have.has(now.step.id))withdraw(now.step.id);
+      for(const step of s.steps){
+        const known=steps.get(step.id);
+        if(known){const fresh=Object.fromEntries(Object.entries(step).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(known[k])));if(Object.keys(fresh).length)patched({id:step.id,patch:fresh})}
+        else{steps.set(step.id,step);compileSolid(step);if(step.id>(now?.step?.id??s.air))queue.push(step)}
+      }
     });
+    // A scene taken back by the server. One that stands with an open frame leaves for the next that is ready, and until
+    // there is one its frame goes back into the river.
+    function withdraw(id){
+      trail('drop',id);queue=queue.filter(s=>s.id!==id);steps.delete(id);charted.delete(id);
+      if(now?.open&&now.step.id===id){Object.assign(now.step,{photo:null,form:null,build:null,solid:null,mech:null,map:null,done:true,withdrawn:true});impatient=true}
+    }
     on('step',s=>{if(answering&&s.from==='hand'){answering=false;s.first=true}
       s.formed=!!(s.form||s.shape); // written with a form of its own, not given one only for want of a picture
       steps.set(s.id,s);queue.push(s);compileSolid(s)});
-    on('patch',({id,patch})=>{
+    const patched=({id,patch})=>{
       const s=steps.get(id);if(!s)return;
       Object.assign(s,patch);if(patch.solidScene)compileSolid(s);
       if(patch.offers&&now?.step?.id===id){if(now.step!==s)now.step.offers=s.offers;cast.offer(now.step);keep(now.step,12)}
@@ -753,18 +829,22 @@
       if(patch.recast&&now?.step?.id===id){const n=now.step;if(n!==s)for(const k of ['say','focus','key','fig','list','code','dial','recast'])n[k]=s[k];if(patch.fig){n.chart=null;n.fresh=true}now.asked=undefined;keep(n,12);cast.leave();setTimeout(()=>{if(now?.step===n)cast.speak(n)},450);return}
       if(patch.say&&now?.step?.id===id&&(now.step.detail||now.step.from==='viewer'&&now.step.photo?.own)){if(now.step!==s)Object.assign(now.step,{say:s.say,focus:s.focus});now.step.linger=(performance.now()-now.at)/1000;cast.leave();setTimeout(()=>{if(now?.step?.id===id)cast.speak(now.step)},450)}
       if((patch.look||patch.brand||patch.world)&&now?.step?.id===id){if(now.step!==s)Object.assign(now.step,{look:s.look,brand:s.brand,world:s.world});wear()}
-    });
-    on('drop',({id})=>{trail('drop',id);queue=queue.filter(s=>s.id!==id);steps.delete(id);charted.delete(id)});
+    };
+    on('patch',patched);
+    on('drop',({id})=>withdraw(id));
     on('turn',e=>{answering=true;trail('turn',e.after,queue.map(s=>s.id).join());era=e.era;for(const s of queue)if(s.id>e.after)steps.delete(s.id);queue=queue.filter(s=>s.id<=e.after&&!s.again&&!s.passed);if(coming){stage.drop(coming.thing);coming=null}});
     on('pulse',line.pulse);
     on('cut',mode=>{cutMode=mode});on('depth',mode=>{depthMode=mode});
     on('look',l=>{look=l;wear()});
     // The line was only a wish about the screen: the step it interrupted returns.
-    on('again',({id})=>{const s=steps.get(id);if(!s)return;queue=queue.filter(q=>!q.again);queue.unshift({...s,again:true});impatient=true});
+    // What was there stands again: nobody waits for an answer's first step any more.
+    on('again',({id})=>{answering=false;const s=steps.get(id);if(!s)return;queue=queue.filter(q=>!q.again);queue.unshift({...s,again:true});impatient=true});
   }
   function leave(){live?.close();live=null}
   document.addEventListener('visibilitychange',()=>{
     clearTimeout(hidden);
+    // A hidden page draws no frame, so nothing would stop its film: it is stopped here.
+    if(document.hidden)reel?.video.pause();
     if(document.hidden)hidden=setTimeout(leave,5000);else join();
   });
 
@@ -779,12 +859,13 @@
   form.addEventListener('submit',e=>{
     e.preventDefault();
     const text=input.value.trim();if(!text)return;
-    speak(/\p{Script=Cyrillic}/u.test(text)?'ru':'en');
     // An address is long and says little. Its name is enough to show.
     spoken={text:text.replace(/https?:\/\/([^\s/]+)\S*/g,'$1').slice(0,220)};stage.hurry();stay(false);
     log.said={at:performance.now(),text};
-    queue=[];
-    post('say',{input:text,at:typedAt??now?.step?.id}).then(r=>{if(!r.ok)throw Error(r.status)}).catch(()=>{input.value=text;fit();line.link(false)});
+    // A line that did not go out changes nothing: what was waiting waits again, before whatever has come since.
+    const waiting=queue;queue=[];
+    post('say',{input:text,at:typedAt??now?.step?.id}).then(r=>{if(!r.ok)throw Error(r.status)}).catch(()=>{
+      queue=[...waiting.filter(s=>(s.again||steps.has(s.id))&&!queue.includes(s)&&s.id>(now?.step?.id??0)),...queue];if(!input.value)input.value=text;fit();line.link(false)});
     line.mark('data',text.length*2);
     input.value='';typedAt=null;fit();
   });
@@ -798,7 +879,6 @@
     const said=input.value.trim(),at=typedAt??now?.step?.id;
     // Taken at once: what was waiting gives way, as for a line. Their words are not shown on their own: the scene with
     // their picture, a moment later, carries them.
-    if(said)speak(/\p{Script=Cyrillic}/u.test(said)?'ru':'en');
     queue=[];if(coming){stage.drop(coming.thing);coming=null}impatient=true;stage.hurry();stay(false);
     log.said={at:performance.now(),text:said,picture:true};
     input.value='';typedAt=null;fit();
@@ -862,8 +942,8 @@
       if(!g||g.step!==now.step||t-g.at>700||Math.hypot(g.x-x,g.y-y)>14){const {o,d}=stage.ray(x,y);zoomBy.grip={step:now.step,x,y,hit:now.step.atlas.hit(o,d)}}
       zoomBy.grip.at=t}
     const z=stage.reach(amount,x,y);
-    // Whoever starts zooming into a picture may want it closer: its larger copy is fetched ahead.
-    const p=now.step.photo;if(z>.35&&p&&!p.logo&&p.id!==zoomBy.ahead){zoomBy.ahead=p.id;fetch('photo/'+p.id+'/large').catch(()=>{})}
+    // Whoever starts zooming into a picture may want it closer: its larger copy is fetched ahead. A film has no closer view.
+    const p=now.step.photo?.film?null:now.step.photo;if(z>.35&&p&&!p.logo&&p.id!==zoomBy.ahead){zoomBy.ahead=p.id;fetch('photo/'+p.id+'/large').catch(()=>{})}
     // Halfway in, what is coming closer is described ahead, so its words come with it.
     if(z>.55&&amount>0&&p&&!p.logo&&!now.step.card&&!now.step.place){const at=stage.pick(x,y),key=now.step.id+':'+(at||[]).map(v=>Math.round(v*6)).join();
       if(at&&key!==zoomBy.told){zoomBy.told=key;const c=seenAt(x,y,at,Math.exp(z-1));if(c)post('look',{id:now.step.id,point:inWhole(now.step,at),ahead:true,crop:inWhole(now.step,c)}).catch(()=>{})}}
@@ -1017,10 +1097,15 @@
     if(t-(told.get(sign)??-1e9)<30000)return;told.set(sign,t);
     post('trouble',{kind,id:now?.step?.id,...detail}).catch(()=>{});
   }
+  // A scene the page gives up on is told to the server, which would otherwise count it as one still to come.
+  function leaveOut(s){
+    queue=queue.filter(q=>q!==s);if(s.left||self.FLOW_JOURNEY)return;s.left=true;
+    trouble('left out',{id:s.id,what:s.focus||'',where:'step '+s.id,detail:s.photo?'the same picture twice running, or one passed too often':'nothing to show with it'});
+  }
   const labelOf=el=>(el.getAttribute?.('aria-label')||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,60);
   const placeOf=()=>now?.step?(now.step.card?'card':now.step.place?'place':'step')+' "'+(now.step.focus||'')+'"':'';
   // Everything a press on a control may change, in one line.
-  const state=()=>[now?.step?.id,document.querySelector('.sheet:not(.gone) h2')?.textContent,!!document.querySelector('.board.on'),$('basket')?.textContent,stage.opened,!!spoken,document.documentElement.dataset.theme,
+  const state=()=>[now?.step?.id,document.querySelector('.sheet:not(.gone) h2')?.textContent,!!document.querySelector('.board.on'),$('basket')?.textContent,stage.opened,now?.step?.reel,!!spoken,document.documentElement.dataset.theme,
     // what a place shows and which of its tabs, sorts or forms is chosen
     [...document.querySelectorAll('[aria-pressed=true]')].map(b=>b.textContent).join(','),[...document.querySelectorAll('.thing .name')].slice(0,8).map(n=>n.textContent).join(',')].join('|');
   addEventListener('click',e=>{
@@ -1052,6 +1137,11 @@
   for(const name of ['gesturestart','gesturechange'])addEventListener(name,e=>e.preventDefault());
   addEventListener('keydown',e=>{
     if(e.target===input||e.target.closest?.('#setup,.thread')){return}
+    // Whoever goes by keys presses what they stand on; after a press of the mouse the space bar still means stay and go on.
+    if((e.key===' '||e.key==='Enter')&&e.target.matches?.(':focus-visible')&&e.target.closest('button,a,[role=button]')){
+      if(!e.target.closest('button,a')){e.preventDefault();e.target.click()}
+      return;
+    }
     if(e.key===' '){e.preventDefault();stay(!paused)}
     // In a saved journey the arrows go along its timeline, a scene at a time.
     else if(self.FLOW_JOURNEY?.step&&(e.key==='ArrowRight'||e.key==='ArrowLeft'))self.FLOW_JOURNEY.step(e.key==='ArrowRight'?1:-1);

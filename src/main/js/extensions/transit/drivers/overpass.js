@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {home} from '../../../core/home.js';
-import {headers,label,placeName} from '../../../core/plain.js';
+import {label,placeName} from '../../../core/plain.js';
 import {defaults} from '../../../core/entrypoints.js';
 // The open map is answered by several public servers of the same kind. Any one of them is often busy, so they are
 // asked in turn, each once, and the first that answers is taken: never one of them again and again.
@@ -152,7 +152,7 @@ function facts(net){
   const hubs=new Map();s.forEach(x=>{if(x.hub){if(!hubs.has(x.hub))hubs.set(x.hub,{names:[],lines:new Set()});const h=hubs.get(x.hub);if(!h.names.includes(x.name))h.names.push(x.name);x.lines.forEach(i=>h.lines.add(i))}});
   const busiest=[...hubs.values()].sort((a,b)=>b.lines.size-a.lines.size).slice(0,6).map(h=>h.names.join(' / ')+': '+h.lines.size+' lines ('+[...h.lines].map(i=>net.lines[i].ref||net.lines[i].name).join(', ')+')');
   const line=(l,short)=>[l.ref,short&&l.ref||l.name===l.ref?'':l.name,l.color,l.stations.length+' stations',ends(l)].filter(Boolean).join(' · ');
-  const out={place:net.place,mode:net.mode,lines:net.lines.length,stations:s.length,interchanges:hubs.size,each:net.lines.map(l=>line(l)),busiest,source:'OpenStreetMap'};
+  const out={place:net.place,mode:net.mode,lines:net.lines.length,stations:s.length,interchanges:hubs.size,each:net.lines.map(l=>line(l)),busiest,source:net.source||'OpenStreetMap'};
   // Too long: first the names of lines that have a number go, then the fewest interchanges, then the smallest lines.
   if(JSON.stringify(out).length>2000)out.each=net.lines.map(l=>line(l,true));
   while(JSON.stringify(out).length>2000&&out.busiest.length>3)out.busiest.pop();
@@ -194,7 +194,7 @@ async function ask(name,mode,{fetcher,signal,language,folder,memo,patience=9000,
   for(const server of [...servers,servers[0]]){
     if(data)break;if(server===servers[0]&&why)await new Promise(done=>setTimeout(done,patience));
     try{
-      const res=await fetcher(server,{method:'POST',headers:{...headers,Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:query}).toString(),
+      const res=await fetcher(server,{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:query}).toString(),
         signal:AbortSignal.any([signal,AbortSignal.timeout(60000)].filter(Boolean))});
       if(!res.ok){await res.body?.cancel?.();why=String(res.status);if(res.status===429||res.status>=500)continue;throw Error(new URL(server).hostname+' answered '+res.status)}
       const got=await res.json();
@@ -249,7 +249,7 @@ async function network(place,{mode,fetcher=fetch,signal,language='en',folder=hom
 export {network,known,build,facts,scheme,trim,colourOf,modes,NEUTRAL,RADIUS};
 // What this driver declares for the table of entry points (entrypoints.js), assembled there with all the others.
 export const declares=[
-  {id:'overpass',provider:'overpass',name:'Overpass API',kind:'transit',purpose:'The metro, light rail, tram and monorail lines of a city from OpenStreetMap; the servers are asked in turn.',
+  {id:'overpass',provider:'overpass',name:'Overpass API',kind:'transit',purpose:'The metro, light rail, tram and monorail lines of a city from OpenStreetMap; the servers are asked in turn.',contact:true,
     entry:{query:['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']},
     sends:'a question about lines of one kind in a box around a city',credit:{title:'OpenStreetMap',href:'https://www.openstreetmap.org/copyright'}}
 ];

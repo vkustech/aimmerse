@@ -4,13 +4,14 @@
 // written on a sheet that the stage itself lays over the scene from the right
 // (stage.sheet): this file only sets the words on it. Everything about the flow
 // itself is said in the line.
-function makeSetup(dots,panel,{say,language,onShown=()=>{},tiles=()=>({})}){
+function makeSetup(dots,panel,{say,language,choose=()=>{},onShown=()=>{},tiles=()=>({})}){
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
   const button=(cls,text,press)=>{const b=node('button',cls,text);b.type='button';b.onclick=e=>{e.stopPropagation();press(b)};return b};
   let state=null,timer=null,asking=null,saved=null,saving=false,failed=false;
   const send=body=>fetch('setup',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(s=>{state=s;draw();return s}).catch(()=>{});
   const many=n=>new Intl.NumberFormat(language(),{notation:'compact',maximumFractionDigits:1}).format(n);
-  const size=b=>b<1e6?many(Math.round(b/1e3))+' '+say().kb:new Intl.NumberFormat(language(),{maximumFractionDigits:b<1e8?1:0}).format(b/1e6)+' '+say().mb;
+  // A number and its unit never part at the end of a line.
+  const size=b=>b<1e6?many(Math.round(b/1e3))+'\u00a0'+say().kb:new Intl.NumberFormat(language(),{maximumFractionDigits:b<1e8?1:0}).format(b/1e6)+'\u00a0'+say().mb;
   function draw(){
     if(!state||panel.hidden)return;
     // What the owner is typing or about to confirm is not redrawn under their hands.
@@ -23,9 +24,13 @@ function makeSetup(dots,panel,{say,language,onShown=()=>{},tiles=()=>({})}){
     const meter=share=>{const m=node('i','meter');m.style.setProperty('--v',Math.max(0,Math.min(1,share)).toFixed(3));return m};
     // The screen: dark or light, and how large its words are.
     const tones=node('p','pick');for(const t of ['dark','light']){const b=button('',w[t],()=>send({theme:t}));b.ariaPressed=String(state.look.theme===t);tones.append(b)}
-    const text=node('p','row size');text.append(node('span','',w.textSize),button('step','−',()=>send({textSize:Math.round((state.look.textSize-.1)*10)/10})),node('b','',Math.round(state.look.textSize*100)+' %'),button('step','+',()=>send({textSize:Math.round((state.look.textSize+.1)*10)/10})));
+    const text=node('p','row size');text.append(node('span','',w.textSize),button('step','−',()=>send({textSize:Math.round((state.look.textSize-.1)*10)/10})),node('b','',w.percent(Math.round(state.look.textSize*100))),button('step','+',()=>send({textSize:Math.round((state.look.textSize+.1)*10)/10})));
     text.children[1].ariaLabel=w.smaller;text.children[3].ariaLabel=w.larger;
-    group(w.screen,tones,text);
+    // The language of the page's own words, each named in itself.
+    // Every language by its own name, set like the other choices: a word to press, the one in use underlined.
+    const names=node('p','pick language');names.setAttribute('role','group');names.ariaLabel=w.language;
+    for(const [l,t] of Object.entries(self.flowLanguages)){const b=button('',t.name,()=>{choose(l);send({language:l})});b.lang=l;b.ariaPressed=String(l===language());names.append(b)}
+    group(w.screen,tones,text);group(w.language,names);
     // Who writes and who looks: any model the owner's account offers, by its id.
     const model=(label,key,now,list)=>{
       const row=node('label','row model '+key),field=node('input','');field.value=now;field.spellcheck=false;field.autocomplete='off';field.setAttribute('list','setup-'+key);
@@ -34,14 +39,14 @@ function makeSetup(dots,panel,{say,language,onShown=()=>{},tiles=()=>({})}){
       field.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')field.blur();if(e.key==='Escape'){field.value=state.models[key];field.blur()}};
       row.append(node('span','',label),field,known);return row;
     };
-    group(w.modelsTitle+', '+state.llm,model(w.writes,'writer',state.models.writer,state.models.writers),model(w.looks,'eye',state.models.eye,state.models.eyes));
+    group(w.modelsTitle+w.comma+state.llm,model(w.writes,'writer',state.models.writer,state.models.writers),model(w.looks,'eye',state.models.eye,state.models.eyes));
     // What this run has asked of the models so far: three numbers, and how the words divide between who writes and who looks.
     if(state.usage){
       const u=state.usage,mins=Math.max(1,Math.round((Date.now()-u.since)/60000)),stats=node('p','stats');
       for(const [value,label] of [[many(u.calls),w.asked],[many(u.input),w.tokensIn],[many(u.output),w.tokensOut]]){const cell=node('span','');cell.append(node('b','',value),node('small','',label));stats.append(cell)}
       const all=u.input+u.output,mine=u.writers.input+u.writers.output,share=all?mine/all:0;
-      const legend=node('p','legend');legend.append(node('span','writer',w.writes.toLowerCase()+' '+Math.round(share*100)+' %'),node('span','eye',w.looks.toLowerCase()+' '+Math.round((all?1-share:0)*100)+' %'));
-      group(w.run+', '+w.minutes(mins),stats,all?meter(share):null,all?legend:null);
+      const legend=node('p','legend');legend.append(node('span','writer',w.writes.toLocaleLowerCase(language())+' '+w.percent(Math.round(share*100))),node('span','eye',w.looks.toLocaleLowerCase(language())+' '+w.percent(Math.round((all?1-share:0)*100))));
+      group(w.run+w.comma+w.minutes(mins),stats,all?meter(share):null,all?legend:null);
     }
     // What is kept here so that nothing is fetched twice, against the room it may take. Emptying asks once more.
     const most=Math.max(5e8,state.cache.pictures.bytes,state.cache.maps.bytes),kept=(label,key,c)=>{
@@ -60,17 +65,20 @@ function makeSetup(dots,panel,{say,language,onShown=()=>{},tiles=()=>({})}){
         // The same page as a file of the viewer's own: the server puts it into their Downloads folder itself, as a
         // browser download would write this server's address into the file's metadata.
         button('empty down',w.journeyDownload,()=>{
-          fetch('journey/keep',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:saved.name})}).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(k=>{saved.kept=k.file;saved.lost=false},()=>{saved.lost=true}).finally(draw);
+          fetch('journey/keep',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:saved.name})}).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(k=>{saved.kept=k.file;saved.stuck=false},()=>{saved.stuck=true}).finally(draw);
         }));
       else row.append(node('span','',w.journeyAbout),button('empty',saving?w.journeySaving:w.journeySave,()=>{
         if(saving)return;saving=true;draw();
         fetch('journey',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:language(),tiles:tiles()})}).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(s=>{saved=s},()=>{failed=true}).finally(()=>{saving=false;draw()});
       }));
-      group(w.journey,row,saved?node('p','fact dim',saved.kept?w.journeyKept(saved.kept):saved.file):failed?node('p','fact dim',w.journeyNone):null,saved?.lost?node('p','fact dim',w.journeyNotKept):null);
+      group(w.journey,row,saved?node('p','fact dim',saved.kept?w.journeyKept(saved.kept):saved.file):failed?node('p','fact dim',w.journeyNone):null,saved?.stuck?node('p','fact dim',w.journeyNotKept):null,saved?.lost?.length?node('p','fact dim',w.journeyLost(saved.lost.length)):null);
     }
     const foot=node('footer','');foot.append(node('span','','aimmerse '+state.version),node('span','',state.cache.folder));parts.push(foot);
     parts.forEach((p,i)=>p.style.setProperty('--i',i));
+    // The sheet is written anew every few seconds: whoever goes by keys stays where they stood.
+    const stops=()=>[...panel.querySelectorAll('button,a,input')],stood=stops().indexOf(document.activeElement),keyed=stood>=0&&document.activeElement.matches(':focus-visible');
     panel.replaceChildren(...parts);
+    if(stood>=0)stops()[stood]?.focus({preventScroll:true,focusVisible:keyed});
   }
   function open(){
     panel.hidden=false;dots.ariaExpanded='true';document.body.classList.add('setting');saved=null;failed=false;
@@ -78,7 +86,7 @@ function makeSetup(dots,panel,{say,language,onShown=()=>{},tiles=()=>({})}){
     panel.classList.add('fresh');clearTimeout(open.settled);open.settled=setTimeout(()=>panel.classList.remove('fresh'),1600);send();onShown(true);
     clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)send()},5000);
   }
-  function close(){if(panel.hidden)return;panel.hidden=true;dots.ariaExpanded='false';document.body.classList.remove('setting');clearInterval(timer);timer=null;asking=null;onShown(false)}
+  function close(){if(panel.hidden)return;const inside=panel.contains(document.activeElement);panel.hidden=true;dots.ariaExpanded='false';document.body.classList.remove('setting');clearInterval(timer);timer=null;asking=null;onShown(false);if(inside)dots.focus()}
   dots.onclick=e=>{e.stopPropagation();panel.hidden?open():close()};
   for(const name of ['pointerdown','click','dblclick','wheel'])panel.addEventListener(name,e=>e.stopPropagation());
   // A press anywhere on the scene beside the sheet puts it away, and so does Escape.

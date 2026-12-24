@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {join} from 'node:path';
 import {home} from '../../core/home.js';
 import {defaults} from '../../core/entrypoints.js';
-import {headers,label} from '../../core/plain.js';
+import {label} from '../../core/plain.js';
 const spot=v=>Array.isArray(v)&&v.length>=2&&Number.isFinite(v[0])&&Number.isFinite(v[1])&&Math.abs(v[0])<=84&&Math.abs(v[1])<=180?[v[0],v[1]]:undefined;
 function mapOf(raw){
   const at=spot(raw?.at);
@@ -17,7 +17,7 @@ function mapOf(raw){
 // reach: the table of entry points with the owner's changes (entrypoints.js). A source switched off draws nothing, as a missing tile.
 function tiles({folder=home('tiles'),fetcher=fetch,reach=defaults()}={}){
   const pending=new Map();let vector,kept=0;
-  const planet=()=>vector??=fetcher(reach.entry('openfreemap','style'),{headers,signal:AbortSignal.timeout(9000)}).then(async r=>{
+  const planet=()=>vector??=fetcher(reach.entry('openfreemap','style'),{signal:AbortSignal.timeout(9000)}).then(async r=>{
     // The style names where its tiles are; they must be on the tile server the table names.
     const url=(await r.json()).tiles?.[0],at=/^https:\/\/([^/]+)\/([\w/.-]+\{z\}\/\{x\}\/\{y\}\.pbf)$/.exec(url||'');
     if(!at||!reach.owns('openfreemap',at[1],'tiles'))throw Error('Unexpected tile address');
@@ -31,7 +31,7 @@ function tiles({folder=home('tiles'),fetcher=fetch,reach=defaults()}={}){
     // A single lost tile would tear a hole in the land, so it is asked for again.
     let res;
     for(let attempt=0;;attempt++){
-      res=await fetcher(url,{headers,signal:AbortSignal.timeout(9000),redirect:'error'}).catch(error=>attempt<2?null:Promise.reject(error));
+      res=await fetcher(url,{signal:AbortSignal.timeout(9000),redirect:'error'}).catch(error=>attempt<2?null:Promise.reject(error));
       if(res&&(res.ok||res.status===404||res.status===204)||attempt===2)break;
       await res?.body?.cancel();await new Promise(r=>setTimeout(r,200+400*attempt));
     }
@@ -55,4 +55,4 @@ function tiles({folder=home('tiles'),fetcher=fetch,reach=defaults()}={}){
     }
   };
 }
-export {mapOf,tiles,headers,label};
+export {mapOf,tiles,label};

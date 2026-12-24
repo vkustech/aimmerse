@@ -4,10 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {channel} from '../../main/js/core/channel.js';
-import {start} from '../../main/js/core/server.js';
-import {codex} from '../../main/js/extensions/writers/index.js';
-import {service,gallery} from '../../main/js/extensions/pictures/index.js';
+import {channel,start,codex,gallery} from './closing.js';
+import {service} from '../../main/js/extensions/pictures/index.js';
 import {studio as workshop} from '../../main/js/extensions/builders/drivers/mechanisms.js';
 
 // What a viewer waits for: work that does not depend on other work starts with it, and nothing is asked for in vain.
@@ -87,13 +85,13 @@ test('Only the first scene about a work is shown before Eye has looked: the ones
 });
 test('Scenes that stay on one work become close views of what their sentences speak of, sharp and each of another part; the rest is dropped with its reason',async()=>{
   const work={work:'The Great Wave off Kanagawa',by:'Hokusai'},look={boats:{part:[400,600,200,200]},fuji:{part:null,marks:[{at:[850,300],text:'Fuji'}]},sky:{part:null,marks:[]},'same boats':{part:[410,610,200,200]},foam:{part:[100,100,200,200]}},said=[],printed=[],real=console.log;
-  const run=async(sharp,answer)=>{
+  const run=async(sharp,answer,more={})=>{
     said.length=printed.length=0;console.log=(...a)=>printed.push(a.join(' '));
     const s=studio({async hand(r,send){if(!r.viewerSays)return;send(row({...work,focus:'The wave',say:'A wave rears over three boats.'}))},
       async mind(r,send){if(r.viewerSays)for(const [i,k] of Object.keys(look).entries()){send(row({...work,focus:k,say:'Look number '+i+' at '+k+'.'}));await tick(25)}},
       async eye(r,send){const k=Object.keys(look).findLast(k=>JSON.parse(r[0].text).sentence.endsWith(' '+k+'.'));send(JSON.stringify({pick:1,true:'yes',...look[k]})+'\n')},
       async closer(r,send){const q=JSON.parse(r[0].text);said.push(q);send(JSON.stringify(answer||{name:'x',say:'y',box:[q.point[0]-125,q.point[1]-125,250,250]})+'\n')}},
-      {work:async()=>great,own:()=>true,address:id=>({id,url:id}),file:async()=>'/tmp/wave',size:()=>({w:1920,h:1300}),sharp:async()=>sharp,share:p=>({...p})});
+      {work:async()=>great,own:()=>true,address:id=>({id,url:id}),file:async()=>'/tmp/wave',size:()=>({w:1920,h:1300}),sharp:async()=>sharp,share:p=>({...p}),...more});
     const c=s.open({debug:true,batch:5});try{c.connect('en');await tick(10);await c.say('the wave');await tick(260);return c.snapshot().steps.filter(x=>x.work)}finally{c.close();console.log=real}
   };
   let left=await run({w:3840,h:2600});
@@ -104,6 +102,10 @@ test('Scenes that stay on one work become close views of what their sentences sp
   const why=()=>printed.filter(l=>/no close view/.test(l)).join('\n');assert.match(why(),/no part named/);assert.match(why(),/already a stop: \d+%/);
   left=await run({w:1100,h:800});assert.deepEqual(left.map(x=>x.focus),['The wave']);assert.match(why(),/too small: 1100x800/);
   left=await run({w:3840,h:2600},{name:'x',box:null});assert.deepEqual(left.map(x=>x.focus),['The wave']);assert.match(why(),/finder answered nothing/);
+  // The source gives less for the very region than its size promised: that is no close view either.
+  const views=[];left=await run({w:3840,h:2600},undefined,{view:async(id,part)=>{views.push(part);return {long:views.length===1?1200:700}}});
+  assert.deepEqual(left.map(x=>x.focus),['The wave','boats']);assert.deepEqual(views[0],left[1].photo.crop);assert.match(why(),/too small: the source gave 700 px/);
+  left=await run({w:3840,h:2600},undefined,{view:async()=>{throw Error('down')}});assert.equal(left.length,4,'a source that cannot tell does not cost the view');
 });
 test('A picture seen whole a few scenes ago comes back as a close view; whole again only after two other scenes',async()=>{
   const work={work:'The Great Wave off Kanagawa',by:'Hokusai'},wave=say=>({...work,focus:say.split(' ')[0],say}),other=n=>({see:'thing '+n,focus:'Thing '+n,say:'Something else entirely, number '+n+'.'});
@@ -135,6 +137,25 @@ test('A looser match waits for Eye as before; a picture Eye refuses is taken bac
   const own=hang(slow);own.c.connect('en');await tick(10);own.c.say('the wave');await tick(50);assert.ok(own.photos()[0][1]);
   await tick(100);assert.equal(own.photos()[1][1],null);assert.ok(own.events.some(([,e])=>e==='drop'),'a work is shown or not mentioned');
   assert.equal(own.s.of('eye').length,1,'and the refused picture is not looked at again');own.c.close();
+});
+test('For a scene near the screen whose motion is the point the question about films goes first, and may take the last of a minute',async()=>{
+  const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(new URL(u).searchParams.get('k'));return new Response('{}',{headers:{'content-type':'application/json'}})};
+  const g=gallery({book:'/dev/null/never.json',count:false}),stop=new AbortController();
+  try{
+    const ask=service('Films',0,undefined,()=>6,{shared:true}),of=(k,order,more='')=>ask('https://a.example/?generator=search&k='+k+more,stop.signal,order).catch(()=>{}),film='&prop=videoinfo';
+    g.passed(4,[5,7],[7]);for(let i=0;i<4;i++)of('now'+i,4);await tick(60);assert.equal(seen.length,4);
+    of('photograph',5);of('film far',9,film);of('film',7,film);await tick(60);
+    assert.deepEqual(seen.slice(4),['film'],'searches leave the last two to questions that serve many scenes, and a film takes one');
+  }finally{stop.abort();g.close();globalThis.fetch=real}
+});
+test('While the question about films waits out the rest of the archive\'s search, the last question of the minute is left for it',async()=>{
+  const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{const k=new URL(u).searchParams.get('k');seen.push(k);return new Response(k==='busy'?'{"error":{"code":"cirrussearch-too-busy-error"}}':'{}',{headers:{'content-type':'application/json'}})};
+  const g=gallery({book:'/dev/null/never.json',count:false}),stop=new AbortController();
+  try{
+    const ask=service('Left',0,undefined,()=>4,{shared:true}),of=(k,order,more='')=>ask('https://a.example/?k='+k+more,stop.signal,order).catch(()=>{});
+    g.passed(4,[5,7],[7]);of('busy',4,'&generator=search');await tick(20);of('film',7,'&generator=search&prop=videoinfo');for(let i=0;i<4;i++)of('now'+i,4);await tick(80);
+    assert.deepEqual(seen,['busy','now0','now1'],'three of four, and the fourth waits for the film');
+  }finally{stop.abort();g.close();globalThis.fetch=real}
 });
 test('Of a minute\'s questions the last three are kept for the scenes on and next to the screen',async()=>{
   const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(new URL(u).pathname.slice(1));return new Response('{}',{headers:{'content-type':'application/json'}})};
@@ -198,7 +219,7 @@ test('The Codex writer primes one conversation, not two, when the first question
   fs.writeFileSync(script,`const fs=require('node:fs'),say=m=>process.stdout.write(JSON.stringify(m)+'\\n');let n=0;
 require('node:readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);
   if(m.method==='initialize'||m.method==='config/read')say({id:m.id,result:{}});
-  if(m.method==='thread/start'){fs.appendFileSync(${JSON.stringify(told)},'thread\\n');say({id:m.id,result:{thread:{id:'t'+ ++n}}})}
+  if(m.method==='thread/start'){fs.appendFileSync(${JSON.stringify(told)},'thread\\n');say({id:m.id,result:{thread:{id:'t'+ ++n,environments:[]}}})}
   if(m.method==='turn/start'){fs.appendFileSync(${JSON.stringify(told)},m.params.input[0].text+'\\n');say({id:m.id,result:{turn:{id:'x'}}});const threadId=m.params.threadId;
     setTimeout(()=>{say({method:'item/agentMessage/delta',params:{threadId,delta:'ok'}});say({method:'turn/completed',params:{threadId,turn:{status:'completed'}}})},400)}});
 `);
@@ -217,14 +238,14 @@ function server(no){
 require('node:readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l),p=m.params,note=t=>fs.appendFileSync(${JSON.stringify(told)},t+'\\n');
   if(m.method==='initialize'||m.method==='config/read')say({id:m.id,result:{}});
   if(m.method==='thread/start'){const lean=p.config?.['features.shell_tool']===false;note((lean?'slim':'usual')+' '+(p.config?.web_search||'-'));
-    if(lean&&${JSON.stringify(no)}==='thread')return say({id:m.id,error:{message:'unknown feature'}});const id='t'+ ++n;if(lean)slim.add(id);say({id:m.id,result:{thread:{id}}})}
+    if(lean&&${JSON.stringify(no)}==='thread')return say({id:m.id,error:{message:'unknown feature'}});const id='t'+ ++n;if(lean)slim.add(id);say({id:m.id,result:{thread:{id,environments:[]}}})}
   if(m.method==='turn/start'){const threadId=p.threadId,bad=slim.has(threadId)&&${JSON.stringify(no)}==='turn';note('ask');say({id:m.id,result:{turn:{id:'x'}}});
     if(!bad)say({method:'item/agentMessage/delta',params:{threadId,delta:'ok'}});say({method:'turn/completed',params:{threadId,turn:bad?{status:'failed',error:{message:'bad options'}}:{status:'completed'}}})}});`);
   return {cli,told:()=>fs.readFileSync(told,'utf8').trim().split('\n'),clear:()=>fs.writeFileSync(told,''),gone:()=>fs.rmSync(dir,{recursive:true,force:true})};
 }
-test('Codex threads carry no tools where that works, and the usual options for the rest of the process where it does not',{skip:process.platform==='win32'},async()=>{
+test('Codex threads carry no tools where that works, and the usual options for the rest of the process where it does not and the owner allows that',{skip:process.platform==='win32'},async()=>{
   for(const no of ['','thread','turn']){
-    const s=server(no),m=codex.models({cli:s.cli});
+    const s=server(no),m=codex.models({cli:s.cli,open:true});
     try{
       s.clear();
       const eye=m.role({name:'eye',system:'s',model:'m'}),scout=m.role({name:'scout',system:'s',model:'m',web:true});

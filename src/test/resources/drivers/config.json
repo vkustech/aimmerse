@@ -2,6 +2,17 @@
   "extensions": {
     "sample-pictures": {"for": "pictures", "kind": "code", "module": "./sample-pictures.js"},
     "sample-facts": {"for": "facts", "kind": "library", "module": "./sample-facts.js", "name": "Sample facts"},
-    "pictures": {"prefer": ["sample-pictures"]}
+    "sample-places": {"for": "places", "kind": "library", "module": "./sample-places.js"},
+    "sample-pages": {"for": "pages", "kind": "code", "module": "./sample-pages.js"},
+    "sample-maps": {"for": "maps", "kind": "code", "module": "./sample-maps.js"},
+    "sample-transit": {"for": "transit", "kind": "code", "module": "./sample-transit.js"},
+    "sample-weather": {"for": "weather", "kind": "code", "module": "./sample-weather.js", "name": "Harbour station"},
+    "sample-data": {"for": "data", "kind": "code", "module": "./sample-data.js"},
+    "pictures": {"prefer": ["sample-pictures"]},
+    "pages": {"prefer": ["sample-pages"]},
+    "maps": {"prefer": ["sample-maps"]},
+    "transit": {"prefer": ["sample-transit"]},
+    "weather": {"prefer": ["sample-weather"]},
+    "data": {"prefer": ["sample-data"]}
   }
 }

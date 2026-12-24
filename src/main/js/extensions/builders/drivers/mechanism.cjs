@@ -42,8 +42,8 @@ const name=v=>typeof v==='string'&&/^[\w.-]{1,24}$/.test(v)?v:undefined;
 const hex=v=>/^#[0-9a-f]{6}$/i.test(v||'')?v.toLowerCase():undefined;
 const vec=(v,lo,hi)=>Array.isArray(v)&&v.length===3&&v.every(x=>finite(x,lo,hi))?v.slice():undefined;
 const pairs=(v,min,max,test)=>Array.isArray(v)&&v.length>=min&&v.length<=max&&v.every(p=>Array.isArray(p)&&test(p))?v.map(p=>p.slice()):undefined;
-const keys=(v,lo,hi)=>pairs(v,1,16,p=>p.length===2&&finite(p[0],0,120)&&finite(p[1],lo,hi))?.sort((a,b)=>a[0]-b[0]);
-const LIMIT={lines:120,parts:64,text:80000,triangles:170000};
+const keys=(v,lo,hi)=>pairs(v,1,LIMIT.moments,p=>p.length===2&&finite(p[0],0,120)&&finite(p[1],lo,hi))?.sort((a,b)=>a[0]-b[0]);
+const LIMIT={lines:120,parts:64,told:20,moments:80,text:80000,triangles:170000};
 function partOf(raw,line){
   const fail=why=>{throw Error('line '+line+(raw.id?' ('+String(raw.id).slice(0,24)+')':'')+': '+why)};
   const id=name(raw.id);if(!id)fail('id must be 1-24 letters, digits, dots or dashes');
@@ -63,13 +63,14 @@ function partOf(raw,line){
   if(raw.ratio!==undefined)p.ratio=finite(raw.ratio,-1e3,1e3)?raw.ratio:fail('ratio must be a number');
   p.phase=opt('phase',-3600,3600,0)*DEG;
   if(raw.stretch!==undefined)p.stretch=name(raw.stretch)||fail('stretch must be the id of a part');
+  if(raw.fits!==undefined)p.fits=(Array.isArray(raw.fits)?raw.fits:[raw.fits]).map(name).filter(Boolean).slice(0,12);
   if(raw.spin!==undefined)p.spin=finite(raw.spin,-30,30)?raw.spin:fail('spin is turns per second, -30..30');
   const wave=(k,lo,hi)=>{const v=raw[k];if(v===undefined)return;const w=typeof v==='number'?[v]:v;
     if(!Array.isArray(w)||!finite(w[0],lo,hi)||w[1]!==undefined&&!finite(w[1],.1,120)||w[2]!==undefined&&!finite(w[2],-720,720))fail(k+' must be [amount, period s, phase deg]');
     return [w[0],w[1]??4,(w[2]??0)*DEG]};
   p.swing=wave('swing',-360,360);p.slide=wave('slide',-1e4,1e4);
-  if(raw.angle!==undefined)p.angle=keys(raw.angle,-1e5,1e5)||fail('angle must be [[t,deg],...] with up to 16 moments');
-  if(raw.shift!==undefined)p.shift=keys(raw.shift,-1e4,1e4)||fail('shift must be [[t,distance],...] with up to 16 moments');
+  if(raw.angle!==undefined)p.angle=keys(raw.angle,-1e5,1e5)||fail('angle must be [[t,deg],...] with up to '+LIMIT.moments+' moments');
+  if(raw.shift!==undefined)p.shift=keys(raw.shift,-1e4,1e4)||fail('shift must be [[t,distance],...] with up to '+LIMIT.moments+' moments');
   const g=p.geo={};
   if(p.make==='lathe'){
     g.profile=pairs(raw.profile,3,96,q=>q.length===2&&finite(q[0],0,1e4)&&finite(q[1]))||fail('profile must be 3-96 points [[r,h],...] with r >= 0');
@@ -152,7 +153,7 @@ function extraOf(raw,line,spec){
 }
 // The whole text, or line by line while it is still being written.
 function reader(){
-  const spec={title:'',loop:12,view:null,parts:[],cuts:[],streams:[],beats:[],explode:null,facts:[],credit:''};
+  const spec={title:'',loop:12,view:null,parts:[],cuts:[],streams:[],beats:[],explode:null,facts:[],credit:'',lost:[]};
   let rest='',line=0,size=0;
   function one(text){
     text=text.trim().replace(/^```\w*|```$/g,'').trim();if(!text)return null;
@@ -166,7 +167,7 @@ function reader(){
       const p=partOf(raw,line);
       if(spec.parts.some(q=>q.id===p.id))throw Error('line '+line+': id '+p.id+' is used twice');
       spec.parts.push(p);return p;
-    }catch(error){spec.facts.push(error.message);return null}
+    }catch(error){spec.facts.push(error.message);if(name(raw.id))spec.lost.push(raw.id);return null}
   }
   return {spec,
     write(delta){rest+=delta;const out=[];let i;while((i=rest.indexOf('\n'))>=0){const r=one(rest.slice(0,i));rest=rest.slice(i+1);if(r)out.push(r)}return out},
@@ -195,16 +196,15 @@ function triangulate(contours){
   const inside=(a,b,c,p)=>turn(a,b,p)>=0&&turn(b,c,p)>=0&&turn(c,a,p)>=0;
   let outer=lists[0];
   const holes=lists.slice(1).map(h=>{let r=h,n=h;do{if(n.x>r.x)r=n;n=n.next}while(n!==h);return r}).sort((a,b)=>b.x-a.x);
+  const same=(p,q)=>p.x===q.x&&p.y===q.y,around=(n,f)=>{let p=n;do{if(f(p))return true;p=p.next}while(p!==n);return false};
+  // Whether a point lies on the side of the material as seen from this corner.
+  const facing=(n,p)=>{const u=turn(n.prev,n,p)>0,v=turn(n,n.next,p)>0;return turn(n.prev,n,n.next)>0?u&&v:u||v};
+  const crosses=(p,q,a,b)=>turn(p,q,a)>0!==turn(p,q,b)>0&&turn(a,b,p)>0!==turn(a,b,q)>0||[a,b].some(r=>turn(p,q,r)===0&&(r.x-p.x)*(r.x-q.x)+(r.y-p.y)*(r.y-q.y)<0);
   for(const m of holes){
-    // The nearest edge to the right of the hole's rightmost point.
-    let best=null,bx=Infinity,n=outer;
-    do{const a=n,b=n.next;
-      if(a.y>=m.y!==b.y>=m.y||a.y===m.y){const x=a.y===b.y?Math.min(a.x,b.x):a.x+(m.y-a.y)*(b.x-a.x)/(b.y-a.y);if(x>=m.x&&x<bx){bx=x;best=a.x>b.x?a:b}}
-      n=n.next}while(n!==outer);
-    if(!best){best=outer;n=outer;do{if(Math.hypot(n.x-m.x,n.y-m.y)<Math.hypot(best.x-m.x,best.y-m.y))best=n;n=n.next}while(n!==outer)}
-    // A reflex point inside the bridge triangle is a safer end of the bridge.
-    const I={x:bx===Infinity?best.x:bx,y:m.y};n=outer;let tan=Infinity;
-    do{if(n!==best&&n.x>=m.x&&inside(...(m.y<best.y?[m,best,I]:[m,I,best]),n)&&turn(n.prev,n,n.next)<0){const t=Math.abs(m.y-n.y)/(n.x-m.x+1e-12);if(t<tan){tan=t;best=n}}n=n.next}while(n!==outer);
+    // The nearest corner that is seen from the hole's rightmost point, past every other hole. A bridge that ran through
+    // another hole, or left a doubled corner on the wrong side, once closed the holes of most plates that have several.
+    const corners=[];around(outer,n=>{corners.push(n)});corners.sort((p,q)=>Math.hypot(p.x-m.x,p.y-m.y)-Math.hypot(q.x-m.x,q.y-m.y));
+    const best=corners.find(n=>facing(n,m)&&facing(m,n)&&![outer,...lists.slice(1)].some(l=>around(l,e=>!same(e,m)&&!same(e,n)&&!same(e.next,m)&&!same(e.next,n)&&crosses(m,n,e,e.next))))||corners[0];
     const b2={...best},m2={...m};
     b2.next=best.next;best.next.prev=b2;m2.prev=m.prev;m.prev.next=m2;
     best.next=m;m.prev=best;m2.next=b2;b2.prev=m2;
@@ -218,6 +218,18 @@ function triangulate(contours){
   }
   if(count===3)tris.push(ear.prev.i,ear.i,ear.next.i);
   return {pts,tris};
+}
+// Where a hole does not lie wholly inside its outline, or runs into another hole: no solid can be made of that, and what is
+// drawn all the same is closed where it should be open. Holes and outlines that only touch are let pass.
+function spilt(points,holes){
+  const over=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),edges=c=>c.map((p,i)=>[p,c[(i+1)%c.length]]);
+  const within=(c,p)=>{let n=false;for(const [a,b] of edges(c))if(a[1]>p[1]!==b[1]>p[1]&&p[0]<a[0]+(p[1]-a[1])*(b[0]-a[0])/(b[1]-a[1]))n=!n;return n};
+  const cross=(c,d)=>{for(const [a,b] of edges(c))for(const [p,q] of edges(d))if(over(a,b,p)*over(a,b,q)<0&&over(p,q,a)*over(p,q,b)<0){const k=over(p,q,a)/(over(p,q,a)-over(p,q,b));return [a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]}};
+  for(const [i,h] of holes.entries()){
+    const at=cross(h,points);if(at)return {hole:i+1,at,by:'crosses the outline'};
+    if(!h.some(p=>within(points,p)))return {hole:i+1,at:h[0],by:'lies outside the outline'};
+    for(const [j,o] of holes.slice(0,i).entries()){const at=cross(h,o);if(at)return {hole:i+1,at,by:'runs into hole '+(j+1)}}
+  }
 }
 // A stack of rings of the same contours, joined by walls and closed by caps.
 // Every layer may be shrunk, turned and moved along z: chamfers, helices, bevels.
@@ -440,9 +452,10 @@ function ballSolid(r,detail=1){
   return s;
 }
 function coilSolid(g){
-  const steps=Math.ceil(g.turns*28),line=[];
+  // Its whole length is pitch times turns, the wire included: a spring written to reach a part ends on it, not in it.
+  const steps=Math.ceil(g.turns*28),line=[],rise=Math.max(g.pitch*.3,g.pitch-2*g.wire/g.turns);
   for(let i=0;i<=steps;i++){const a=i/steps*g.turns*TAU;
-    line.push(g.flat?[(g.radius+g.pitch*a/TAU)*Math.cos(a),(g.radius+g.pitch*a/TAU)*Math.sin(a),0]:[g.radius*Math.cos(a),g.radius*Math.sin(a),g.wire+g.pitch*a/TAU])}
+    line.push(g.flat?[(g.radius+g.pitch*a/TAU)*Math.cos(a),(g.radius+g.pitch*a/TAU)*Math.sin(a),0]:[g.radius*Math.cos(a),g.radius*Math.sin(a),g.wire+rise*a/TAU])}
   return tube(solid(),line,g.wire,0,false,12);
 }
 function linkSolid(g,L){
@@ -502,10 +515,12 @@ function assemble(spec,{detail=1,cache}={}){
     for(let k=0;k<copies;k++){const q={...p,id:k?p.id+'.'+(k+1):p.id,base:p.id,copy:k,label:k?undefined:p.label};parts.push(q);byId.set(q.id,q)}
   }
   const get=id=>byId.get(id)||byId.get(id+'');
+  // A part that hangs on one whose line was refused has no fault of its own: the refused line is told, once.
+  const absent=(p,id,what)=>{if(!spec.lost?.includes(id)||id===p.base)facts.push(p.id+what+id+', which does not exist')};
   for(const p of parts){
-    if(p.on&&(!get(p.on)||p.on===p.base)){facts.push(p.id+' is on '+p.on+', which does not exist');delete p.on}
-    if(p.by&&(!get(p.by)||p.by===p.base)){facts.push(p.id+' is driven by '+p.by+', which does not exist');delete p.by}
-    if(p.stretch&&!get(p.stretch)){facts.push(p.id+' stretches to '+p.stretch+', which does not exist');delete p.stretch}
+    if(p.on&&(!get(p.on)||p.on===p.base)){absent(p,p.on,' is on ');delete p.on}
+    if(p.by&&(!get(p.by)||p.by===p.base)){absent(p,p.by,' is driven by ');delete p.by}
+    if(p.stretch&&!get(p.stretch)){absent(p,p.stretch,' stretches to ');delete p.stretch}
   }
   // A part may sit on a parent that comes later; a loop of parents is broken.
   for(const p of parts){let q=p,seen=new Set();while(q.on&&!seen.has(q.id)){seen.add(q.id);q=get(q.on)}if(q.on){facts.push(p.id+' is on a chain of parts that leads back to itself');delete p.on}}
@@ -575,7 +590,9 @@ function assemble(spec,{detail=1,cache}={}){
     let s;const g=p.geo;
     try{
       if(p.make==='lathe')s=latheSolid(g,detail);
-      else if(p.make==='outline')s=(()=>{const x=solid(),xs=g.points.map(q=>q[0]),ys=g.points.map(q=>q[1]),small=Math.min(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),g.thick);slab(x,[g.points,...g.holes],g.thick,g.bevel??small*.06);return x})();
+      else if(p.make==='outline')s=(()=>{
+        const bad=spilt(g.points,g.holes);if(bad){p.spilt=true;facts.push(p.id+' cannot be cut out as written: its hole '+bad.hole+' '+bad.by+' at ['+bad.at.map(fine).join(',')+'] of its own x and y; keep holes inside, and draw an open notch as part of "points"')}
+        const x=solid(),xs=g.points.map(q=>q[0]),ys=g.points.map(q=>q[1]),small=Math.min(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),g.thick);slab(x,[g.points,...g.holes],g.thick,g.bevel??small*.06);return x})();
       else if(p.make==='gear')s=gearSolid(g);
       else if(p.make==='thread'){
         const turns=g.length/g.pitch,r=g.radius,d=Math.min(g.depth,g.inner?g.rim-r:r*.45);
@@ -621,7 +638,7 @@ function assemble(spec,{detail=1,cache}={}){
   const live=parts.filter(p=>p.mesh);
   return {spec,parts:live,byId:new Map(live.map(p=>[p.id,p])),facts,triangles,detail};
 }
-const fmt=v=>String(Math.round(v*10)/10);
+const fmt=v=>String(Math.round(v*10)/10),fine=v=>String(Number(v.toPrecision(3)));
 // ---- motion. Drivers move by themselves; everything else follows exactly.
 // Each part has one coordinate: a turn about its own axis, or a shift along
 // a direction. Gears, belts and ratios are solved together as one linear
@@ -630,7 +647,19 @@ function wave(w,t){const u=t/w[1]+w[2]/TAU;return {u,q:w[0]*Math.sin(u*TAU)}}
 // Total distance an oscillation has travelled since time zero, for escapements.
 function travel(fn,amp,u){const s=u+.25,n=Math.floor(s),f=s-n,q=fn(u);return 4*amp*n+(f<.5?q+amp:3*amp-q)}
 const snap=(u,w=.07)=>{const x=((u+.25)%1+1)%1-.25;return 2*(smooth((x+w)/(2*w))-smooth((x-.5+w)/(2*w)))-1};
-function keyed(k,t){if(t<=k[0][0])return k[0][1];for(let i=1;i<k.length;i++)if(t<=k[i][0]){const u=(t-k[i-1][0])/Math.max(1e-3,k[i][0]-k[i-1][0]);return k[i-1][1]+(k[i][1]-k[i-1][1])*smooth(u)}return k.at(-1)[1]}
+// A story in time. It rests where it turns back or stands still, and goes through every other moment without stopping, so
+// that a table of a true motion (a slotted wheel, a click over a tooth) moves as one motion and not in jerks.
+function keyed(k,t){
+  if(t<=k[0][0])return k[0][1];
+  for(let i=1;i<k.length;i++)if(t<=k[i][0]){
+    const h=Math.max(1e-3,k[i][0]-k[i-1][0]),u=(t-k[i-1][0])/h,rise=n=>n>0&&n<k.length?(k[n][1]-k[n-1][1])/Math.max(1e-3,k[n][0]-k[n-1][0]):0;
+    // The speed at a moment: between those of its two sides, never past either, so nothing swings beyond what was written.
+    const pace=n=>{const a=rise(n),b=rise(n+1);return a*b>0?2*a*b/(a+b):0},a=pace(i-1),b=pace(i),d=k[i][1]-k[i-1][1];
+    if(!a&&!b)return k[i-1][1]+d*smooth(u);
+    return k[i-1][1]+d*u*u*(3-2*u)+h*u*(1-u)*(a*(1-u)-b*u);
+  }
+  return k.at(-1)[1];
+}
 function kinematics(model){
   const {parts,byId,facts}=model,spec=model.spec,loop=spec.loop;
   const get=id=>byId.get(id);
@@ -762,6 +791,12 @@ function kinematics(model){
   for(const p of parts)if(p.rel==='follow'){
     // The lowest point of the follower along its direction, at rest.
     const d=p.dir,m=p.mesh.pos;let lo=Infinity;for(let i=0;i<m.length;i+=3)lo=Math.min(lo,m[i]*d[0]+m[i+1]*d[1]+m[i+2]*d[2]);p.foot=lo;
+    // It rests on whatever part of its foot is touched first: a flat tappet meets a cam beside its middle.
+    let hi=-Infinity;const sole=[];for(let i=0;i<m.length;i+=3)hi=Math.max(hi,m[i]*d[0]+m[i+1]*d[1]+m[i+2]*d[2]);
+    for(let i=0;i<m.length;i+=3)if(m[i]*d[0]+m[i+1]*d[1]+m[i+2]*d[2]<lo+(hi-lo)*.03)sole.push([m[i],m[i+1],m[i+2]]);
+    // How wide the sole of a turned follower is: the corners of a cam press on it anywhere.
+    p.sole=p.make==='lathe'&&Math.abs(d[2])>.99?Math.max(0,...sole.map(q=>Math.hypot(q[0],q[1]))):0;
+    p.feet=[mul(d,lo),...sole.filter((_,i)=>i%Math.ceil(sole.length/16)===0)];
   }
   for(const p of parts)if(p.stretch){const d=p.dir;let lo=Infinity,hi=-Infinity;const m=p.mesh.pos;for(let i=0;i<m.length;i+=3){const v=m[i]*d[0]+m[i+1]*d[1]+m[i+2]*d[2];lo=Math.min(lo,v);hi=Math.max(hi,v)}p.span=[lo,hi]}
   const explode=spec.explode;
@@ -828,8 +863,10 @@ function kinematics(model){
           break;
         }
         case 'follow':{
-          const base=pose(p,0),d=M.dir(base,p.dir),o=M.point(base,mul(p.dir,p.foot)),Aw=world(A),inv=M.invert(Aw);
-          const s=probe(A.mesh,M.point(inv,o),M.dir(inv,d));v=s===null?0:Math.max(0,s);break;
+          const base=pose(p,0),way=M.dir(M.invert(world(A)),M.dir(base,p.dir)),to=M.mul(M.invert(world(A)),base);
+          for(const o of p.feet)v=Math.max(v,probe(A.mesh,M.point(to,o),way)??0);
+          if(p.sole){const from=back(to),P=A.mesh.pos;for(let i=0;i<P.length;i+=3){const q=M.point(from,[P[i],P[i+1],P[i+2]]);if(Math.hypot(q[0],q[1])<p.sole*.999)v=Math.max(v,q[2]*p.dir[2]-p.foot)}}
+          break;
         }
       }
       q.set(p.id,v);return v;
@@ -978,51 +1015,102 @@ function sample(m,count,seed=1){
   }
   return out;
 }
-function check(model){
+// The way back from a pose that may also press or pull, as a stretched spring's does; M.invert knows rigid poses only.
+function back(m){
+  const x=[m[0],m[1],m[2]],y=[m[4],m[5],m[6]],z=[m[8],m[9],m[10]],a=cross(y,z),b=cross(z,x),c=cross(x,y),k=1/(dot(x,a)||1e-12),o=[m[12],m[13],m[14]];
+  return [a[0]*k,b[0]*k,c[0]*k,0,a[1]*k,b[1]*k,c[1]*k,0,a[2]*k,b[2]*k,c[2]*k,0,-dot(a,o)*k,-dot(b,o)*k,-dot(c,o)*k,1];
+}
+// How far a point lies from the nearest surface of a mesh, in the mesh's own frame, and the way to that surface.
+// walls: only what stands along its axis counts, not the two flat faces.
+function nearest(m,q,enough=0,walls=false){
+  const P=m.pos,T=m.tri;let best=Infinity,way=[0,0,0];
+  for(let i=0;i<T.length;i+=3){
+    const A=T[i]*3,B=T[i+1]*3,C=T[i+2]*3;let far=0;
+    // The box round a triangle that is already farther away is passed over.
+    for(let k=0;k<3;k++){const a=P[A+k],b=P[B+k],c=P[C+k],lo=Math.min(a,b,c)-q[k],hi=q[k]-Math.max(a,b,c),d=lo>0?lo:hi>0?hi:0;far+=d*d}
+    if(far>=best)continue;
+    const a=[P[A],P[A+1],P[A+2]],ab=[P[B]-a[0],P[B+1]-a[1],P[B+2]-a[2]],ac=[P[C]-a[0],P[C+1]-a[1],P[C+2]-a[2]],ap=sub(q,a);
+    if(walls){const n=cross(ab,ac);if(Math.abs(n[2])>.8*len(n))continue}
+    const d1=dot(ab,ap),d2=dot(ac,ap),aa=dot(ab,ab),bb=dot(ac,ac),cc=dot(ab,ac),det=aa*bb-cc*cc;
+    let u=det>1e-18?(bb*d1-cc*d2)/det:-1,v=det>1e-18?(aa*d2-cc*d1)/det:-1;
+    const near=(o,e,l)=>{const w=sub(q,o),k=l>0?clamp(dot(w,e)/l,0,1):0,r=sub(w,mul(e,k));return [dot(r,r),r]};
+    let hit;if(u>=0&&v>=0&&u+v<=1){const r=sub(ap,add(mul(ab,u),ac,v));hit=[dot(r,r),r]}
+    else{const bc=sub(ac,ab);hit=[near(a,ab,aa),near(a,ac,bb),near(add(a,ab),bc,dot(bc,bc))].sort((x,y)=>x[0]-y[0])[0]}
+    if(hit[0]<best){best=hit[0];way=mul(hit[1],-1);if(best<=enough*enough)break}
+  }
+  return [Math.sqrt(best),way];
+}
+const SNUG=.012,GRAZE=.002;
+// only: asks about the overlaps of some pairs and nothing else, as {b,a,depth,over} with over the part of it that is a fault.
+const solids=new WeakMap();
+function check(model,only){
   const facts=[...model.facts],{parts}=model,motion=model.motion,loop=model.spec.loop,size=model.size;
   if(!parts.length)return ['There are no parts that could be built.',...facts];
   const times=Array.from({length:8},(_,i)=>i*loop/8),states=times.map(t=>motion.state(t));
   // Nothing moves.
-  const first=states[0];let moves=false;
+  const first=states[0];let moves=!!model.spec.lost?.length;
   for(const s of states.slice(1))for(const p of parts){const a=s.W.get(p.id),b=first.W.get(p.id);if(a.some((v,i)=>Math.abs(v-b[i])>1e-4*(i>=12?size:1))){moves=true;break}}
   if(!moves&&!model.spec.streams.length)facts.push('Nothing moves. Give the part that drives everything a spin, swing, slide, angle or shift.');
   for(const s of states){if(s.extra.miss){facts.push('the link to '+s.extra.miss+' cannot reach it at some moment: the linkage jams; check lengths and positions');break}}
   for(const s of states){if(s.extra.stretched){facts.push('the link '+s.extra.stretched+' would have to stretch: both its ends are driven by other parts; let the part at one end be "by" the link');break}}
-  // Tiny parts cannot be seen.
-  for(const p of parts)if(!p.copy&&Math.max(...sub(p.mesh.hi,p.mesh.lo))<size*.006)facts.push(p.id+' is too small to be seen beside the rest ('+fmt(Math.max(...sub(p.mesh.hi,p.mesh.lo)))+' against '+fmt(size)+')');
+  // More parts than a viewer can read in one scene, and than a builder can write while they wait.
+  const written=model.spec.parts.length;if(written>LIMIT.told)facts.push('There are '+written+' parts; at most '+LIMIT.told+' lines of parts can be read on the screen: leave out what does not work or hold, join what never moves apart, show fewer of what repeats');
+  // Tiny parts cannot be seen. One that carries others is no more than their second motion, and need not be.
+  for(const p of parts)if(!p.copy&&!parts.some(q=>q.on===p.id)&&Math.max(...sub(p.mesh.hi,p.mesh.lo))<size*.006)facts.push(p.id+' is too small to be seen beside the rest ('+fmt(Math.max(...sub(p.mesh.hi,p.mesh.lo)))+' against '+fmt(size)+')');
   // Parts that leave the picture.
   for(const [i,s] of states.entries())for(const p of parts){const c=M.point(s.W.get(p.id),mul(add(p.mesh.lo,p.mesh.hi),.5));if(len(sub(c,model.centre))>size*1.6){facts.push(p.id+' leaves the picture at '+fmt(times[i])+' s');break}}
   // Touching and running through, from points on every surface.
   const vox=new Map(),pts=new Map();
-  for(const p of parts){if(!vox.has(p.base))vox.set(p.base,voxels(p.mesh));if(!pts.has(p.base))pts.set(p.base,sample(p.mesh,Math.min(500,120+Math.round(p.mesh.total/(size*size)*4000))))}
+  for(const p of parts){if(!solids.has(p.mesh))solids.set(p.mesh,voxels(p.mesh));vox.set(p.base,solids.get(p.mesh));if(!pts.has(p.base))pts.set(p.base,sample(p.mesh,Math.min(500,120+Math.round(p.mesh.total/(size*size)*4000))))}
   const tol=size*.012,touch=new Map(parts.map(p=>[p.id,new Set()]));
   const meshed=new Set(motion.meshes.flatMap(m=>[m.A.id+'|'+m.B.id,m.B.id+'|'+m.A.id]));
   const related=(a,b)=>meshed.has(a.id+'|'+b.id)||a.on===b.id||b.on===a.id||a.by===b.id||b.by===a.id||a.make==='link'&&[a.geo.from.part,a.geo.to.part].includes(b.id)||b.make==='link'&&[b.geo.from.part,b.geo.to.part].includes(a.id)||a.belt&&[a.belt.A,a.belt.B].includes(b.id)||b.belt&&[b.belt.A,b.belt.B].includes(a.id)||a.stretch===b.id||b.stretch===a.id;
   const through=new Map();
+  // Contact that a working mechanism must have: a part and what drives it, holds it, meshes with it or presses it, with
+  // whatever is fixed to either, and pairs the builder declares with "fits". There a bounded overlap is a tight fit and no
+  // fault: SNUG of the whole, about what a tooth, a cam or a seat needs, and never half through the thinner of the two.
+  // Between all others only what flat facets do to round things is let pass.
+  const fixed=(a,b)=>a!==b&&!apart(a,b),slim=(p,walls)=>Math.min(...sub(p.mesh.hi,p.mesh.lo).slice(0,walls?2:3));
+  const paced=(a,b)=>a.rel==='escape'&&b.rel==='snap'&&(a.by===b.id||a.by===b.by),drives=(a,b)=>paced(a,b)||paced(b,a)||a.by===b.id||b.by===a.id||a.stretch===b.id||b.stretch===a.id||meshed.has(a.id+'|'+b.id);
+  const fitted=(a,b)=>related(a,b)||[[a,b],[b,a]].some(([x,y])=>(x.fits||[]).some(id=>id===y.id||id===y.base)||parts.some(c=>c!==x&&c!==y&&drives(x,c)&&fixed(c,y)));
+  const flat=p=>['outline','gear','link'].includes(p.make)&&!(p.make==='gear'&&p.geo.kind==='bevel');
+  // Two flat parts of one plane work edge to edge: slipping out sideways, over the thin of it, is no way out for them.
+  const level=(a,b)=>flat(a)&&flat(b)&&Math.abs(dot(M.dir(a.rest,[0,0,1]),M.dir(b.rest,[0,0,1])))>.98;
+  const slack=(a,b)=>fitted(a,b)?Math.min(size*SNUG,Math.max(size*GRAZE,.5*Math.min(slim(a,level(a,b)),slim(b,level(a,b))))):size*GRAZE;
   // Parts that never move against each other are one body, however they overlap.
   const together=new Map(),apart=(a,b)=>{const k=a.id+'|'+b.id;if(!together.has(k)){const r=s=>M.mul(M.invert(s.W.get(a.id)),s.W.get(b.id)),r0=r(states[0]);together.set(k,states.some(s=>r(s).some((v,i)=>Math.abs(v-r0[i])>1e-6*(i>=12?size:1))))}return together.get(k)};
   for(const [ti,s] of states.entries()){
     const world=new Map(parts.map(p=>[p.id,pts.get(p.base).map(q=>M.point(s.W.get(p.id),q))]));
     // A grid of all points, to find neighbours fast.
     const cell=tol*2,grid=new Map(),key=p=>Math.floor(p[0]/cell)+','+Math.floor(p[1]/cell)+','+Math.floor(p[2]/cell);
-    for(const p of parts)for(const q of world.get(p.id)){const k=key(q);if(!grid.has(k))grid.set(k,[]);grid.get(k).push([q,p.id])}
-    if(ti===0)for(const p of parts)for(const q of world.get(p.id)){
+    if(!only)for(const p of parts)for(const q of world.get(p.id)){const k=key(q);if(!grid.has(k))grid.set(k,[]);grid.get(k).push([q,p.id])}
+    if(ti===0&&!only)for(const p of parts)for(const q of world.get(p.id)){
       const [x,y,z]=[0,1,2].map(k=>Math.floor(q[k]/cell));
       for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++)for(const [r,id] of grid.get((x+dx)+','+(y+dy)+','+(z+dz))||[])if(id!==p.id&&len(sub(q,r))<tol*1.6){touch.get(p.id).add(id);touch.get(id).add(p.id)}
     }
     for(const a of parts){
-      const box=sub(a.mesh.hi,a.mesh.lo),inv=M.invert(s.W.get(a.id)),v=vox.get(a.base);
+      const box=sub(a.mesh.hi,a.mesh.lo),inv=back(s.W.get(a.id)),v=vox.get(a.base);
       for(const b of parts){
-        if(a===b||a.base===b.base&&a.ring||!apart(a,b))continue;
-        let n=0;for(const q of world.get(b.id)){const l=M.point(inv,q);if(l[0]<a.mesh.lo[0]||l[1]<a.mesh.lo[1]||l[2]<a.mesh.lo[2]||l[0]>a.mesh.hi[0]||l[1]>a.mesh.hi[1]||l[2]>a.mesh.hi[2])continue;if(v.deep(l))n++}
-        if(n>=3){const k=b.id<a.id?b.id+'|'+a.id:a.id+'|'+b.id;if(!through.has(k))through.set(k,[b,a,times[ti],n,related(a,b)])}
+        if(a===b||only&&!only(a,b)&&!only(b,a)||a.base===b.base&&a.ring||!apart(a,b))continue;
+        const within=[];for(const q of world.get(b.id)){const l=M.point(inv,q);if(l[0]<a.mesh.lo[0]||l[1]<a.mesh.lo[1]||l[2]<a.mesh.lo[2]||l[0]>a.mesh.hi[0]||l[1]>a.mesh.hi[1]||l[2]>a.mesh.hi[2])continue;if(v.deep(l))within.push([l,q])}
+        if(within.length<3)continue;
+        // How deep: of the points inside, the one farthest from the surface. The worst moment of a pair is the one told.
+        const walls=level(a,b);
+        let depth=0,at=null,way=null;for(const [l,q] of within.length>32?within.filter((_,i)=>i%Math.ceil(within.length/32)===0):within){const [d,w]=nearest(a.mesh,l,depth,walls);if(d>depth){depth=d;at=q;way=w}}
+        const k=b.id<a.id?b.id+'|'+a.id:a.id+'|'+b.id,known=through.get(k);if(!known||depth>known.depth)through.set(k,{b,a,t:times[ti],depth,at,way:M.dir(b.rest,M.dir(back(s.W.get(b.id)),M.dir(s.W.get(a.id),way))),home:M.point(b.rest,M.point(back(s.W.get(b.id)),at))});
       }
     }
   }
-  for(const [,[b,a,t,n,rel]] of through){
+  const broken=new Set(parts.filter(p=>p.spilt).map(p=>p.base));
+  if(only)return [...through.values()].map(({a,b,depth})=>({a,b,depth,over:Math.max(0,depth-slack(a,b))}));
+  const digits=Math.max(1,Math.ceil(2.3-Math.log10(size))),near=v=>String(Number(v.toFixed(digits))+0),spot=v=>'['+v.map(near).join(',')+']';
+  for(const {b,a,t,depth,at,way,home} of [...through.values()].sort((x,y)=>y.depth-x.depth)){
+    // Of a part that could not be cut out, that alone is told: what runs through it now says nothing.
+    if(depth<=slack(a,b)||broken.has(a.base)||broken.has(b.base))continue;
     const coil=[a,b].find(x=>x.make==='coil'&&!x.stretch),other=coil===a?b:a;
     const what=coil?' (a spring that is pressed is shortened by code: give '+coil.id+' "stretch":"'+other.id+'" and set its length to reach '+other.id+')':(b.make==='gear'&&a.make==='gear')?' (teeth collide: check tooth counts, centre distance and which gear drives which)':' (move one away, or where one passes through the other give it a bore or a hole; a piston is a hollow cup)';
-    facts.push(b.id+' and '+a.id+' pass through each other'+(t?' at '+fmt(t)+' s':' at rest')+what);
+    // Told in numbers that can be used: where in the whole, which point of the part as it was written, how deep and which way out.
+    facts.push(b.id+' and '+a.id+' pass through each other'+(t?' at '+fmt(t)+' s':' at rest')+': '+near(depth)+' mm deep at '+spot(at)+(t&&len(sub(home,at))>size*.002?', where the point '+spot(home)+' of '+b.id+' as you wrote it has come':'')+'; out of it by the shortest way: '+b.id+' moved by '+spot(mul(way,1.1))+' as you wrote it'+what);
   }
   // Floating: parts that touch nothing and hang on nothing.
   const linked=new Map(parts.map(p=>[p.id,new Set(touch.get(p.id))]));
@@ -1038,6 +1126,21 @@ function check(model){
     facts.push(p.id+' floats: it touches nothing it could hang on'+(who?' ('+who+' is '+fmt(best)+' away)':'')+'; move it to touch, or set "on"');
   }
   return [...new Set(facts)];
+}
+// An escape wheel moves by code, half a tooth at each snap of the lever, so where its teeth stand when the lever rests is
+// one free angle that nobody can guess from a drawing. The wheel is turned to where it clears the pallets best, in the text
+// itself: the page needs no new word for it.
+function settle(text){
+  const lines=String(text).split('\n'),cache=new Map();let model=build(text,{cache});
+  for(const wheel of model.parts.filter(p=>p.rel==='escape'&&!p.copy)){
+    const n=lines.findIndex(l=>{try{return JSON.parse(l).id===wheel.id}catch{return false}});if(n<0)continue;
+    const raw=JSON.parse(lines[n]),turned=k=>JSON.stringify({...raw,turn:Math.round(((raw.turn||0)+k/16*360/wheel.geo.teeth)*100)/100});
+    const cost=m=>{let c=0;for(const x of check(m,a=>a.id===wheel.id))c+=x.over+x.depth*1e-3;return c};
+    let best=0,least=cost(model);
+    for(let k=1;k<16&&least>0;k++){const c=cost(build(lines.with(n,turned(k)).join('\n'),{cache}));if(c<least*.98){least=c;best=k}}
+    if(best){lines[n]=turned(best);model=build(lines.join('\n'),{cache})}
+  }
+  return lines.join('\n');
 }
 // Contact darkness: how much of the space above each vertex is taken by nearby
 // surfaces, of the same part or of others, in the assembled rest pose.
@@ -1077,7 +1180,7 @@ function points(model,count=16384){
   });
   return out;
 }
-return {read,reader,build,complete,assemble,occlusion,kinematics,check,points,grains,closed,finish,triangulate,toothline,sample,probe,frameOf,M,MATERIALS,KINDS,LIMIT,snap,travel,
+return {read,reader,build,complete,assemble,occlusion,kinematics,check,settle,points,grains,closed,finish,triangulate,toothline,sample,probe,frameOf,M,MATERIALS,KINDS,LIMIT,snap,travel,
   solids:{lathe:latheSolid,gear:gearSolid,box:boxSolid,ball:ballSolid,coil:coilSolid,link:linkSolid,tube,slab,solid}};
 });
 // In a worker, meshes are built off the page's own thread. Each mesh is sent

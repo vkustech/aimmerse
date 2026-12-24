@@ -6,12 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {extensionsOf,pathOf,walk,publicAddress} from '../../main/js/core/extensions.js';
 import {configure} from '../../main/js/core/entrypoints.js';
-import {gallery} from '../../main/js/extensions/pictures/index.js';
+import {gallery,channel,reachable} from './closing.js';
 import {network as asked} from '../../main/js/extensions/transit/index.js';
 import {locate} from '../../main/js/extensions/places/index.js';
 // The core gives transit its places: so does this test.
 const network=(place,o={})=>asked(place,{...o,locate:(q,x)=>locate(q,{...x,fetcher:o.fetcher,...(o.reach?{reach:o.reach}:{})})});
-import {channel} from '../../main/js/core/channel.js';
 
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 const met={for:'pictures',id:'met',name:'The Met',purpose:'Works of art of every age, with large public-domain photographs.',
@@ -88,7 +87,7 @@ test('the owner wins: locked extensions, switched-off drivers and built-in addre
 });
 const fetching=async(reply,run)=>{const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(String(u));return new Response(JSON.stringify(reply(String(u))),{status:200,headers:{'content-type':'application/json'}})};try{return await run(seen)}finally{globalThis.fetch=real}};
 test('a declared pictures driver brings its candidates into the picture search, credited to it',()=>fetching(()=>({}),async()=>{
-  const x=extensionsOf(configure(),{},{get:standIn().get}),g=gallery({book:'/dev/null/never.json',count:false,keys:{contact:'tests@example.org'},extensions:x});
+  const reach=reachable(),x=extensionsOf(reach,{},{get:standIn().get}),g=gallery({book:'/dev/null/never.json',count:false,reach,extensions:x});
   try{
     x.line(met);x.line({id:'pictures',prefer:['met']});
     const list=await g.search('sunflowers',AbortSignal.timeout(9000),1);
@@ -139,7 +138,7 @@ test('each picture setting changes what the judge is shown',async()=>{
 });
 test('"larger" decides when a small copy of a work is looked for in other editions',()=>fetching(u=>/prop=langlinks/.test(u)?{}:{query:{pages:{1:{pageid:1,title:'Mona',extract:'Mona is a painting by Leonardo.',description:'painting by Leonardo',
   original:{source:'https://upload.wikimedia.org/wikipedia/commons/a/ab/M.jpg',width:800,height:600}}}}},async seen=>{
-  const look=async larger=>{const x=extensionsOf(configure(),{pictures:{set:{larger}}}),g=gallery({book:path.join(fs.mkdtempSync(path.join(os.tmpdir(),'flow-ext-')),'b.json'),count:false,keys:{contact:'tests@example.org'},extensions:x});
+  const look=async larger=>{const reach=reachable(),x=extensionsOf(reach,{pictures:{set:{larger}}}),g=gallery({book:path.join(fs.mkdtempSync(path.join(os.tmpdir(),'flow-ext-')),'b.json'),count:false,reach,extensions:x});
     try{seen.length=0;await g.work('Mona\tLeonardo',AbortSignal.timeout(9000),0,'en');return seen.filter(u=>/prop=langlinks/.test(u)).length}finally{g.close()}};
   assert.equal(await look(900),1,'800 px is below 900: other editions are asked');
   assert.equal(await look(700),0,'800 px is enough when "larger" is 700');
@@ -169,7 +168,7 @@ test('pages setting: "most" is the largest answer a read may bring',async()=>{
   const y=extensionsOf(configure(),{},{get});y.line(met);await y.call('met','search',{words:'w'});assert.equal(asked.at(-1).options.max,2.5e6);
 });
 test('a brought pictures driver is asked for copies of a named work, and a preferred one\'s matching copy comes first',()=>fetching(()=>({}),async()=>{
-  const {asked,get}=standIn(),x=extensionsOf(configure(),{},{get}),g=gallery({book:'/dev/null/never.json',count:false,keys:{contact:'tests@example.org'},extensions:x});
+  const {asked,get}=standIn(),reach=reachable(),x=extensionsOf(reach,{},{get}),g=gallery({book:'/dev/null/never.json',count:false,reach,extensions:x});
   try{
     assert.deepEqual(await g.house('museum','Painter Work 11'),[],'not brought: only the museums are asked');
     x.line(met);x.line({id:'pictures',prefer:['met']});

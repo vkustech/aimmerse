@@ -6,10 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {shape,parse,value} from '../../main/js/extensions/builders/drivers/shape.js';
 import {rows} from '../../main/js/core/rows.js';
-import {channel,figure,chart,pairOf,dialOf,placeOf,pagePlace,codeOf,graphOf,worldOf} from '../../main/js/core/channel.js';
+import {figure,chart,pairOf,dialOf,placeOf,pagePlace,codeOf,graphOf,worldOf} from '../../main/js/core/channel.js';
 import {things,named,source,reads} from '../../main/js/extensions/live/index.js';
 import {digest} from '../../main/js/core/digest.js';
-import {photo,gallery} from '../../main/js/extensions/pictures/index.js';
+import {photo} from '../../main/js/extensions/pictures/index.js';
 import {model} from '../../main/js/extensions/builders/drivers/bodies.js';
 import {mapOf,tiles} from '../../main/js/extensions/maps/index.js';
 import {studio as workshop} from '../../main/js/extensions/builders/drivers/mechanisms.js';
@@ -20,7 +20,7 @@ import {journey,still,sealed,linkOf,questionOf,tilesFor} from '../../main/js/cor
 import {execFileSync} from 'node:child_process';
 import zlib from 'node:zlib';
 import vm from 'node:vm';
-import {start} from '../../main/js/core/server.js';
+import {channel,gallery,start} from './closing.js';
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 
 test('An expression becomes GPU code only through the parser',()=>{
@@ -439,7 +439,7 @@ test('Zooming into a picture shows that region of it at once, sharp, and says wh
 });
 test('Two scenes in a row never show the same picture',async()=>{
   const field={id:'p1',url:'https://x.example/p1.jpg',title:'Rye field',author:'A',license:'CC0'};
-  const s=studio({hand:async()=>row({see:'rye field'})+row({see:'rye field'})+row({see:'rye field'}),mind:async()=>'',eye:async()=>'{"pick":1,"core":[500,500],"true":"unclear"}',
+  const s=studio({hand:async()=>row({see:'rye field'})+row({see:'rye field'})+row({see:'rye field'}),mind:async()=>'',shape:async()=>'{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}',eye:async()=>'{"pick":1,"core":[500,500],"true":"unclear"}',
     pictures:{search:async()=>[field],file:async()=>import.meta.filename,share:({url,...rest})=>rest,address:()=>field}});
   const c=s.open({reserve:3,batch:3});c.connect('en');await tick(60);
   const shown=c.snapshot().steps.filter(x=>x.from==='hand').map(x=>x.photo?.id||null);

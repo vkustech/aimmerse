@@ -5,7 +5,14 @@
 // the page would otherwise ask its server. It can be opened from a disk, sent as
 // a file, or put on any plain web host.
 import zlib from 'node:zlib';
-const inline=text=>String(text).replace(/<\/(script)/gi,'<\\/$1').replace(/<!--/g,'<\\!--');
+import {createHash} from 'node:crypto';
+import * as languages from './languages.js';
+// What a journey may do, wherever it is opened: nothing that is not named here. No address outside itself is ever asked;
+// its workers and pictures are made from what it carries (blob:, data:); it has no form and no other base for its links.
+// scripts: which scripts may run. The styles of the page are set by its own scripts, so they stand in the page.
+const policy=scripts=>"default-src 'none'; script-src "+scripts+" blob:; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; connect-src blob: data:; base-uri 'none'; form-action 'none'";
+// A browser reads every line end as \n before it weighs a script against its hash.
+const inline=text=>String(text).replace(/\r\n?/g,'\n').replace(/<\/(script)/gi,'<\\/$1').replace(/<!--/g,'<\\!--');
 const json=value=>JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 const key=(id,part)=>id+(part?'|'+part.map(v=>v.toFixed(3)).join(','):'');
 // What a scene needs to be shown again, and no more. A journey is sent to other people: it carries what was on the
@@ -32,8 +39,9 @@ function still(step){
   // arguments), where it lives (from: the address of the connected source) and its pages are its own and stay behind.
   if(kept.place)kept.place={tabs:[{label:'',args:{}}],sorts:[],basket:false,pages:false};
   if(kept.things)kept.things=kept.things.map(t=>only(t,thingOf));
-  // A picture that a page brought along may name the page it opens (opens): the page never follows it.
-  if(kept.photo){const {opens,...photo}=kept.photo;kept.photo=photo}
+  // A picture that a page brought along may name the page it opens (opens): the page never follows it. A film stays behind
+  // too: the journey has no server to ask for it, and its still is a picture like any other, with the same credit.
+  if(kept.photo){const {opens,film,...photo}=kept.photo;kept.photo=photo}
   // Files counted from a repository keep the address their links would start from (base): the page draws no links.
   if(kept.fig?.base){const {base,...fig}=kept.fig;kept.fig=fig}
   kept.done=true;
@@ -77,6 +85,8 @@ const hostlike=t=>/^(\[[0-9a-f:.]+\]|(\d{1,3}\.){3}\d{1,3}|localhost|([\p{L}\d-]
 // Free text, colours, pictures' handles and the shapes' code are not addresses and are left as they are.
 const prose=new Set(['say','focus','key','question','list','code','shape','id','color','glsl']);
 // One pass over everything a scene keeps, nested or not: an address goes out as a link fit to share, or not at all.
+// What the page would put into a link must be one, whatever it looks like: "javascript:" has no "//".
+const linked=/^(href|link|url)$/;
 function sealed(scene,own=[]){
   const walk=v=>{
     if(Array.isArray(v))return v.flatMap(x=>typeof x==='string'&&/^[a-z][a-z0-9+.-]*:\/\//i.test(x)?[shareable(x,own)].filter(Boolean):[walk(x)]);
@@ -85,7 +95,7 @@ function sealed(scene,own=[]){
     for(const [k,x] of Object.entries(v)){
       if(prose.has(k)){out[k]=x;continue}
       // Only an address that may not go is taken out; a null the page was given (no photograph) stays.
-      if(typeof x==='string'&&/^[a-z][a-z0-9+.-]*:\/\//i.test(x)){const l=shareable(x,own);if(l!==null)out[k]=l}
+      if(typeof x==='string'&&(linked.test(k)||/^[a-z][a-z0-9+.-]*:\/\//i.test(x))){const l=shareable(x,own);if(l!==null)out[k]=l}
       else out[k]=walk(x);
     }
     return out;
@@ -111,6 +121,24 @@ function tilesFor(scenes,tiles={},asked=[],valid=()=>true){
     for(const p of own.length?own:asked.filter(real))out.add(p);
   }
   return [...out];
+}
+// The page's table of words (languages.js) speaks fourteen languages; a journey needs English, the one it was watched in and
+// those of its scenes. The others are taken out by the shape of the file: a line "xx:{" opens a language, the next line
+// "}," that stands as deep ends it. What is left must still load and hold every language that was to stay: a table written
+// in another way goes whole, as it always did.
+function wordsOf(source,keep){
+  const kept=[],lines=String(source).split('\n');let shut=null;
+  for(const line of lines){
+    if(shut!==null){if(line.trimEnd()===shut)shut=null;continue}
+    const [,deep,language]=/^(\s*)["']?([a-z]{2})["']?:\s*\{\s*$/.exec(line)||[];
+    if(!language||keep.has(language)){kept.push(line);continue}
+    // The remark right above a language belongs to it.
+    while(/^\s*\/\//.test(kept.at(-1)||'')&&kept.at(-1).startsWith(deep+'//'))kept.pop();
+    shut=deep+'},';
+  }
+  const less=kept.join('\n'),table=text=>{try{const self={};new Function('self',text)(self);return typeof self.flowTongue==='function'?self.flowLanguages:null}catch{return null}};
+  const whole=table(source),left=table(less);
+  return shut===null&&whole&&left&&Object.keys(whole).every(l=>keep.has(l)===Object.hasOwn(left,l))?less:source;
 }
 // steps: as they were on air, in order. pictures: {get(id), mask(id,part)}. tile(path): bytes of a map tile, or null.
 // tiles: paths by step id, from the page; asked: every tile this run has shown; valid(kind,z,x,y): a tile that exists.
@@ -154,6 +182,8 @@ async function journey({steps,look,language='en',version='',own=[],pictures,tile
   // A curtain whose second picture is gone is one picture, as it would have been without it.
   const shown=scenes.filter(s=>!(s.photo?.id&&!photos[s.photo.id])).map(s=>s.things?{...s,things:s.things.filter(t=>!t.picture||photos[t.picture])}:s).filter(s=>!s.things||s.things.length||s.photo)
     .map(s=>s.versus&&!photos[s.versus.photo?.id]?(({versus,...rest})=>rest)(s):s);
+  // Which those are, by their names, is told to the one who saves: the file itself says nothing of them.
+  const lost=scenes.filter(s=>!shown.some(k=>k.id===s.id)).map(s=>s.focus||s.say||'');
   for(const path of tilesFor(shown,tiles,asked,valid)){
     if(bytes>most)break;
     const data=await Promise.resolve(tile(path)).catch(()=>null);if(!data)continue;
@@ -161,28 +191,44 @@ async function journey({steps,look,language='en',version='',own=[],pictures,tile
     if(/relief/.test(path))maps[path]={type:'image/png',data:b64(data)};
     else maps[path]={type:'application/octet-stream',z:1,data:b64(zlib.gzipSync(data,{level:9}))};
   }
-  const title=(shown.find(s=>!s.brief)||shown[0])?.focus||'A journey';
+  const title=(shown.find(s=>!s.brief)||shown[0])?.focus||languages.say(language,'journey');
   const data={version,title,language,look,steps:shown,
     photos:Object.fromEntries(Object.entries(photos).filter(([,v])=>v)),
     // An outline that was looked for and is not there is kept as 0: the page then knows it asked for nothing unforeseen.
     masks:Object.fromEntries(Object.entries(masks).map(([k,v])=>[k,v||0])),depths,tiles:maps};
+  const spoken=new Set(['en',language,...shown.map(s=>s.language)]);
   // The page itself, with everything it loads written into it.
   let html=read('index.html');
-  html=html.replace(/<title>[^<]*<\/title>/,'<title>'+title.replace(/[<>&]/g,' ')+'</title><meta name="generator" content="aimmerse '+version+'">')
+  // Only the scripts written here may run, each known by its hash: one that got in with a word of a scene would not.
+  const allowed=[],script=text=>{allowed.push("'sha256-"+createHash('sha256').update(text).digest('base64')+"'");return text};
+  html=html.replace(/<title>[^<]*<\/title>/,()=>'<meta http-equiv="Content-Security-Policy" content="\n"><title>'+title.replace(/[<>&]/g,' ')+'</title><meta name="generator" content="aimmerse '+version+'">')
     .replace(/<link rel="stylesheet" href="style\.css">/,()=>'<style>'+read('style.css').replace(/<\/style/gi,'<\\/style')+'</style>');
   const first=html.indexOf('<script src=');
   const scripts=[...html.matchAll(/<script src="([\w.]+)"><\/script>\n?/g)].map(m=>m[1]);
-  html=html.slice(0,first)+'<script>window.FLOW_JOURNEY='+json(data)+'</script>\n'
-    +'<script>'+inline(read('journey.js'))+'</script>\n'
+  html=html.slice(0,first)+'<script>'+script('window.FLOW_JOURNEY='+json(data))+'</script>\n'
+    +'<script>'+script(inline(read('journey.js')))+'</script>\n'
     // Scripts that also run as workers keep a name, so that the page can start them from itself; the worker that
     // is only a worker comes first, as the page starts it while its last script is being read.
     +'<script type="text/plain" id="js:scene.js">'+inline(read('scene.js'))+'</script>\n'
-    +scripts.map(name=>'<script id="js:'+name+'">'+inline(read(name))+'</script>').join('\n')+'\n</html>\n';
-  return {html,title,scenes:shown.length,left:all.length-shown.length,quoted:all.length-scenes.length,pictures:Object.keys(data.photos).length};
+    +scripts.map(name=>'<script id="js:'+name+'">'+script(inline(name==='languages.js'?wordsOf(read(name),spoken):read(name)))+'</script>').join('\n')+'\n</html>\n';
+  // The policy stands before everything it holds for, so it is filled in last.
+  html=html.replace('http-equiv="Content-Security-Policy" content="\n"',()=>'http-equiv="Content-Security-Policy" content="'+policy(allowed.join(' '))+'"');
+  return {html,title,scenes:shown.length,left:all.length-shown.length,lost,quoted:all.length-scenes.length,pictures:Object.keys(data.photos).length};
 }
 // A line the viewer typed, as a journey shows it: of an address only its host is kept, so that nothing from a
 // path or a query goes into a file people send.
 // A host that is private (see privy; own: the viewer's prepared sources) is cut out of the line altogether.
 const questionOf=(text,own=[])=>String(text).replace(/(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^\s/@]+@)?(\[[0-9a-f:.]+\]|(?:\d{1,3}\.){3}\d{1,3}|localhost|(?:[\p{L}\d-]+\.)+\p{L}{2,})(?::\d+)?(?:[/?#][^\s"'<>]*)?/giu,(m,host)=>privy(host,own)?'':host).replace(/\s+/g,' ').trim().slice(0,160);
-const slug=title=>String(title).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'').slice(0,48)||'journey';
-export {journey,still,sealed,linkOf,slug,questionOf,tilesFor};
+// The name of its file: the letters and digits of any script, whole, with the marks that belong to them (й is one letter,
+// a vowel of Hindi is a mark on the one before it), everything else a dash. So nothing in it can mean anything to a file
+// system: no separator, dot, space or control character. At most 48 units, never cut inside a letter.
+const letters=new Intl.Segmenter('en',{granularity:'grapheme'});
+function slug(title){
+  // Joiners and soft hyphens stand inside words and are not seen.
+  const all=String(title).normalize('NFC').toLowerCase().normalize('NFC').replace(/[\u00ad\u200c\u200d]/g,'').replace(/[^\p{L}\p{N}\p{M}]+/gu,'-').replace(/(^|-)\p{M}+/gu,'$1').replace(/-+/g,'-').replace(/^-/,'');
+  let out='';for(const {segment} of letters.segment(all.slice(0,400))){if(out.length+segment.length>48)break;out+=segment}
+  out=out.replace(/-$/,'')||'journey';
+  // Windows keeps these few names for its devices, whatever stands after the dot.
+  return /^(con|prn|aux|nul|com\d|lpt\d)$/.test(out)?'journey-'+out:out;
+}
+export {journey,wordsOf,policy,still,sealed,linkOf,slug,questionOf,tilesFor};

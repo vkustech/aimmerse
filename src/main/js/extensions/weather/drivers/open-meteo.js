@@ -9,6 +9,8 @@ import {placeName} from '../../../core/plain.js';
 const codes={0:'clear',1:'mostly clear',2:'partly cloudy',3:'overcast',45:'fog',48:'freezing fog',51:'light drizzle',53:'drizzle',55:'heavy drizzle',56:'freezing drizzle',57:'freezing drizzle',
   61:'light rain',63:'rain',65:'heavy rain',66:'freezing rain',67:'freezing rain',71:'light snow',73:'snow',75:'heavy snow',77:'snow grains',80:'light showers',81:'showers',82:'violent showers',
   85:'snow showers',86:'heavy snow showers',95:'thunderstorm',96:'thunderstorm with hail',99:'thunderstorm with heavy hail'};
+// Every word a sky may have, for drivers of the owner's own code.
+const skies=[...new Set(Object.values(codes))];
 const winds=['N','NE','E','SE','S','SW','W','NW'],from=deg=>Number.isFinite(deg)?winds[Math.round(((deg%360)+360)%360/45)%8]:undefined;
 const round=(v,d=0)=>Number.isFinite(v)?Math.round(v*10**d)/10**d:undefined;
 const minutes=t=>{const m=/T(\d\d):(\d\d)/.exec(t||'');return m?+m[1]*60+ +m[2]:null};
@@ -46,7 +48,7 @@ async function forecast(place,{fetcher=fetch,signal,language='en',reach=defaults
       ...air(c.weather_code,c.cloud_cover,c.precipitation,c.snowfall,c.wind_speed_10m,c.wind_gusts_10m,c.wind_direction_10m),sun:sun(c.time)},
     hours,days,source:reach.creditOf('open-meteo')};
 }
-export {forecast,sunAt};
+export {forecast,sunAt,skies};
 // What this driver declares for the table of entry points (entrypoints.js), assembled there with all the others.
 export const declares=[
   {id:'open-meteo',provider:'open-meteo',name:'Open-Meteo',kind:'weather',purpose:'Where a named place is, and its weather now and for a week.',

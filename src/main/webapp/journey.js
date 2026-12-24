@@ -150,7 +150,6 @@
     }
     if(at>=0)place(at);
   };
-  try{localStorage.language=J.language}catch{}
   document.documentElement.classList.add('journey');
   addEventListener('DOMContentLoaded',()=>{
     const line=document.getElementById('line');

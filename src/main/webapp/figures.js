@@ -130,7 +130,7 @@ const Figures=(()=>{
       for(const [at,i] of list.entries()){
         const d=share(i.v)*TAU,c=i.rest&&!open.path.length?rgb(grey):paint(i.n,at,list.length),cut=q=>Math.min(d*.3,gap/q),k=mark(ARC,[r0,r1-gap/2,a+cut(r1)/2,a+d-cut(r1)/2],c,item(i));
         const mid=a+d/2,pc=Math.round(share(i.v)*100);
-        if(pc>=4&&d*(r0+r1)/2>34*px)text(pc+' %',(r0+r1)/2*Math.sin(mid),(r0+r1)/2*Math.cos(mid),{size:14,weight:600,mark:k});
+        if(pc>=4&&d*(r0+r1)/2>34*px)text(say.percent(pc),(r0+r1)/2*Math.sin(mid),(r0+r1)/2*Math.cos(mid),{size:14,weight:600,mark:k});
         if(share(i.v)>.018)names.push({i,k,mid});
         if(two&&i.c?.length>1&&!i.rest){let b=a;const kids=most(i.c,8,say.rest);for(const [n,q] of kids.entries()){const e=q.v/i.v*d;if(e*R>2.5*px)mark(ARC,[r1+gap/2,R,b+cut(R)/2,b+e-cut(R)/2],shade(c,1.1-.5*(kids.length>1?n/(kids.length-1):0)),item(q,{under:[i]}));b+=e}}
         a+=d;
@@ -178,7 +178,8 @@ const Figures=(()=>{
         const c=rgb(hues[n]||grey);
         for(let i=1;i<s.points.length;i++){
           const p=s.points[i-1],q=s.points[i],it={series:n};
-          if(f.series.length===1&&lo>=0)mark(BAND,[X(p[0]),(Y(p[1])+yy0)/2,X(q[0]),(Y(q[1])+yy0)/2,Y(p[1])-yy0,Y(q[1])-yy0],c,null,{alpha:.26,quiet:true,weight:.5});
+          // The area under a line says how much there is only when it stands on nought.
+          if(f.series.length===1&&lo===0)mark(BAND,[X(p[0]),(Y(p[1])+yy0)/2,X(q[0]),(Y(q[1])+yy0)/2,Y(p[1])-yy0,Y(q[1])-yy0],c,null,{alpha:.26,quiet:true,weight:.5});
           mark(LINE,[X(p[0]),Y(p[1]),X(q[0]),Y(q[1]),1.4*px],c,it,{weight:3});
         }
         const e=s.points.at(-1);tags.push({s,y:Y(e[1]),n});

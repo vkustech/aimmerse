@@ -8,8 +8,8 @@ import path from 'node:path';
 import http from 'node:http';
 import {once} from 'node:events';
 import {parse,glsl,value,shape} from '../../main/js/extensions/builders/drivers/shape.js';
-import {channel} from '../../main/js/core/channel.js';
-import {codex,api} from '../../main/js/extensions/writers/index.js';
+import {channel,codex} from './closing.js';
+import {api} from '../../main/js/extensions/writers/index.js';
 
 const why=source=>{try{parse(source)}catch(error){return error.message}assert.fail('was let through: '+source)};
 test('Every scalar built-in of the language the page compiles is let through, written as that language has it',()=>{
@@ -78,7 +78,7 @@ test('Codex mends in the same thread; two conversations at once stay apart',{ski
   fs.writeFileSync(cli,'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'"\n',{mode:0o755});
   fs.writeFileSync(script,`const fs=require('fs');let n=0;const say=m=>console.log(JSON.stringify(m));
 require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);
-  if(m.method==='thread/start')return say({id:m.id,result:{thread:{id:'t'+ ++n}}});
+  if(m.method==='thread/start')return say({id:m.id,result:{thread:{id:'t'+ ++n,environments:[]}}});
   if(m.method==='turn/start'){const threadId=m.params.threadId;fs.appendFileSync(${JSON.stringify(told)},threadId+' '+m.params.input[0].text+'\\n');say({id:m.id,result:{turn:{id:'u'}}});
     say({method:'item/agentMessage/delta',params:{threadId,delta:'ok'}});return say({method:'turn/completed',params:{threadId,turn:{status:'completed'}}})}
   if(m.id!==undefined)say({id:m.id,result:{}})})`);

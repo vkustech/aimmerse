@@ -7,7 +7,7 @@ import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {table as builtIn,tableOf,KINDS,configure,defaults as builtInReach,steering,describe} from '../../main/js/core/entrypoints.js';
 const table=builtIn(),defaults=builtInReach();
-import {gallery} from '../../main/js/extensions/pictures/index.js';
+import {gallery} from './closing.js';
 import {forecast as asked} from '../../main/js/extensions/weather/index.js';
 import {locate} from '../../main/js/extensions/places/index.js';
 // The core gives the weather its places: so does this test.
@@ -117,7 +117,7 @@ test('a changed entry point is the one asked',()=>fetching(async seen=>{
   assert.match(asked[0],/^https:\/\/geo\.example\.org\/v1\/search\?name=Lisbon/);
 }));
 test('the writer reorders the picture sources and undoes it; the order asked follows',()=>fetching(async seen=>{
-  const reach=configure(),steer=steering(reach),g=gallery({book:'/dev/null/never.json',count:false,keys:{pexels:'k',contact:'https://example.org/flow'},reach});
+  const reach=configure(undefined,undefined,{contact:'https://example.org/flow'}),steer=steering(reach),g=gallery({book:'/dev/null/never.json',count:false,keys:{pexels:'k'},reach});
   try{
     await g.search('blue whale',AbortSignal.timeout(9000),1);assert.match(seen[0],/api\.pexels\.com/,'the usual order asks the stock photographs first');
     steer.steer({sources:{prefer:['commons'],avoid:['pexels']}});g.steer(steer.ranked());seen.length=0;

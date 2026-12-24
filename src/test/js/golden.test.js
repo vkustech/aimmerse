@@ -2,7 +2,7 @@ import './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {channel} from '../../main/js/core/channel.js';
+import {channel} from './closing.js';
 import {describe,configure} from '../../main/js/core/entrypoints.js';
 import {extensionsOf} from '../../main/js/core/extensions.js';
 
@@ -16,8 +16,8 @@ function systems(){
   return Object.fromEntries(Object.entries(seen).sort().map(([k,v])=>[k,v.map(hash).join(',')]));
 }
 const golden={
-  systems:{"build":"094dbb41373237a6,b1ef25fdf45103a3","closer":"c38395f3b29b0e7c","eye":"59f3af7e4bd82771","fix":"b1ef25fdf45103a3","hand":"5190ce9a1f65bf59","judge":"2a16deeffdfa012a","look":"58e616dca8af4deb","mind":"d561c813083bf5cb","scout+web":"29f29caa68a0ac98","shape":"21e2b5bdfce721f5","solid":"91a8c9f1763af2e8","study":"7b3d452f742dc26f","words":"ec310ba5245f0e9e"},
-  printed:{"table":"2542d4021c46048d","registry":"4bdebfd9879bc7a0","answer":"92645832dc5ad9f1"}};
+  systems:{"build":"094dbb41373237a6,ead54537cd7dde45","closer":"f83d7f3cb6ba2a90","eye":"c46ae9d73fde49f2","hand":"a2eab606002c27a9","judge":"2a16deeffdfa012a","look":"58e616dca8af4deb","mind":"9c28885879479adb","scout+web":"4807f43ced05548d","shape":"21e2b5bdfce721f5","solid":"91a8c9f1763af2e8","study":"7b3d452f742dc26f","words":"ec310ba5245f0e9e"},
+  printed:{"table":"b628edbac57c51aa","registry":"f246a30ca8438734","answer":"5c9f14cc269e4f37"}};
 test('the instructions to every model are exactly as they were',()=>{
   const now=systems();
   if(process.env.GOLDEN_PRINT)console.log(JSON.stringify(now));

@@ -279,6 +279,11 @@ void main(){
       return out;
     }
     // Cuts in the thing's own units at this moment.
+    function shown(p){
+      if(p.shownN===model.parts.length)return p.isShown;p.shownN=model.parts.length;
+      const L=model.spec.loop||12,at=t=>[...model.motion.state(t).W.get(p.id)||[]],a=at(0);
+      return p.isShown=!!p.label||model.spec.beats.some(b=>[b[2],b.part].some(n=>n&&(n===p.id||n===p.base)))||[.13,.31,.47,.66,.83].some(k=>at(k*L).some((v,i)=>Math.abs(v-a[i])>1e-3*(i>11?model.size:1)));
+    }
     function cutFor(p,time,only){
       const list=only?[only]:model.spec.cuts.filter(c=>!c.parts||c.parts.includes(p.id)||c.parts.includes(p.base));if(!list.length)return null;
       const c=list[0],loop=handle.loop,t=((time%loop)+loop)%loop,open=keyed(c.open,t),s=fitScale??model.scale,centre=fitCentre??model.centre;
@@ -293,7 +298,7 @@ void main(){
       return [{planes,removes,open}];
     }
     function drop(){if(dropped)return;dropped=true;if(model)for(const p of model.parts)uploaded.get(p.mesh.key)?.forget(handle.serial+':'+p.id);for(const u of gpu.values())release(u);gpu.clear();pointCache=null}
-    Object.assign(handle,{cutFor,normal,born});
+    Object.assign(handle,{cutFor,normal,born,shown});
     return handle;
   }
   function keyed(k,t){if(t<=k[0][0])return k[0][1];for(let i=1;i<k.length;i++)if(t<=k[i][0]){const u=Math.min(1,Math.max(0,(t-k[i-1][0])/Math.max(1e-3,k[i][0]-k[i-1][0]))),e=u*u*u*(u*(u*6-15)+10);return k[i-1][1]+(k[i][1]-k[i-1][1])*e}return k.at(-1)[1]}
@@ -359,8 +364,9 @@ void main(){
       const u=uploaded.get(p.mesh.key);if(!u)continue;
       const MV=M.mul(SV,st.W.get(p.id)),age=now-(h.born.get(p.id)||0),m=materials[p.mat];
       let s=Math.min(show,Math.min(1,Math.max(0,age/1.1)));if(s<=0)continue;
-      // A loose part that the cut has left in empty air goes with the cut.
-      if(!model.spec.cuts.some(c=>!c.parts||c.parts.includes(p.id)||c.parts.includes(p.base))){
+      // A loose part that the cut has left in empty air goes with the cut: the bolts of an opened cover. What moves or
+      // is named is what the cut was made to show (the pins of a lock stand before its section), and stays.
+      if(!h.shown(p)&&!model.spec.cuts.some(c=>!c.parts||c.parts.includes(p.id)||c.parts.includes(p.base))){
         const c=model.spec.cuts.map(c=>h.cutFor({...p,id:'\u0000',base:'\u0000'},time,c)).find(Boolean),W=M.mul(N,st.W.get(p.id)),m=p.mesh;
         if(c&&[0,1,2,3,4,5,6,7].every(k=>c[0].removes(M.point(W,[k&1?m.hi[0]:m.lo[0],k&2?m.hi[1]:m.lo[1],k&4?m.hi[2]:m.lo[2]]))))continue;
       }

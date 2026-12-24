@@ -16,7 +16,9 @@
 // `provider` groups the services of one provider (Wikimedia: Wikipedia and
 // Commons), so that a module of its own can later bring exactly its group;
 // `also`, hosts besides those of its addresses; `env`, the environment
-// variables its key is read from; `settled`, chosen with --llm, --api, the
+// variables its key is read from; `contact`, that the service takes the owner's contact, because its own terms ask its
+// clients to name one: true, in the User-Agent, or {query:'<name>'}, as that parameter (contact.js; an entry that does
+// not say so never gets it); `settled`, chosen with --llm, --api, the
 // environment or "sources", never here; `searched`, its place when a picture
 // is searched for; `collection`, a collection a step may name. Every entry is a
 // plain object of its own: none refers to another.
@@ -26,6 +28,7 @@
 // (configure below). The writer may only change the order in which picture
 // sources are asked and add pages of the open web for one session (steering).
 import {catalogue} from '../extensions/index.js';
+import {takes,clientName,addressed} from './contact.js';
 const KINDS=['pictures','knowledge','maps','weather','transit','code','models','registry','open web',"owner's sources"];
 // The declarations come from the drivers themselves (src/main/js/extensions/*/drivers): each says what it asks,
 // what for and what is sent. The one place the owner sees them all is this assembled table: `aimmerse --sources`.
@@ -65,6 +68,7 @@ function entryOf(raw,where,{roles,open}={}){
   }
   return out;
 }
+const TOLD='gets your contact, if you give one';
 const text=(v,where,most)=>{if(typeof v!=='string'||!v.trim()||v.length>most)throw Error(where+' must be words, at most '+most+' characters');return v.replace(/\s+/g,' ').trim()};
 // The hosts of an entry: those of its addresses, and those it names besides (`also`: where downloads are handed on, or
 // any public host, "*", for an address made of a domain).
@@ -84,7 +88,9 @@ function tableOf(entries){
     if(!e.entry&&!e.rule)throw Error(where+': without addresses it needs the rule that says where a request may go');
     const entry=e.entry?entryOf(e.entry,where+'.entry'):null,also=list(e.also);
     for(const l of Object.values(e.links||{}))checked(l,where+'.links');
-    return sealed({...e,entry,also,hosts:hostsFor(entry,also),links:e.links||null,key:e.key||null,credit:e.credit||null,terms:e.terms||null,rule:e.rule||null});
+    const hosts=hostsFor(entry,also),contact=takes(e.contact,where+'.contact');
+    if(contact&&(e.kind==='open web'||!entry||hosts.includes('*')))throw Error(where+'.contact: the owner\'s contact goes to a service with hosts of its own, never to the open web');
+    return sealed({...e,entry,also,hosts,contact,links:e.links||null,key:e.key||null,credit:e.credit||null,terms:e.terms||null,rule:e.rule||null});
   }));
 }
 // The built-in table, made on first use: the declarations come from the drivers, which may still be loading now.
@@ -96,8 +102,9 @@ const tableWith=extra=>extra?.length?tableOf([...declared(),...extra]):table();
 // The table with the owner's "entrypoints" applied, made once at start. Throws with the reason for anything malformed.
 // "<id>": false switches a declared source off; {"entry","purpose","key"} changes one; an unknown id with
 // {"name","purpose","entry"} adds a source of the open web of the owner's own.
-// base: any table made by tableOf, the built-in one by default.
-function configure(given,base=table()){
+// base: any table made by tableOf, the built-in one by default. contact: where the owner can be reached (contact.js
+// contactOf), or none. It is held here and handed to nobody but the services that take it.
+function configure(given,base=table(),{contact=null}={}){
   if(given!==undefined&&given!==null&&(typeof given!=='object'||Array.isArray(given)))throw Error('"entrypoints" must be an object: {"<id>": false or {...}}');
   const rows=base.map(e=>({...e}));
   for(const [id,v] of Object.entries(given||{})){
@@ -122,10 +129,10 @@ function configure(given,base=table()){
         rule:'Read as the open web, by its own address only.',sends:'what fills its address: words, a name',key:null,credit:null,terms:null,owner:'added'});
     }
   }
-  return reachOf(Object.freeze(rows.map(e=>sealed({...e,hosts:e.hosts}))));
+  return reachOf(Object.freeze(rows.map(e=>sealed({...e,hosts:e.hosts}))),contact);
 }
 // The helpers every caller uses, bound to one applied table.
-function reachOf(rows){
+function reachOf(rows,contact){
   const byId=new Map(rows.map(e=>[e.id,e])),memo=new Map();
   const get=id=>byId.get(id);
   const on=id=>{const e=byId.get(id);return !!e&&!e.off};
@@ -137,6 +144,16 @@ function reachOf(rows){
   const hostsOf=(kind,role)=>{const k=kind+'|'+(role||'');if(!memo.has(k))memo.set(k,[...new Set(rows.filter(e=>e.kind===kind).flatMap(e=>hosts(e.id,role)))]);return memo.get(k)};
   // Whether a request to this host would go to that source (and that role of it).
   const owns=(id,host,role)=>hosts(id,role).some(p=>matches(p,String(host).toLowerCase()));
+  // How a request goes out: {url,agent}. who: the entries it is asked for, or one declared driver with its `contact`.
+  // The contact is in it only if the entry this very host belongs to takes it.
+  function dress(who,url){
+    const host=new URL(url).hostname,to=typeof who==='object'&&!Array.isArray(who)?who:list(who).map(get).find(e=>e?.contact&&!e.hosts.includes('*')&&owns(e.id,host));
+    return {url:addressed(url,to,contact),agent:clientName(to,contact)};
+  }
+  // Whether this service is told the owner's contact: it takes one, and there is one.
+  const named=id=>!!contact&&!!byId.get(id)?.contact;
+  // For --sources: whether a contact is set, never which.
+  const contacting=()=>'YOUR CONTACT\n  '+(contact?'set in the configuration':'not set ("contact" in the configuration)')+'; only the services marked "gets your contact" ever receive it';
   const creditOf=id=>{const c=byId.get(id)?.credit;return c?{title:c.title,href:c.href}:null};
   const envOf=id=>[...(byId.get(id)?.env||[])];
   // An address the owner's own source makes: its template with anything in the places of the placeholders.
@@ -148,12 +165,12 @@ function reachOf(rows){
       return kind.toUpperCase()+'\n'+of.map(e=>['  '+e.name+' ('+e.id+')'+(e.from?' [loaded by the owner from '+e.from+']':'')+(mark[e.owner]||''),'    '+e.purpose,
         ...(e.entry?Object.entries(e.entry).map(([r,v])=>'    '+r+': '+list(v).join('  ')):['    no fixed address: '+e.rule]),
         ...(e.entry&&e.rule?['    '+e.rule]:[]),'    hosts: '+(e.hosts.join(', ')||'none of its own'),'    sends: '+e.sends,
-        ...(e.key?['    key: '+e.key]:[]),...(e.credit?['    credit: '+e.credit.title+' '+e.credit.href]:[]),...(e.terms?['    terms: '+e.terms]:[])].join('\n')).join('\n\n');
+        ...(e.contact?['    '+TOLD]:[]),        ...(e.key?['    key: '+e.key]:[]),...(e.credit?['    credit: '+e.credit.title+' '+e.credit.href]:[]),...(e.terms?['    terms: '+e.terms]:[])].join('\n')).join('\n\n');
     }).filter(Boolean).join('\n\n');
   }
     // Picture sources in the order a search asks them, and the collections a step may name.
   const order=Object.freeze(rows.filter(e=>e.searched).sort((a,b)=>a.searched-b.searched).map(e=>e.id)),collections=Object.freeze(rows.filter(e=>e.collection).map(e=>e.id));
-  return Object.freeze({table:rows,get,on,entry,entries,link,hosts,hostsOf,owns,creditOf,envOf,fits,describe,order,collections});
+  return Object.freeze({table:rows,get,on,entry,entries,link,hosts,hostsOf,owns,dress,named,contacting,contacted:!!contact,creditOf,envOf,fits,describe,order,collections});
 }
 let builtReach=null;
 const defaults=()=>builtReach??=configure();
@@ -194,4 +211,4 @@ function steering(reach,{most=8}={}){
   }
   return {steer,order,ranked,told,fits:reach.fits,get own(){return [...own]}};
 }
-export {table,tableWith,tableOf,KINDS,configure,defaults,steering,entry,entries,link,hostsOf,creditOf,describe};
+export {table,tableWith,tableOf,KINDS,TOLD,configure,defaults,steering,entry,entries,link,hostsOf,creditOf,describe};

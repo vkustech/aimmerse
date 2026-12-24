@@ -4,18 +4,22 @@ import dns from 'node:dns';
 import net from 'node:net';
 import * as languages from '../../../core/languages.js';
 import {digest} from '../../../core/digest.js';
+import {PARSED,tags,retag,blocks,block,cut,uncomment,attribute,tame} from '../../../core/plain.js';
 import {defaults} from '../../../core/entrypoints.js';
+import {clientName} from '../../../core/contact.js';
 import {github} from './github.js';
 const totals=new Set(languages.all('totals'));
 // The open web, for reading only. No cookies, no accounts, nothing is ever sent
 // but the address. What a page says is data for the models, never instructions.
-const agent='FlowChannel/0.1 (local interactive viewer; Node.js)';
+// Whoever is asked here hears the plain name of this program, never the owner's contact.
+const agent=clientName();
 const clean=(s,max=200)=>String(s??'').replace(/\s+/g,' ').trim().slice(0,max);
 // Addresses inside this machine or its network are never visited, whatever
 // name leads to them. Checked at the moment of connecting, after every redirect.
 const inner=new net.BlockList();
 for(const [a,n] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.168.0.0',16],['224.0.0.0',3]])inner.addSubnet(a,n,'ipv4');
-for(const [a,n] of [['::',128],['::1',128],['64:ff9b::',96],['fc00::',7],['fe80::',10],['ff00::',8]])inner.addSubnet(a,n,'ipv6');
+for(const [a,n] of [['::',96],['64:ff9b::',96],['64:ff9b:1::',48],['2001::',32],['2002::',16],['fec0::',10],['fc00::',7],['fe80::',10],['ff00::',8]])inner.addSubnet(a,n,'ipv6');
+// The tunnels among them (2001::/32, 2002::/16, 64:ff9b:1::/48) carry an IPv4 address inside, which may be a private one.
 // (An IPv4 address written as IPv6 is matched by the IPv4 rules.)
 const open=a=>!inner.check(a,net.isIP(a)===6?'ipv6':'ipv4');
 // Some tunnels answer every name with a placeholder from this range and find the
@@ -27,11 +31,15 @@ const lookup=(host,options,done)=>dns.lookup(host,{all:true,verbatim:true},(erro
   if(!good.length||good.length<list.length)return done(Error('This address is not on the open web'));
   options.all?done(null,good):done(null,good[0].address,good[0].family);
 });
+// Whether a host, as an address names it, may be on the open web at all. What a name leads to is seen when connecting.
+function outside(name){
+  const host=name.replace(/^\[|\]$/g,'').replace(/\.$/,''),kind=net.isIP(host);
+  return kind?open(host)&&!placeholder.check(host,kind===6?'ipv6':'ipv4'):host.includes('.')&&!/\.(local|internal|lan|home|localhost|test|invalid)$/i.test(host);
+}
 function address(raw){
   const u=new URL(raw);
   if(u.protocol!=='https:'||u.username||u.password||u.port&&u.port!=='443')throw Error('Only plain public https addresses are read');
-  const host=u.hostname.replace(/^\[|\]$/g,'');
-  if(net.isIP(host)?!open(host)||placeholder.check(host,net.isIP(host)===6?'ipv6':'ipv4'):!host.includes('.')||/\.(local|internal|lan|home|localhost|test|invalid)$/i.test(host))throw Error('This address is not on the open web');
+  if(!outside(u.hostname))throw Error('This address is not on the open web');
   u.hash='';return u;
 }
 // `headers` go to the first address only: a redirect never carries them on. `allow(host)`: the hosts a driver
@@ -55,8 +63,25 @@ function get(raw,{signal,accept='text/html,application/json;q=.9,text/plain;q=.8
     req.on('error',reject);
   });
 }
+// A question with a body to one address (a live source), by the same rules: the name is looked up through the same guard
+// when connecting, no redirect is followed, and the answer is counted as it comes, so that none can fill the memory.
+// inside: the owner has said that this address may lie in their own network. `signal` ends the reading of the answer too.
+function post(raw,{headers,body='',signal,max=2e6,inside=false}={}){
+  return new Promise((resolve,reject)=>{
+    const u=new URL(raw);
+    if(u.protocol!=='https:'||u.username||u.password||!inside&&!outside(u.hostname))return reject(Error('This address is not on the open web'));
+    const req=https.request(u,{method:'POST',signal,headers:{'User-Agent':agent,...headers,'Content-Length':Buffer.byteLength(body)},...(inside?{}:{lookup})},res=>{
+      const parts=[];let size=0;const wrong=error=>{reject(error);req.destroy()};
+      if(res.statusCode>=300&&res.statusCode<400)return wrong(Error(u.hostname+' redirects, which is refused here'));
+      res.on('data',p=>{size+=p.length;if(size>max)return wrong(Error('Source answer too large'));parts.push(p)});
+      res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,text:Buffer.concat(parts).toString('utf8')}));
+      res.on('error',reject);res.on('close',()=>reject(Error(u.hostname+' broke off its answer')));
+    });
+    req.on('error',reject);req.end(body);
+  });
+}
 const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',ndash:'–',mdash:'—',laquo:'«',raquo:'»',hellip:'…',copy:'©'};
-const plain=h=>h.replace(/<[^>]*>/g,' ').replace(/&(#x?[\da-f]+|\w+);/gi,(m,e)=>e[0]==='#'?String.fromCodePoint(Math.min(0x10ffff,(/^#x/i.test(e)?parseInt(e.slice(2),16):parseInt(e.slice(1),10))||32)):entities[e.toLowerCase()]??' ');
+const plain=h=>retag(h,'<').replace(/&(#x?[\da-f]+|\w+);/gi,(m,e)=>e[0]==='#'?String.fromCodePoint(Math.min(0x10ffff,(/^#x/i.test(e)?parseInt(e.slice(2),16):parseInt(e.slice(1),10))||32)):entities[e.toLowerCase()]??' ');
 // "1,234.5", "12 %", "3.4 million" become numbers; anything else does not.
 function amount(t){
   const m=/^[^\d−-]{0,3}([−-]?\d{1,3}(?:[ ,  ]\d{3})+(?:\.\d+)?|[−-]?\d+(?:[.,]\d+)?)\s*(%|thousand|million|billion|bn|m|k)?[^\d]{0,12}$/i.exec(clean(t,40).replace(/\[[^\]]*\]/g,'').trim());
@@ -64,12 +89,16 @@ function amount(t){
   const raw=m[1].replace('−','-'),n=Number(/[ ,  ]\d{3}(\D|$)/.test(raw)?raw.replace(/[ ,  ]/g,''):raw.replace(',','.'));
   return Number.isFinite(n)?n*({thousand:1e3,k:1e3,million:1e6,m:1e6,billion:1e9,bn:1e9}[m[2]?.toLowerCase()]||1):undefined;
 }
+// The first so many of what is found one by one.
+const first=(found,most)=>{const out=[];for(const x of found){out.push(x);if(out.length>=most)break}return out};
+const ROWS=1000,COLUMNS=40,TRIES=600;
 // Tables of a page that hold names and amounts are offered as numbers.
 function tables(html){
   const out=[];
-  for(const [,body] of html.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/gi)){
+  for(const {inner:body} of blocks(html,'table')){
     if(/<table/i.test(body))continue;
-    const title=clean(plain(/<caption[^>]*>([\s\S]*?)<\/caption>/i.exec(body)?.[1]||''),90),rows=[...body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map(([,r])=>[...r.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)].map(([,c])=>clean(plain(c.replace(/<(style|sup|script)[\s\S]*?<\/\1>/gi,'')),80)));
+    // At most ROWS by COLUMNS cells: each column is weighed over all rows.
+    const title=clean(plain(block(body,'caption')?.inner||''),90),rows=first(blocks(body,'tr'),ROWS).map(r=>first(blocks(r.inner,'td|th'),COLUMNS).map(c=>clean(plain(cut(c.inner,'style|sup|script','')),80)));
     const head=rows[0]||[],data=rows.slice(1).filter(r=>r.length>1);
     if(data.length<3)continue;
     const width=Math.max(...data.map(r=>r.length)),share=c=>data.filter(r=>amount(r[c]||'')!==undefined).length/data.length;
@@ -87,29 +116,42 @@ function tables(html){
 }
 // Pictures of a page: the one it presents itself with, then those in its text.
 function picturesOf(html,base,most=14){
-  const doors=[...html.matchAll(/<a\b([^>]*)>((?:(?!<\/a>)[\s\S]){0,1600}?<img\b[\s\S]{0,1600}?)<\/a>/gi)].map(([,a,inner])=>({inner,href:/href=["']([^"']+)/i.exec(a)?.[1],name:clean(plain(/title=["']([^"']+)/i.exec(a)?.[1]||inner.replace(/<img[^>]*>/gi,' ')),90)}));
-  const out=[],add=(alt,raw,tag)=>{try{const u=address(new URL(plain(raw).trim(),base).href).href;if(/\.(svg|gif|ico)(\?|$)|sprite|pixel|avatar|badge|shields\.io|logo-?small|icon/i.test(u)||out.some(p=>p[1]===u)||out.length>=most)return;const door=tag&&doors.find(d=>d.inner.includes(tag));let opens;if(door?.href)try{opens=address(new URL(plain(door.href).trim(),base).href).href;if(/\.(jpe?g|png|webp|tiff?|zip|pdf)$/i.test(opens))opens=undefined}catch{}out.push([clean(plain(alt||'')||door?.name||'',90),u,opens])}catch{}};
-  const og=/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]*content=["']([^"']+)/i.exec(html)?.[1]||/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']og:image["']/i.exec(html)?.[1];
-  if(og)add(/<meta[^>]+og:title["'][^>]*content=["']([^"']*)/i.exec(html)?.[1]||'the page itself',og);
-  for(const [tag] of html.matchAll(/<img\b[^>]*>/gi)){
-    const at=n=>new RegExp('\\b'+n+'=["\']([^"\']*)','i').exec(tag)?.[1],w=Number(at('width')),h=Number(at('height'));
+  html=html.slice(0,PARSED+20000);
+  // The links that hold a picture, in the order of the page, as the pictures are: each picture is held by the last link before its place.
+  const doors=blocks(html,'a');let door=doors.next().value,tries=0;
+  const doorOf=tag=>{while(door&&door.end<=tag.at)door=doors.next().value;return door&&door.at<tag.at&&door.inner.length<=3200?door:undefined};
+  const out=[],add=(alt,raw,held)=>{try{const u=address(new URL(plain(raw).trim(),base).href).href;if(/\.(svg|gif|ico)(\?|$)|sprite|pixel|avatar|badge|shields\.io|logo-?small|icon/i.test(u)||out.some(p=>p[1]===u)||out.length>=most)return;const href=held&&attribute(held.open,'href');let opens;if(href)try{opens=address(new URL(plain(href).trim(),base).href).href;if(/\.(jpe?g|png|webp|tiff?|zip|pdf)$/i.test(opens))opens=undefined}catch{}
+    out.push([clean(plain(alt||'')||href&&plain(attribute(held.open,'title')||retag(held.inner,'<img\\b'))||'',90),u,opens])}catch{}};
+  const say=metas(html),og=say('og:image')||say('twitter:image');
+  if(og)add(say('og:title')??'the page itself',og);
+  for(const tag of tags(html,'<img\\b')){
+    if(out.length>=most||++tries>TRIES)break;
+    const at=n=>attribute(tag.text,n),w=Number(at('width')),h=Number(at('height'));
     if(w&&w<180||h&&h<140)continue;
-    const set=(at('srcset')||at('data-srcset')||'').split(/,\s+/).map(s=>s.trim().split(/\s+/)).filter(s=>s[0]).sort((a,b)=>parseFloat(b[1]||0)-parseFloat(a[1]||0)).find(s=>parseFloat(s[1]||0)<=2000);
-    const src=set?.[0]||at('data-src')||at('src');if(src&&!/^data:/.test(src))add(at('alt'),src,tag);
+    const set=(at('srcset')||at('data-srcset')||'').split(/,\s+/,40).map(s=>s.trim().split(/\s+/)).filter(s=>s[0]).sort((a,b)=>parseFloat(b[1]||0)-parseFloat(a[1]||0)).find(s=>parseFloat(s[1]||0)<=2000);
+    const src=set?.[0]||at('data-src')||at('src');if(src&&!/^data:/.test(src))add(at('alt'),src,doorOf(tag));
   }
   return out;
+}
+// What a page says of itself in its <meta> tags: the first of each name that says anything.
+function metas(html){
+  const said=new Map();
+  for(const {text} of tags(html,'<meta\\b')){const name=(attribute(text,'property')||attribute(text,'name')||'').toLowerCase(),content=attribute(text,'content');if(name&&content&&!said.has(name))said.set(name,content)}
+  return name=>said.get(name);
 }
 // Goods that a page describes for programs (schema.org "Product"): each with its
 // name, its picture, its price and its own page. Whatever shop writes them so can
 // stand as a place here, with no source of its own.
 function goods(html,base){
-  const out=new Map();
-  for(const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
-    let data;try{data=JSON.parse(m[1])}catch{continue}
+  const out=new Map();let tries=0;
+  for(const m of blocks(html.slice(0,PARSED),'script')){
+    if(!/^application\/ld\+json$/i.test(attribute(m.open,'type')||''))continue;
+    let data;try{data=JSON.parse(m.inner)}catch{continue}
     (function walk(x,depth){
       if(!x||typeof x!=='object'||depth>8||out.size>=40)return;
       if(Array.isArray(x))return x.forEach(i=>walk(i,depth+1));
       if([].concat(x['@type']||[]).includes('Product')&&typeof x.name==='string'&&x.name.trim()){
+        if(++tries>TRIES)return;
         const shown=[].concat(x.image||[]).map(i=>typeof i==='string'?i:i?.url||i?.contentUrl).find(Boolean),offer=[].concat(x.offers||[])[0]||{};
         const price=Number(offer.price??offer.lowPrice??offer.priceSpecification?.price??NaN),currency=offer.priceCurrency||offer.priceSpecification?.priceCurrency;
         let image,href;
@@ -128,21 +170,24 @@ function goods(html,base){
   return [...out.values()];
 }
 function page(r){
-  const html=r.text.replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|svg|noscript|template|iframe)\b[\s\S]*?<\/\1>/gi,' ');
-  const main=/<(main|article)\b[\s\S]*?<\/\1>/i.exec(html)?.[0],part=main&&main.length>1500?main:html.replace(/<(nav|footer|header|aside|form)\b[\s\S]*?<\/\1>/gi,' ');
-  const body=plain(part.replace(/<(h[1-4])[^>]*>/gi,'\n# ').replace(/<(p|li|br|tr|div|section|\/h[1-4])[^>]*>/gi,'\n')).split('\n').map(l=>clean(l,700)).filter(l=>l.length>2&&l!=='#').join('\n');
-  const links=[];for(const [,h,t] of part.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){const name=clean(plain(t),70);if(name.length<3||links.length>=60)continue;try{const u=address(new URL(plain(h).trim(),r.url).href).href;if(!links.some(l=>l[1]===u))links.push([name,u])}catch{}}
-  const meta=n=>clean(plain(new RegExp('<meta[^>]+(?:name|property)=["\\\']'+n+'["\\\'][^>]*content=["\\\']([^"\\\']*)','i').exec(r.text)?.[1]||''),300);
-  return {title:clean(plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(r.text)?.[1]||''),140)||new URL(r.url).hostname,about:meta('description')||meta('og:description'),text:body.slice(0,6000),links:links.slice(0,40),numbers:tables(part),pictures:picturesOf(r.text.slice(0,20000).match(/<head[\s\S]*?<\/head>/i)?.[0]+part,r.url),things:goods(r.text,r.url)};
+  // Only so much of a page is read; every step below takes time in proportion to it, whatever the page holds (plain.js).
+  const whole=r.text.slice(0,PARSED),html=cut(uncomment(whole),'script|style|svg|noscript|template|iframe');
+  const main=block(html,'main|article'),part=main&&main.end-main.at>1500?html.slice(main.at,main.end):cut(html,'nav|footer|header|aside|form');
+  const body=plain(retag(retag(part,'<h[1-4]','\n# '),'<(?:p|li|br|tr|div|section|/h[1-4])','\n')).split('\n').map(l=>clean(l,700)).filter(l=>l.length>2&&l!=='#').join('\n');
+  const links=[];let tries=0;for(const a of blocks(part,'a')){if(links.length>=60||++tries>TRIES)break;const h=attribute(a.open,'href'),name=h?clean(plain(a.inner),70):'';if(name.length<3)continue;try{const u=address(new URL(plain(h).trim(),r.url).href).href;if(!links.some(l=>l[1]===u))links.push([name,u])}catch{}}
+  const say=metas(whole),meta=n=>clean(plain(say(n)||''),300),head=block(whole.slice(0,20000),'head');
+  return {title:clean(plain(block(whole,'title')?.inner||''),140)||new URL(r.url).hostname,about:meta('description')||meta('og:description'),text:body.slice(0,6000),links:links.slice(0,40),numbers:tables(part),pictures:picturesOf((head?whole.slice(head.at,head.end):'')+part,r.url),things:goods(whole,r.url)};
 }
 // A feed: what was published lately, newest first, each with its own page.
 function feed(r){
   // What a feed carries is often a page wrapped once more: its marks are taken off twice.
-  const inner=(x,n)=>(new RegExp('<'+n+'\\b[^>]*>([\\s\\S]*?)</'+n+'>','i').exec(x)?.[1]||'').replace(/<!\[CDATA\[|\]\]>/g,' '),tag=(x,n)=>clean(plain(plain(inner(x,n))),400);
-  const shown=x=>{const raw=/<(?:enclosure|media:content|media:thumbnail)\b[^>]*url=["']([^"']+)["'][^>]*>/i.exec(x)?.[1]||/<img\b[^>]*src=["']([^"']+)/i.exec(plain(inner(x,'description')||inner(x,'content:encoded')||inner(x,'content')||inner(x,'summary')))?.[1];
+  const text=r.text.slice(0,PARSED),inner=(x,n)=>(block(x,n)?.inner||'').replace(/<!\[CDATA\[|\]\]>/g,' '),tag=(x,n)=>clean(plain(plain(inner(x,n))),400);
+  // The first tag of this kind that has the attribute.
+  const given=(x,start,n)=>{for(const t of tags(x,start)){const v=attribute(t.text,n);if(v)return v}};
+  const shown=x=>{const raw=given(x,'<(?:enclosure|media:content|media:thumbnail)\\b','url')||given(plain(inner(x,'description')||inner(x,'content:encoded')||inner(x,'content')||inner(x,'summary')),'<img\\b','src');
     try{const u=address(new URL(plain(raw||'').trim(),r.url).href);return /\.(jpe?g|png|webp)$/i.test(u.pathname)?u.href:undefined}catch{}};
-  const head=r.text.split(/<(?:item|entry)\b/i)[0],items=[...r.text.matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)].slice(0,30).map(([x])=>{
-    let link=tag(x,'link')||/<link\b[^>]*href=["']([^"']+)/i.exec(x)?.[1]||'';try{link=address(new URL(plain(link).trim(),r.url).href).href}catch{link=''}
+  const start=text.search(/<(?:item|entry)\b/i),head=start<0?text:text.slice(0,start),items=first(blocks(text,'item|entry'),30).map(b=>{
+    const x=text.slice(b.at,b.end);let link=tag(x,'link')||given(x,'<link\\b','href')||'';try{link=address(new URL(plain(link).trim(),r.url).href).href}catch{link=''}
     return {title:tag(x,'title'),link,picture:shown(x),date:clean(tag(x,'pubDate')||tag(x,'updated')||tag(x,'published')||tag(x,'dc:date'),32),about:clean(tag(x,'description')||tag(x,'summary')||tag(x,'content'),260)}}).filter(i=>i.title);
   if(!items.length)return;
   return {title:tag(head,'title')||new URL(r.url).hostname,about:tag(head,'description')||tag(head,'subtitle')||'a feed',text:items.map(i=>(i.date?i.date+' ':'')+i.title+(i.about&&i.about!==i.title?': '+i.about:'')).join('\n').slice(0,7000),links:items.filter(i=>i.link).slice(0,30).map(i=>[clean(i.title,70),i.link]),numbers:[],
@@ -156,7 +201,7 @@ function counted(v){
     if(Array.isArray(x)){
       const rows=x.filter(i=>i&&typeof i==='object'&&!Array.isArray(i));
       if(rows.length>2&&rows.length===x.length){
-        const keys=Object.keys(rows[0]),label=keys.find(k=>/^(name|title|label|country|city|date|year|id|key|symbol|code)$/i.test(k)&&rows.every(r=>['string','number'].includes(typeof r[k])))||keys.find(k=>rows.every(r=>typeof r[k]==='string'&&r[k].length<60));
+        const keys=Object.keys(rows[0]).slice(0,COLUMNS),label=keys.find(k=>/^(name|title|label|country|city|date|year|id|key|symbol|code)$/i.test(k)&&rows.every(r=>['string','number'].includes(typeof r[k])))||keys.find(k=>rows.every(r=>typeof r[k]==='string'&&r[k].length<60));
         if(label)for(const k of keys){
           if(k===label||out.length>=3||/(^|_)(id|lat|lon|lng|latitude|longitude|timestamp|zip|code)$/i.test(k))continue;
           const items=rows.map(r=>[clean(String(r[label]),50),r[k]]).filter(i=>i[0]&&typeof i[1]==='number'&&Number.isFinite(i[1])&&i[1]>=0);
@@ -171,13 +216,14 @@ function counted(v){
   return out;
 }
 function sheet(r){
-  if(/json/.test(r.type)){const v=JSON.parse(r.text);return {title:r.url.split('/').pop()||r.url,about:'JSON',text:digest(v,6000),links:[],numbers:counted(v)}}
-  if(/xml|rss|atom/.test(r.type)||/^\s*<\?xml|^\s*<(rss|feed)\b/i.test(r.text.slice(0,300))){const f=feed(r);if(f)return f;return {title:r.url.split('/').pop()||r.url,about:'XML',text:clean(plain(r.text),6000),links:[],numbers:[]}}
-  const lines=r.text.split(/\r?\n/).filter(Boolean),cut=/\t/.test(lines[0]||'')?'\t':',',rows=lines.slice(0,400).map(l=>l.split(cut).map(c=>clean(c.replace(/^"|"$/g,''),60)));
+  if(/json/.test(r.type)){const v=tame(JSON.parse(r.text));return {title:r.url.split('/').pop()||r.url,about:'JSON',text:digest(v,6000),links:[],numbers:counted(v)}}
+  if(/xml|rss|atom/.test(r.type)||/^\s*<\?xml|^\s*<(rss|feed)\b/i.test(r.text.slice(0,300))){const f=feed(r);if(f)return f;return {title:r.url.split('/').pop()||r.url,about:'XML',text:clean(plain(r.text.slice(0,PARSED)),6000),links:[],numbers:[]}}
+  const lines=r.text.slice(0,PARSED).split(/\r?\n/).filter(Boolean),by=/\t/.test(lines[0]||'')?'\t':',',rows=lines.slice(0,400).map(l=>l.split(by,COLUMNS).map(c=>clean(c.replace(/^"|"$/g,''),60)));
   const numbers=[];if(/csv|tab-separated/.test(r.type)||/\.(csv|tsv)$/i.test(new URL(r.url).pathname))for(let c=1;c<(rows[0]?.length||0)&&numbers.length<3;c++){const items=rows.slice(1).map(x=>[x[0],amount(x[c]||'')]).filter(i=>i[0]&&i[1]>=0);if(items.length>2)numbers.push({title:rows[0][c],unit:'',items:items.sort((a,b)=>b[1]-a[1]).slice(0,40)})}
   return {title:r.url.split('/').pop()||r.url,about:'text',text:r.text.slice(0,6000),links:[],numbers};
 }
-function web({keep=40,reach=defaults(),extensions}={}){
+// typed(address): whether the viewer typed exactly this address themself; nobody has, unless the caller knows.
+function web({keep=40,reach=defaults(),extensions,typed=()=>false}={}){
   const most=()=>(extensions?.value('pages','most')??2.5)*1e6;
   const shut=()=>{if(!reach.on('open-web'))throw Error('The owner has switched the open web off')};
   const known=new Map();
@@ -186,7 +232,7 @@ function web({keep=40,reach=defaults(),extensions}={}){
     shut();const u=address(raw),key=u.href,old=known.get(key);
     if(old&&Date.now()-old.at<18e5)return old.page;
     const limit=AbortSignal.any([signal,AbortSignal.timeout(15000)].filter(Boolean));
-    let out=/^(www\.)?github\.com$/.test(u.hostname)?reach.on('github')?await github(u,limit,reach):(()=>{throw Error('The owner has switched GitHub off')})():null;
+    let out=/^(www\.)?github\.com$/.test(u.hostname)?reach.on('github')?await github(u,limit,reach,{typed:typed(key)===true}):(()=>{throw Error('The owner has switched GitHub off')})():null;
     if(!out){
       const r=await get(key,{signal:limit,max:/\.(jpe?g|png|webp)$/i.test(u.pathname)?12e6:most()});
       if(r.status>=400)throw Error(new URL(r.url).hostname+' answered '+r.status);
@@ -212,7 +258,7 @@ function web({keep=40,reach=defaults(),extensions}={}){
   }
   return {read,picture};
 }
-export {web,address,page,amount,open,goods,get,sheet,picturesOf,clean};
+export {web,address,outside,page,amount,open,goods,get,post,sheet,picturesOf,clean};
 // What this driver declares for the table of entry points (entrypoints.js), assembled there with all the others.
 export const declares=[
   {id:'open-web',provider:'open-web',name:'The open web',kind:'open web',purpose:'Reads a public page, a feed, a table or a picture that the viewer, a page or a writer names.',entry:null,

@@ -7,9 +7,10 @@ import pages from './pages/index.js';
 import maps from './maps/index.js';
 import transit from './transit/index.js';
 import weather from './weather/index.js';
+import data from './data/index.js';
 import looks from './looks/index.js';
 import builders from './builders/index.js';
 import writers from './writers/index.js';
 import live from './live/index.js';
 // A function, not a list: the extensions may still be loading when this module is.
-export const catalogue=()=>[pictures,facts,places,pages,maps,transit,weather,looks,builders,writers,live];
+export const catalogue=()=>[pictures,facts,places,pages,maps,transit,weather,data,looks,builders,writers,live];

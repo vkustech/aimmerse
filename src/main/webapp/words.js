@@ -1,10 +1,11 @@
 'use strict';
 // Everything readable is real text in the page, placed by the moving picture.
-function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,onTake,onView,onOffer=()=>{},onFrame=()=>{},onDial=()=>{},onPlace=()=>{},sheet,say,edited=()=>false}){
+function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,onTake,onView,onReel=()=>{},onOffer=()=>{},onFrame=()=>{},onDial=()=>{},onPlace=()=>{},sheet,say,edited=()=>false}){
   let leaf,pins=[],board,card,sheetOf,tipBox,hair,curtain,figTags=[];
   // In a saved journey nobody is there to answer a dial: it shows the value it had and takes none.
   const replay=!!self.FLOW_JOURNEY;
-  const node=(tag,name,text)=>{const n=document.createElement(tag);n.className=name;if(text!==undefined)n.textContent=text;return n};
+  // Whatever is written reads in its own direction, right to left too; the layout stays as it is.
+  const node=(tag,name,text)=>{const n=document.createElement(tag);n.className=name;if(text!==undefined){n.textContent=text;n.dir='auto'}return n};
   const link=(text,href)=>{const a=node('a','',text);a.href=href;a.target='_blank';a.rel='noreferrer';return a};
   // A sentence (not a card, which keeps its own place) stands on its last line: a credit, a note or a button that comes
   // under it would lift it all in one frame. It glides to its new place instead.
@@ -62,8 +63,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     if(curtain){const c=curtain.node;curtain=null;c.classList.add('gone');setTimeout(()=>c.remove(),600)}
     if(sheetOf){const s=sheetOf;sheetOf=null;s.classList.remove('on');setTimeout(()=>s.remove(),500)}
     if(board){const b=board;board=null;b.classList.remove('on');setTimeout(()=>b.remove(),600)}
-    if(old){freeze(old);dissolve(old);old.classList.add('gone');setTimeout(()=>old.remove(),1150)}
-    for(const p of gone){p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700)}
+    if(old){old.inert=true;freeze(old);dissolve(old);old.classList.add('gone');setTimeout(()=>old.remove(),1150)}
+    for(const p of gone){p.node.inert=true;p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700)}
   }
   function pin(node,place,after=0,keep){host.append(node);pins.push({node,place,due:performance.now()+after,free:keep?.free,graph:keep?.graph,links:keep?.links||0,alt:keep?.alt});return node}
   function chart({kind,unit,items}){
@@ -88,7 +89,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       }
     }else{
       const [name,value]=items[0];
-      const tag=node('span','tag big',format(value)+' %');tag.append(node('small','',name));
+      const tag=node('span','tag big',say.percent(format(value)));tag.append(node('small','',name));
       pin(tag,()=>innerWidth/innerHeight>1.25?place(stage.onShape([.46,.12]),0,-.5):place(stage.onShape([-.69,.86]),0,-1),500);
     }
   }
@@ -116,16 +117,27 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   }
   // Anchor shares are fractions of the label's own size.
   const place=(p,ax=0,ay=0)=>p&&[p[0],p[1],ax,ay];
+  // What can be pressed but is no button by nature: the Tab key reaches it, and it says what it is.
+  const pressable=n=>{n.tabIndex=0;n.setAttribute('role','button');return n};
+  // The sentence for a screen reader: whole, once, in its own language. A sentence that comes back is said again only
+  // if another was said between.
+  const spoken=document.querySelector('#aloud p');
+  const tongue=t=>self.flowTongue(t,document.documentElement.lang);
+  function aloud(step){
+    const said=[step.say,...(step.list?.rows||[]).map(r=>r.join(': '))].filter(Boolean).join('. ').replace(/([.!?…])\. /g,'$1 ');
+    if(!spoken||!said||spoken.textContent===said)return;spoken.lang=tongue(said);spoken.textContent=said;
+  }
   function speak(step){
-    leave();
-    if(step.card){card=sheet(step);leaf=card.box;host.append(leaf);leaf.step=step;offers(step);return}
-    leaf=node('section','leaf'+(step.place?' quiet':''));
+    const keyed=document.activeElement?.matches?.(':focus-visible')&&host.contains(document.activeElement);
+    leave();aloud(step);
+    if(step.card){card=sheet(step);leaf=card.box;host.append(leaf);leaf.step=step;offers(step);if(keyed)leaf.querySelector('button')?.focus({focusVisible:true});return}
+    leaf=node('section','leaf'+(step.place?' quiet':''));leaf.lang=tongue(step.say);const line=node('p','line');line.dir='auto';leaf.append(line);
     // The words that carry the sentence are told apart: by colour, and by coming last.
     const at=step.key?step.say.indexOf(step.key):-1,end=at+(step.key||'').length;let from=0,keys=0;
     if(step.arrive)leaf.dataset.arrive=step.arrive;
     step.say.split(/\s+/).forEach((word,i,all)=>{
       const start=step.say.indexOf(word,from);from=start+word.length;
-      const key=at>=0&&start<end&&from>at,w=node('span','w'+(key?' k':''),word);w.style.setProperty('--i',key?all.length+2+keys++:i);leaf.append(w);if(i<all.length-1)leaf.append(document.createTextNode(' ')); // the space is outside the word: lines set to the right share one edge
+      const key=at>=0&&start<end&&from>at,w=node('span','w'+(key?' k':''),word);w.removeAttribute('dir');w.style.setProperty('--i',key?all.length+2+keys++:i);line.append(w);if(i<all.length-1)line.append(document.createTextNode(' ')); // the space is outside the word: lines set to the right share one edge
     });
     // Names with a word about each, under the sentence that sums them up.
     if(step.list){
@@ -174,14 +186,30 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   const homes={'commons.wikimedia.org':'Wikimedia Commons','upload.wikimedia.org':'Wikimedia Commons','wikimedia.org':'Wikimedia Commons','wikipedia.org':'Wikipedia','openverse.org':'Openverse','flickr.com':'Flickr'};
   function creditOf(p,step){
     let at='';try{const h=new URL(p.href).hostname.replace(/^www\./,'');at=homes[h]||homes[h.split('.').slice(-2).join('.')]||h}catch{}
-    const said=p.author?(p.guest||p.work?p.author:'Photo: '+[p.author,p.license].filter(Boolean).join(', ')):[p.license,at&&'via '+at].filter(Boolean).join(', ');
-    return said&&said+(step&&edited(step)?', '+say.edited:'');
+    const said=p.author?(p.guest||p.work?p.author:(p.film?say.filmBy:say.photoBy)([p.author,p.license&&say.licence(p.license)].filter(Boolean).join(say.comma))):[p.license&&say.licence(p.license),at&&say.via(at)].filter(Boolean).join(say.comma);
+    return said&&said+(step&&edited(step)?say.comma+say.edited:'');
   }
   function credited(p,step){const said=creditOf(p,step);if(!said)return null;const n=p.href?link(said,p.href):node('span','',said);n.classList.add('whose');return n}
-  function annotate(step){
+  function annotate(step){annotated(step);reelMark(step)}
+  // Where less motion is asked for, a film does not begin by itself: its still stands with a small play mark in the middle,
+  // two open threads round a triangle, for the hand and for the keys. It dims while the film comes, and is back when it ends.
+  function reelMark(step){
+    if(!leaf||card||leaf.step!==step)return;
+    const had=pins.find(p=>p.reel),wanted=step.reel==='offered'||step.reel==='asked';
+    if(had){
+      if(had.wanted===false&&wanted&&had.keyed&&document.activeElement===document.body){had.keyed=false;requestAnimationFrame(()=>requestAnimationFrame(()=>had.node.focus({focusVisible:true})))}
+      had.wanted=wanted;had.node.classList.toggle('coming',step.reel==='asked');return;
+    }
+    if(!wanted)return;
+    const n=node('button','mark reel '+over(step,[.5,.5]));n.type='button';n.ariaLabel=say.playFilm;
+    n.innerHTML='<b><svg viewBox="0 0 64 64" aria-hidden="true"><g class="edge"><path d="M12 45A24 24 0 0 1 46 12.5"/><path d="M52 19A24 24 0 0 1 18 51.5"/><path d="M26.5 21.5v21l17-10.5z"/></g><g><path d="M12 45A24 24 0 0 1 46 12.5"/><path d="M52 19A24 24 0 0 1 18 51.5"/><path d="M26.5 21.5v21l17-10.5z"/></g></svg></b>';
+    const mine={};n.onclick=e=>{e.stopPropagation();mine.pin.keyed=n.matches(':focus-visible');if(step.reel==='offered')onReel(step)};
+    pin(n,()=>mine.pin.wanted?place(stage.onPane([.5,.5])):null,500);mine.pin=pins.at(-1);Object.assign(mine.pin,{reel:true,wanted:true});
+  }
+  function annotated(step){
     if(!leaf||leaf.step!==step)return;
     if(card)return card.draw();
-    const sign=JSON.stringify([stage.pictured,step.photo===null,step.chart?.sign,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.solidScene,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length,stage.curtain!==null&&step.versus?.photo?.id]);
+    const sign=JSON.stringify([document.documentElement.lang,stage.pictured,step.photo===null,!!step.photo?.film,step.chart?.sign,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.solidScene,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length,stage.curtain!==null&&step.versus?.photo?.id]);
     if(leaf.sign===sign){
       // An author may become known a moment after the picture: the name comes into the line kept for it, nothing else moves.
       const whose=step.photo&&stage.pictured&&!(step.photo.own&&!step.photo.author)?creditOf(step.photo,step):'',line=leaf.querySelector('.source'),had=line?.querySelector('.whose');
@@ -190,20 +218,20 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     }
     leaf.sign=sign;
     leaf.querySelector('.source')?.remove();leaf.querySelector('.sides')?.remove();leaf.querySelector('.way')?.remove();figTags=[];if(sheetOf&&step.chart?.form!=='table'){sheetOf.remove();sheetOf=null}
-    pins=pins.filter(p=>{if(p.door)return true;p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700);return false});
+    pins=pins.filter(p=>{if(p.door||p.reel)return true;p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700);return false});
     const from=node('p','source');
     // A picture the viewer brought is theirs: there is nobody to credit.
     // The credit comes with the picture, never before it.
     if(step.photo&&stage.pictured&&!(step.photo.own&&!step.photo.author)){const n=credited(step.photo,step);if(n)from.append(n)}
     if(step.atlas){
       const {span,raise,credit,globe}=step.atlas,w=span>=10?Math.round(span).toLocaleString(document.documentElement.lang):span.toFixed(1);
-      from.append(node('span','',(globe?say.globe:say.width(w))+(raise?' · '+say.raised(raise):'')));from.append(link(credit,'https://www.openstreetmap.org/copyright'));
+      from.append(node('span','',(globe?say.globe:say.width(w))+(raise?' · '+say.raised(raise):'')));from.append(link(say.mapCredit(credit),'https://www.openstreetmap.org/copyright'));
     }
     // A picture whose credit is its own host names that host once; the copy with a link stays.
     // The second picture of a curtain is credited in the same line as the first.
     const v=stage.curtain!==null&&step.versus?.photo;if(v){const n=credited(v);if(n){n.classList.remove('whose');from.append(n)}}
     // A map's own credit already names the open map: a scene drawn from it (a city's lines) is not credited twice.
-    if(step.source&&!(step.atlas&&step.source.href==='https://www.openstreetmap.org/copyright')){const name=(step.source.live?'':'Wikipedia: ')+step.source.title,same=step.photo&&from.firstChild?.textContent===name?from.firstChild:null,shown=step.source.href?link(name,step.source.href):node('span','',name);if(!same)from.append(shown);else if(same.tagName!=='A'&&step.source.href)same.replaceWith(shown)}
+    if(step.source&&!(step.atlas&&step.source.href==='https://www.openstreetmap.org/copyright')){const name=step.source.live?step.source.title:say.wikipedia(step.source.title),same=step.photo&&from.firstChild?.textContent===name?from.firstChild:null,shown=step.source.href?link(name,step.source.href):node('span','',name);if(!same)from.append(shown);else if(same.tagName!=='A'&&step.source.href)same.replaceWith(shown)}
     if(step.chart){
       // The same numbers in another shape, or as plain numbers; and the way back up.
       const c=step.chart,sides=node('p','sides forms');
@@ -242,7 +270,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       if(t.price!==undefined){
         const row=node('span','buy');row.append(node('b','',money(t.price,t.currency)));if(t.unit&&t.plain)row.append(node('small','',' / '+t.unit));
         if(step.place?.basket){
-          const take=node('button','take');take.type='button';take.ariaLabel=say.take+': '+t.name;
+          const take=node('button','take');take.type='button';take.ariaLabel=say.labelled(say.take,t.name);
           const mark=()=>{const c=onTake.count(t);take.textContent=c?String(c):'+';take.classList.toggle('some',c>0)};
           mark();n.mark=mark;take.onclick=e=>{e.stopPropagation();onTake(t)};row.append(take);
         }
@@ -254,7 +282,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     else if(step.atlas){
       // The places the step names come first; then the map's own names by what matters at this span, fewer on a
       // phone. A name pointed at lights up; pressed, it asks the flow about that place.
-      const named=(n,label)=>{const b=node('b','',label);b.onclick=e=>{e.stopPropagation();onPlace(step,label,e.clientX,e.clientY)};n.append(b);return n};
+      const named=(n,label)=>{const b=pressable(node('b','',label));b.onclick=e=>{e.stopPropagation();const r=b.getBoundingClientRect();onPlace(step,label,e.clientX||r.left,e.clientY||r.top)};n.append(b);return n};
       for(const p of step.atlas.places)pin(named(node('span','mark here'),p.label),()=>place(stage.onShape(p.xyz)),500);
       for(const p of step.atlas.names.slice(0,Math.min(innerWidth,innerHeight)<560?9:26))pin(named(node('span','mark town'+(p.big?' big':'')+(p.water?' water':'')),p.label),()=>place(stage.onShape(p.xyz)),900);
     }
@@ -316,12 +344,12 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   const stem=w=>w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
   function lead(next){
     if(!leaf||card||leaf.ledFor===next.id)return;leaf.ledFor=next.id;
-    for(const w of leaf.querySelectorAll('.w.lead'))w.classList.remove('lead');
+    for(const w of leaf.querySelectorAll('.w.lead')){w.classList.remove('lead');w.removeAttribute('role');w.removeAttribute('tabindex');w.onclick=null}
     const keys=String(next.focus||'').split(/\s+/).map(stem).filter(k=>k.length>=4);
     for(const w of leaf.querySelectorAll('.w')){
       const s=stem(w.textContent);if(s.length<4)continue;
       if(!keys.some(k=>{let n=0;while(n<k.length&&n<s.length&&k[n]===s[n])n++;return n>=Math.max(4,Math.min(k.length,s.length)-2)}))continue;
-      w.classList.add('lead');w.onclick=e=>{e.stopPropagation();onDoor()};
+      w.classList.add('lead');pressable(w);w.onclick=e=>{e.stopPropagation();onDoor()};
     }
   }
   function door(next){
@@ -336,8 +364,10 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   function over(step,at){
     const bitmap=step.image?.bitmap;if(!bitmap||!at)return '';
     if(!step.lights){const c=new OffscreenCanvas(24,24),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bitmap,0,0,24,24);step.lights=x.getImageData(0,0,24,24).data}
-    const i=(Math.min(23,Math.max(0,at[1]*24|0))*24+Math.min(23,Math.max(0,at[0]*24|0)))*4,d=step.lights,lin=v=>(v/255)**2.2;
-    return .2126*lin(d[i])+.7152*lin(d[i+1])+.0722*lin(d[i+2])>.2?'over-light':'over-dark';
+    // The name hangs below its point and to the right: that is where it is read.
+    const d=step.lights,lin=v=>(v/255)**2.2,light=(x,y)=>{const i=(Math.min(23,Math.max(0,y*24|0))*24+Math.min(23,Math.max(0,x*24|0)))*4;return .2126*lin(d[i])+.7152*lin(d[i+1])+.0722*lin(d[i+2])};
+    const reach=innerWidth<innerHeight?.28:.12;let sum=0;for(const k of [0,.5,1])sum+=light(at[0]+reach*k,at[1]+.07);
+    return sum/3>.2?'over-light':'over-dark';
   }
   // Where the pointer is: a name of a graph with no room of its own shows while its part is pointed at.
   let pointer=null;addEventListener('pointermove',e=>{pointer=[e.clientX,e.clientY]},{passive:true});
@@ -411,7 +441,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
         p.node.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px)';
       }
       if(!ok&&now-refitted>400&&p.node.classList.contains('on'))p.rest=now+1600;
-      p.node.classList.toggle('on',ok&&!(p.rest>now));
+      const on=ok&&!(p.rest>now);if(p.node.classList.contains('on')!==on||p.node.inert===on){p.node.classList.toggle('on',on);p.node.inert=!on} // what is not seen is not reached by the keys either
     }
   }
   // Where small coloured words stand, as shares of the page, for the picture to calm behind them.

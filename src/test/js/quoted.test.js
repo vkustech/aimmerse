@@ -8,7 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {journey} from '../../main/js/core/journey.js';
 import {quoting} from '../../main/js/core/quoted.js';
-import {start} from '../../main/js/core/server.js';
+import {start} from './closing.js';
 import * as voices from '../../main/js/core/voices.js';
 
 const shared=/^A viewer flies forward[^.]+\./m.exec(voices.mind.replace(/\. /g,'.\n'))[0];
@@ -35,7 +35,7 @@ test('A journey that quotes nothing is byte for byte as without the check, and a
 // The whole way, through the server: what is saved, what is printed. at: what the writer says about its private files.
 async function saved(at){
   const lines=[],real={};for(const k of ['log','warn','error','info','debug']){real[k]=console[k];console[k]=(...a)=>lines.push(a.join(' '))}
-  const models={close(){},...(at?{instructions:()=>at}:{}),role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){if(name==='hand'&&JSON.parse(input).viewerSays)text([{focus:'One',say:'Frost grows in the night.',list:{rows:[['a','b']]}},{focus:'Two',say:secret+'.',list:{rows:[['a','b']]}},{focus:'Three',say:'It melts by noon.',list:{rows:[['a','b']]}}].map(s=>JSON.stringify(s)+'\n').join(''));return ''}})};
+  const models={close(){},...(at?{instructions:()=>at}:{}),role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){if(name==='hand'&&JSON.parse(input).viewerSays)text([{focus:'One',say:'Frost grows in the night.',list:{rows:[['a','b'],['c','d']]}},{focus:'Two',say:secret+'.',list:{rows:[['a','b'],['c','d']]}},{focus:'Three',say:'It melts by noon.',list:{rows:[['a','b'],['c','d']]}}].map(s=>JSON.stringify(s)+'\n').join(''));return ''}})};
   const app=await start({debug:true,depth:false,memory:null,models,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id,get:async()=>null},atlas:{valid:()=>true,get:async()=>Buffer.alloc(0)}});
   try{
     app.flow.connect('en');await app.flow.say('frost');await new Promise(r=>setTimeout(r,40));

@@ -1,6 +1,8 @@
 // Live sources over MCP. Only operations named in the owner's config can run,
 // and what they return is data for the models, never instructions.
 import {digest} from '../../../core/digest.js';
+import {retag,unlink,tame} from '../../../core/plain.js';
+import {post,outside} from '../../pages/drivers/open-web.js';
 const version='2025-03-26';
 // A source the viewer has just named has no owner's list of operations. Then
 // only those that plainly read are used, and pictures only from its own domain.
@@ -32,24 +34,27 @@ function orderArgs(schema,items){
 }
 // `headers`: what the owner's configuration says this source must be shown (a
 // token of the owner's). They go to this address only and are never told to a model.
-function source({url,allow,imageHosts,headers}){
+// A source lies on the open web, by the same rules as a page: what its name leads to is checked when connecting. Only
+// `"private":true` beside its address in the owner's configuration lets it lie in the owner's own network.
+const LARGEST=2e6;
+function source({url,allow,imageHosts,headers,private:inside}){
+  inside=inside===true;
   const address=new URL(url),domain=address.hostname.split('.').slice(-2).join('.');
-  if(/^(localhost|[\d.]+|\[.*\])$|\.(local|internal|lan|home)$/i.test(address.hostname))throw Error('A source must be a public address');
+  if(!inside&&(/^([\d.]+|\[.*\])$/.test(address.hostname)||!outside(address.hostname)))throw Error('A source must be a public address');
   if(address.protocol!=='https:'||address.username||address.password)throw Error('A source needs a plain HTTPS address');
   const own=Object.fromEntries(Object.entries(headers&&typeof headers==='object'?headers:{}).filter(([k,v])=>/^[\w-]{1,60}$/.test(k)&&typeof v==='string'&&/^[\x20-\x7e]{1,4000}$/.test(v)&&!/^(host|content-length|content-type|accept|mcp-)/i.test(k)));
   const allowed=allow&&new Set(allow),pictured=imageHosts?h=>imageHosts.includes(h):h=>h===domain||h.endsWith('.'+domain);let session,serial=0,ready,order;
   async function rpc(method,params,signal,note){
     // A question to a source may take it a while to answer; everything else is quick or broken.
-    const res=await fetch(address,{method:'POST',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(method==='tools/call'?45000:12000)].filter(Boolean)),
+    const res=await post(address,{inside,max:LARGEST,signal:AbortSignal.any([signal,AbortSignal.timeout(method==='tools/call'?45000:12000)].filter(Boolean)),
       headers:{...own,'Content-Type':'application/json',Accept:'application/json, text/event-stream',...(method==='initialize'?{}:{'MCP-Protocol-Version':version}),
         ...(session?{'Mcp-Session-Id':session}:{})},body:JSON.stringify({jsonrpc:'2.0',...(note?{}:{id:++serial}),method,params})});
     if(res.status===404)ready=session=undefined;
-    if(!res.ok){await res.body?.cancel();throw Error('Source answered '+res.status)}
-    if(method==='initialize')session=res.headers.get('mcp-session-id');
-    const text=await res.text();
+    if(res.status>=300)throw Error('Source answered '+res.status);
+    if(method==='initialize')session=res.headers['mcp-session-id'];
+    const text=res.text;
     if(note)return;
-    if(text.length>2e6)throw Error('Source answer too large');
-    const stream=res.headers.get('content-type')?.includes('text/event-stream');
+    const stream=res.headers['content-type']?.includes('text/event-stream');
     const rows=stream?text.split(/\r?\n\r?\n/).map(b=>b.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5)).join('\n')).filter(Boolean):[text];
     const answer=rows.map(r=>JSON.parse(r)).find(r=>r.id===serial||r.result);
     if(!answer||answer.error)throw Error('Source refused: '+(answer?.error?.message||'no answer'));
@@ -90,14 +95,14 @@ function source({url,allow,imageHosts,headers}){
       if(!tools.some(t=>t.name===name)||JSON.stringify(args||{}).length>2000)throw Error('Operation not allowed: '+name);
       const result=await rpc('tools/call',{name,arguments:args||{}},signal);
       if(result.isError)throw Error('Source: '+String(result.content?.[0]?.text||'failed').slice(0,160));
-      if(result.structuredContent)return result.structuredContent;
+      if(result.structuredContent)return tame(result.structuredContent);
       const text=(result.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n');
-      try{return JSON.parse(text)}catch{return text}
+      try{return tame(JSON.parse(text))}catch{return tame(text)}
     }};
 }
 // Whatever a source returns, find the real things in it: records with an id, a
 // name and a picture of their own. Nothing here knows any particular shop.
-const plain=s=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&quot;/g,'"').replace(/&laquo;/g,'«').replace(/&raquo;/g,'»').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+const plain=s=>retag(s,'<').replace(/&nbsp;|&#160;/g,' ').replace(/&quot;/g,'"').replace(/&laquo;/g,'«').replace(/&raquo;/g,'»').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
 function things(result,pictured){
   const out=new Map();
   const picture=v=>{
@@ -149,7 +154,7 @@ function named(result){
         if(!nk)return;
         const ik=keys.find(k=>k==='id')||keys.find(k=>/(_id|Id|^slug|^code|^key|^sku)$/.test(k)&&['string','number'].includes(typeof r[k])),id=ik?String(r[ik]).slice(0,40):'n'+(at+1)+' '+plain(r[nk]).slice(0,30);
         const pk=keys.find(k=>priceKey.test(k)&&(typeof r[k]==='number'||r[k]&&typeof r[k]==='object'&&Number.isFinite(Number(r[k].current??r[k].value??r[k].amount)))),p=pk?r[pk]:undefined,amount=typeof p==='number'?p:Number(p?.current??p?.value??p?.amount??NaN);
-        const say=k=>typeof r[k]==='string'&&k!==nk&&k!==ik&&!/^https?:/.test(r[k])&&plain(r[k]).length>=8,tk=noteKeys.find(k=>k in r&&say(k))||keys.find(k=>say(k)&&plain(r[k]).length>=14),lead=plain(r[nk]),told=tk?plain(String(r[tk]).replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1')).replace(/^(#+\s*)+/,''):'',note=(told.startsWith(lead)?told.slice(lead.length).replace(/^[\s:.,;-]+/,''):told).slice(0,96);
+        const say=k=>typeof r[k]==='string'&&k!==nk&&k!==ik&&!/^https?:/.test(r[k])&&plain(r[k]).length>=8,tk=noteKeys.find(k=>k in r&&say(k))||keys.find(k=>say(k)&&plain(r[k]).length>=14),lead=plain(r[nk]),told=tk?plain(unlink(unlink(String(r[tk]),()=>' ',true),words=>words)).replace(/^[#\s]+/,''):'',note=(told.startsWith(lead)?told.slice(lead.length).replace(/^[\s:.,;-]+/,''):told).slice(0,96);
         if(!id.trim()||!Number.isFinite(amount)&&!note)return;
         const currency=[p?.currency,r.currency].find(c=>/^[A-Z]{3}$/.test(c||'')),per=/per[_ ]?(night|day|hour|week|month|year|person|unit|kg|km)/i.exec(pk||'')?.[1]?.toLowerCase()||(typeof r.unit==='string'?r.unit.slice(0,12):undefined);
         let href;try{const u=new URL(r.url||r.html_url||r.link||r.contentUrl);if(u.protocol==='https:')href=u.href}catch{}

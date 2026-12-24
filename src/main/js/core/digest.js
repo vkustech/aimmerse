@@ -2,10 +2,11 @@
 // markup go. All its words share one room: a single long text gets nearly all
 // of it, thirty short records all fit, and only when there is too much are
 // texts shortened and lists cut, the texts first.
+import {retag,unlink} from './plain.js';
 const pictureKey=/^(images?|image_?urls?|photos?|pictures?|thumbnails?|thumb|avatars?|avatar_url|icons?|logos?|slug|facets)$/i,addressKey=/^(url|link|href|uri|html_url|content_?url|web_?url|page_?url|source_?url)$/i;
 function digest(result,max=9000){
   // Prose keeps its lines: headings and list marks say what belongs together.
-  const tidy=t=>{t=t.replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/<[^>]*>/g,' ').replace(/[ \t\r]+/g,' ');return (t.length>160?t.replace(/ ?\n ?/g,'\n').replace(/\n{3,}/g,'\n\n'):t.replace(/\s+/g,' ')).trim()};
+  const tidy=t=>{t=retag(unlink(t,()=>' ',true),'<').replace(/[ \t\r]+/g,' ');return (t.length>160?t.replace(/ ?\n ?/g,'\n').replace(/\n{3,}/g,'\n\n'):t.replace(/\s+/g,' ')).trim()};
   const clean=(x,key='',keyed=false)=>{
     if(typeof x==='string'){
       if(/^https?:\/\/\S+$/.test(x))return addressKey.test(key)&&!keyed&&!/\.(webp|jpe?g|png|gif|svg|ico)(\?|$)/i.test(x)&&x.length<300?x:undefined;

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {service,shelf,gallery,article,about,counting,measure} from '../../main/js/extensions/pictures/index.js';
+import {service,shelf,article,about,counting,measure} from '../../main/js/extensions/pictures/index.js';
+import {gallery,reachable} from './closing.js';
 const answer=(body,status=200,head={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json',...head}});
 async function fetching(reply,run){const real=globalThis.fetch,seen=[];globalThis.fetch=async(u,o)=>{seen.push([String(u),o]);return reply(String(u),seen.length)};try{return await run(seen)}finally{globalThis.fetch=real}}
 test('an overloaded service is not an empty one',()=>fetching(()=>answer({error:{code:'cirrussearch-too-busy-error'}}),async seen=>{
@@ -23,6 +24,20 @@ test('every Flow on this computer keeps one count, on disk',()=>fetching(()=>ans
     assert.equal(seen.length,2,'a second Flow, or the same one restarted, knows the minute is used up');
     assert.equal(fs.readFileSync(join(dir,'twin.log'),'utf8').trim().split('\n').length,2);
   }finally{counting(null);fs.rmSync(dir,{recursive:true,force:true})}
+}));
+test('the count is kept in the data folder, private, and a link planted in its place is replaced, not followed',()=>fetching(()=>answer({ok:1}),async()=>{
+  gallery({book:'/dev/null/never.json'}).close();
+  const dir=join(process.env.AIMMERSE_HOME,'asked'),log=join(dir,'planted.log'),theirs=join(fs.mkdtempSync(join(tmpdir(),'flow-theirs-')),'diary.txt'),lines=()=>fs.readFileSync(log,'utf8').trim().split('\n').length;
+  try{
+    fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(theirs,'p '+(Date.now()+60000)+'\nmine\n');const was=fs.readFileSync(theirs,'utf8');fs.symlinkSync(theirs,log);
+    const a=service('Planted',0,undefined,()=>9,{shared:true}),b=service('Planted',0,undefined,()=>9,{shared:true});
+    await a('https://a.example/1',AbortSignal.timeout(2000));
+    assert.equal(fs.readFileSync(theirs,'utf8'),was,'what the link led to is as it was, and its pause was not believed');
+    const now=fs.lstatSync(log);assert.ok(now.isFile()&&!now.isSymbolicLink());if(process.platform!=='win32')assert.equal(now.mode&0o777,0o600);
+    await b('https://a.example/2');assert.equal(lines(),2,'two of them share it');
+    // Grown long, it is written anew by the same rule, and leaves nothing beside it.
+    fs.appendFileSync(log,'t 1\n'.repeat(500));await a('https://a.example/3');assert.equal(lines(),3);assert.deepEqual(fs.readdirSync(dir).filter(f=>f.endsWith('.part')),[]);
+  }finally{counting(null);for(const d of [dir,join(theirs,'..')])fs.rmSync(d,{recursive:true,force:true})}
 }));
 test('a naturalist\'s photograph only for the very creature asked for',()=>fetching(()=>answer({results:[
   {taxon:{preferred_common_name:'Painted Oil-digger-Cuckoo',name:'Oil cuckoo'},uri:'https://www.inaturalist.org/observations/1',photos:[{url:'https://inaturalist-open-data.s3.amazonaws.com/photos/1/square.jpg',license_code:'cc-by',attribution:'(c) A'}]},
@@ -91,7 +106,7 @@ function editions({width=368,own={ru:{width:2000,height:1474}}}={}){
 }
 const asked=seen=>seen.map(([u])=>new URL(u)).filter(u=>u.searchParams.get('prop')==='pageimages').map(u=>u.host.split('.')[0]);
 test('a small copy of a work is replaced by a larger one of another edition, credited there, and asked for once',()=>fetching(editions(),async seen=>{
-  const g=gallery({book:'/dev/null/never.json',keys:{contact:'https://example.org/flow'},count:false});
+  const g=gallery({book:'/dev/null/never.json',reach:reachable('https://example.org/flow'),count:false});
   try{
     const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'en');
     assert.equal(a.image.url,'https://upload.wikimedia.org/wikipedia/ru/d/dd/The_Persistence_of_Memory.jpg');assert.equal(a.image.w,2000);
@@ -103,7 +118,7 @@ test('a small copy of a work is replaced by a larger one of another edition, cre
 }));
 test('editions without a larger copy change nothing, at most three are asked, the viewer\'s own first; a large copy asks none',async()=>{
   await fetching(editions({own:{de:{width:400,height:300},it:{width:3000,height:2200}}}),async seen=>{
-    const g=gallery({book:'/dev/null/never.json',keys:{contact:'https://example.org/flow'},count:false});
+    const g=gallery({book:'/dev/null/never.json',reach:reachable('https://example.org/flow'),count:false});
     try{
       const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'es');
       assert.match(a.image.url,/wikipedia\/en\//,'no image, or a smaller one, changes nothing');assert.equal(a.image.href,undefined);
@@ -111,7 +126,7 @@ test('editions without a larger copy change nothing, at most three are asked, th
     }finally{g.close()}
   });
   await fetching(editions({width:1800}),async seen=>{
-    const g=gallery({book:'/dev/null/never.json',keys:{contact:'https://example.org/flow'},count:false});
+    const g=gallery({book:'/dev/null/never.json',reach:reachable('https://example.org/flow'),count:false});
     try{
       const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'ru');
       assert.match(a.image.url,/wikipedia\/en\//);assert.ok(!seen.some(([u])=>/langlinks|pageimages&/.test(u)||!/en\.wikipedia/.test(u)),'a large copy asks no other edition: '+seen.map(([u])=>u).join(' '));
@@ -124,7 +139,7 @@ test('when the library rests, the encyclopedia shows its articles',()=>fetching(
   if(/pageimages/.test(u))return answer({query:{pages:{1:{index:1,title:'Snowflake',pageimage:'Snowflake_(lumehelves).jpg',original:{source:'https://upload.wikimedia.org/a/b/Snowflake.jpg',width:1400,height:1000}},2:{index:2,title:'Map of snow',pageimage:'Snow_map.jpg',original:{source:'https://upload.wikimedia.org/a/b/Map.jpg',width:1400,height:1000}},3:{index:3,title:'Elsewhere',pageimage:'x.jpg',original:{source:'https://evil.example/x.jpg',width:1400,height:1000}}}}});
   return answer({results:[]});
 },async seen=>{
-  const g=gallery({book:'/dev/null/never.json',keys:{contact:'https://example.org/flow'},count:false});
+  const g=gallery({book:'/dev/null/never.json',reach:reachable('https://example.org/flow'),count:false});
   try{const list=await g.search('snow crystal',AbortSignal.timeout(9000),1);assert.deepEqual(list.map(p=>p.title),['Snowflake: Snowflake (lumehelves)']);assert.ok(seen.filter(([u])=>/wiki/.test(u)).every(([,o])=>/example\.org\/flow/.test(o.headers['User-Agent'])),'the contact is named when the owner gave one');assert.ok(seen.filter(([u])=>!/wiki/.test(u)).every(([,o])=>!/example\.org/.test(o.headers['User-Agent']||'')),'and only to Wikimedia')}finally{g.close()}
 }));
 test('photographs found before are remembered by their titles',()=>{

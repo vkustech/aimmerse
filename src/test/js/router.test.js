@@ -4,10 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import {clientName} from '../../main/js/core/contact.js';
 import path from 'node:path';
 import http from 'node:http';
 import {once} from 'node:events';
 import {models} from '../../main/js/extensions/writers/drivers/api.js';
+import {closing} from './closing.js';
 
 // A stand-in endpoint: it remembers what it was asked and answers as `reply` says.
 async function endpoint(reply){
@@ -17,7 +19,7 @@ async function endpoint(reply){
     const seen={method:req.method,path:req.url,auth:req.headers.authorization,extra:req.headers['x-team'],agent:req.headers['user-agent'],body:raw?JSON.parse(raw):null};asked.push(seen);
     await reply(seen,res,asked.length);
   });
-  server.listen(0,'127.0.0.1');await once(server,'listening');
+  closing(server).listen(0,'127.0.0.1');await once(server,'listening');
   return {url:'http://127.0.0.1:'+server.address().port+'/v1',asked,close:()=>new Promise(r=>server.close(r))};
 }
 const stream=(res,pieces,usage)=>{res.writeHead(200,{'Content-Type':'text/event-stream'});for(const p of pieces)res.write('data: '+JSON.stringify({choices:[{delta:{content:p}}]})+'\n\n');if(usage)res.write('data: '+JSON.stringify({choices:[],usage})+'\n\n');res.end('data: [DONE]\n\n')};
@@ -35,9 +37,9 @@ test('An endpoint of the owner\'s choice is asked as the OpenAI chat API wants, 
     assert.equal(first.body.model,'big/writer','a name from another service means the owner\'s usual writer');
     assert.deepEqual(first.body.messages,[{role:'system',content:'You write.'},{role:'user',content:'First'}]);assert.equal(first.body.stream,true);
     assert.ok(!('reasoning_effort' in first.body)&&!('max_tokens' in first.body),'nothing is sent that an endpoint might not take');
-    // The runtime names itself as the agent ("node"); a user of that very name is no leak.
+    // The agent is the name of this program and its runtime; a user named like one of them is no leak.
     const {agent,...sent}=first,me=os.userInfo().username;
-    assert.ok(!JSON.stringify(sent).includes(me)&&!JSON.stringify(first).includes(os.homedir())&&(agent==='node'||!String(agent).includes(me)),'something about this computer was sent');
+    assert.ok(!JSON.stringify(sent).includes(me)&&!JSON.stringify(first).includes(os.homedir())&&agent===clientName(),'something about this computer was sent');
     // A picture goes as the picture itself; a lasting role remembers the words, not the picture.
     await hand.ask([{type:'text',text:'Look'},{type:'localImage',path:picture}]);
     const second=e.asked[1].body.messages;

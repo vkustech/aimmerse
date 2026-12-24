@@ -2,8 +2,7 @@ import './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {screenOf,paceOf} from '../../main/js/core/viewer.js';
-import {channel} from '../../main/js/core/channel.js';
-import {start} from '../../main/js/core/server.js';
+import {channel,start} from './closing.js';
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 
 test('The screen is told to the writers only in known words and clamped numbers; anything else is dropped',()=>{

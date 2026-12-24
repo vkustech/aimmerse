@@ -4,20 +4,23 @@ import {join,extname,dirname} from 'node:path';
 import {homedir} from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
+import {pipeline} from 'node:stream/promises';
 import {home} from './home.js';
 import {outliner,download as fetchModel} from '../extensions/looks/index.js';
-import {journey,slug} from './journey.js';
+import {journey,slug,policy} from './journey.js';
 import {quoting} from './quoted.js';
 import {tiles} from '../extensions/maps/index.js';
 import {guard} from './net.js';
 import {codex as codexWriter,anthropic} from '../extensions/writers/index.js';
 const {models:codex}=codexWriter,{models:claude}=anthropic;
-import {gallery,measure} from '../extensions/pictures/index.js';
+import {gallery,measure,rangeOf} from '../extensions/pictures/index.js';
 import {source as openSource} from '../extensions/live/index.js';
 import {configure,tableWith} from './entrypoints.js';
 import {extensionsOf,load} from './extensions.js';
 import {channel} from './channel.js';
 import * as reserve from './reserve.js';
+import {contactOf} from './contact.js';
+import * as languages from './languages.js';
 import {helpers} from '../extensions/builders/drivers/shape.js';
 import {coloursSource} from './look.js';
 import {library as solidLibrary} from '../extensions/builders/drivers/solids.js';
@@ -36,7 +39,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   // The owner's drivers of code, when nobody loaded them yet (aimmerse loads them before it starts this); configDir: where the configuration lies.
   const loaded=reach&&extensions?{drivers:[],declares:[]}:await load(config.extensions,{from:configDir??process.cwd()});
   for(const why of loaded.refused||[])console.error('A driver is left out: '+why);
-  reach??=configure(config.entrypoints,tableWith(loaded.declares));
+  reach??=configure(config.entrypoints,tableWith(loaded.declares),{contact:contactOf(config)});
   // The abilities of the engine and their drivers, with the owner's "extensions"; the writer may tweak them per run.
   extensions??=extensionsOf(reach,config.extensions,{loaded});
   // Where a kept journey goes: the folder given, $AIMMERSE_DOWNLOADS, or the usual Downloads.
@@ -113,7 +116,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   const emptied=folder=>{try{for(const f of fs.readdirSync(folder))try{if(fs.statSync(join(folder,f)).isFile())fs.rmSync(join(folder,f),{force:true})}catch{}}catch{}};
   const setup=()=>{
     const now=flow.snapshot().look,spent=models.usage?.()||null;
-    return {version,llm,models:{writer:names.mind||names.hand||known.writer,eye:names.eye||known.eye,writers:known.writers,eyes:known.eyes},look:{theme:now.theme==='light'?'light':'dark',textSize:now.textSize||1},
+    return {version,llm,language:tongue.get(),models:{writer:names.mind||names.hand||known.writer,eye:names.eye||known.eye,writers:known.writers,eyes:known.eyes},look:{theme:now.theme==='light'?'light':'dark',textSize:now.textSize||1},
       usage:spent&&{since,calls:spent.calls,input:spent.input,output:spent.output,writers:['mind','hand','shape','build','fix'].reduce((s,k)=>{const r=spent.roles[k];return r?{calls:s.calls+r.calls,input:s.input+r.input,output:s.output+r.output}:s},{calls:0,input:0,output:0})},
       cache:{pictures:(([a,b])=>({files:a.files,bytes:a.bytes+b.bytes}))([sizeOf(home('files')),sizeOf(home('depth'))]),maps:sizeOf(home('tiles')),folder:home().replace(homedir(),'~')}};
   };
@@ -151,6 +154,8 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   // How the screen looks is the viewer's, and is kept beside the last steps.
   const looks=memory&&join(dirname(memory),'look.json');let look;
   try{look=looks&&JSON.parse(fs.readFileSync(looks,'utf8'))}catch{}
+  // So is the language of the page, once the viewer has chosen one.
+  const tongue=languages.keeper(memory&&join(dirname(memory),'language.json'));
   const flow=channel({models,pictures,publish,source,info,debug,names,look,references:config.references,openSource:opened,transit,reach,extensions});
   // The next visit opens with what was ready and never seen, instead of on an empty screen (reserve.js).
   // Which of them come back is known when the first page says its language; until then the file is left as it is.
@@ -164,22 +169,22 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   }
   function reopen(language){
     if(!memory||rest)return;
-    const kept=reserve.unpack(reserve.read(memory),{version,language:language?.slice(0,2)==='ru'?'ru':'en',adopt:a=>pictures.adopt(a),stored:a=>pictures.stored?.(a)??true});rest=kept.rest;
+    const kept=reserve.unpack(reserve.read(memory),{version,language:languages.known(language?.slice(0,2))?language.slice(0,2):'en',adopt:a=>pictures.adopt(a),stored:a=>pictures.stored?.(a)??true});rest=kept.rest;
     // With a first line given, that line is the start: what was kept gives way to it, as to any line.
     if(!first)flow.restore(kept);
   }
   let origin;
   async function handle(req,res){
     const end=status=>res.writeHead(status).end();
+    res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');
     if(req.headers.host!==origin.slice(7))return end(404);
-    // Typing the bare address opens the channel. Other sites get nothing.
-    if(req.url==='/'&&req.method==='GET'&&req.headers['sec-fetch-dest']==='document'&&['none','same-origin'].includes(req.headers['sec-fetch-site']))
-      return res.writeHead(302,{Location:prefix,'Cache-Control':'no-store'}).end();
+    // The bare address never tells the private one: any program of any account here can ask, with whatever headers.
+    if(req.url==='/'&&req.method==='GET')return res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}).end('Use the address printed in the terminal.\n');
     if(!req.url.startsWith(prefix))return end(404);
     const url=new URL(req.url,origin),path=url.pathname.slice(prefix.length);
     // Dots in an address may lead out of the private path: nothing is there.
     if(!url.pathname.startsWith(prefix))return end(404);
-    res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Cache-Control','no-store');
     // The page compiles one thing itself, the outline model's runtime, and only from this server.
     res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     // Everything the page loads comes from here, so it may be kept apart from other sites: that lets the model use several threads.
@@ -190,10 +195,10 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
       if(path.startsWith('cut/')){const part=outline.file(path.slice(4));return part?res.writeHead(200,{'Content-Type':part.type,'Content-Length':part.data.length,'Cache-Control':'private, max-age=86400'}).end(part.data):end(404)}
       if(path==='live'){
         res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8'});
-        const lang=/^[a-z]{2}(-[A-Z]{2})?$/.test(url.searchParams.get('lang')||'')?url.searchParams.get('lang'):undefined;reopen(lang);
+        const lang=tongue.get()||(/^[a-z]{2}(-[A-Z]{2})?$/.test(url.searchParams.get('lang')||'')?url.searchParams.get('lang'):undefined);reopen(lang);
         clients.add(res);res.on('error',()=>{});
         res.on('close',()=>{clients.delete(res);if(!clients.size)flow.disconnect()});
-        write(res,'hello',{...flow.snapshot(),build,cut,depth:relief});
+        write(res,'hello',{...flow.snapshot(),build,cut,depth:relief,language:tongue.get()});
         if(clients.size===1)flow.connect(lang,{quiet:!!first});
         // A prompt given on the command line is said once, when the first viewer is there to see the answer.
         if(first){const text=first;first=null;flow.say(text)}
@@ -206,10 +211,31 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
         const data=await atlas.get(kind,z,x,y);asked.add(path);if(asked.size>900)asked.delete(asked.values().next().value);
         return res.writeHead(200,{'Content-Type':kind==='relief'?'image/png':'application/octet-stream','Content-Length':data.length,'Cache-Control':'private, max-age=86400'}).end(data);
       }
-      const photo=/^photo\/([\w-]{6,60})(\/mask|\/large|\/depth)?$/.exec(path);
+      // The film of a picture that has one, by the ranges a video element asks for, straight from the disk. One that cannot be
+      // had is told with the reason: 404 there is none, 503 its host asked for a pause (Retry-After), 502 it did not come.
+      const film=/^photo\/([\w-]{6,60})\/film$/.exec(path)?.[1];
+      if(film){
+        const plain=(status,why,head={})=>res.writeHead(status,{'Content-Type':'application/json',...head}).end(JSON.stringify({film:null,why}));
+        let got,from;try{if(typeof pictures.film!=='function')return plain(404,'There are no films');got=await pictures.film(film);from=await fs.promises.open(got.file)}
+        catch(error){return plain(error.status||502,error.status?error.message:'The film cannot be read',error.seconds?{'Retry-After':String(error.seconds)}:{})}
+        const range=rangeOf(req.headers.range,got.bytes);
+        if(range===false){await from.close();return res.writeHead(416,{'Content-Range':'bytes */'+got.bytes}).end()}
+        const {start,end}=range||{start:0,end:got.bytes-1};
+        res.writeHead(range?206:200,{'Content-Type':got.type,'Content-Length':end-start+1,'Accept-Ranges':'bytes','Cache-Control':'private, max-age=3600',...(range?{'Content-Range':'bytes '+start+'-'+end+'/'+got.bytes}:{})});
+        // The viewer may leave in the middle of it: the file is closed all the same.
+        return pipeline(from.createReadStream({start,end}),res).catch(()=>{});
+      }
+      const photo=/^photo\/([\w-]{6,60})(\/mask|\/large|\/close|\/depth)?$/.exec(path);
       if(photo?.[2]==='/depth'){const data=pictures.flat?.(photo[1])?null:depthOf(photo[1]);return data?res.writeHead(200,{'Content-Type':'image/png','Content-Length':data.length,'Cache-Control':'private, max-age=3600'}).end(data):end(204)}
       if(photo){
         const v=(url.searchParams.get('part')||'').split(',').map(Number),area=v.length===4&&v.every(n=>n>=0&&n<=1)&&v[2]>.02&&v[3]>.02?v:undefined;
+        // A close view: ?part=x,y,w,h in shares of the picture, &long= the pixels its long side takes on the screen. The file is
+        // that part itself or a larger copy that holds it: x-part says where in the file it lies, x-long its real pixels.
+        if(photo[2]==='/close'){
+          if(!area||area[0]+area[2]>1.001||area[1]+area[3]>1.001||typeof pictures.view!=='function')return end(400);
+          const view=await pictures.view(photo[1],area,Number(url.searchParams.get('long'))||undefined);if(!view)return end(404);
+          return res.writeHead(200,{'Content-Type':view.type,'Content-Length':view.data.length,'X-Part':view.part.join(','),'X-Long':view.long,'Cache-Control':'private, max-age=3600'}).end(view.data);
+        }
         const file=await (photo[2]==='/mask'?pictures.mask(photo[1],area):photo[2]==='/large'?pictures.large(photo[1]):pictures.get(photo[1]));
         // A picture without an outline of its own is an ordinary answer, not a failure.
         if(!file)return end(photo[2]==='/mask'?204:404);
@@ -218,9 +244,13 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
       // A saved journey, to look at: a page that carries its own scripts, so it gets rules of its own and may reach nothing.
       // A name in another alphabet arrives encoded in the address; it is read as written.
       const journeyed=/^journey\//.test(path)&&(()=>{try{return decodeURIComponent(path)}catch{return ''}})();
-      if(journeyed&&/^journey\/[\p{L}\p{N}-]{1,80}\.html$/u.test(journeyed)){
+      if(journeyed&&/^journey\/[\p{L}\p{N}\p{M}-]{1,80}\.html$/u.test(journeyed)){
         let saved;try{saved=fs.readFileSync(join(home('journeys'),journeyed.slice(8)))}catch{return end(404)}
-        res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; connect-src blob: data:; base-uri 'none'; form-action 'none'");
+        // Sandboxed, it has an origin of its own that is nobody's: a script in it could neither read the channel nor speak as
+        // the viewer, though it came from this very address. Its links open as ordinary pages. A sandboxed page may not ask
+        // to be kept apart from others (Cross-Origin-Opener-Policy): a browser refuses to open one that does.
+        res.setHeader('Content-Security-Policy',policy("'unsafe-inline'")+"; frame-ancestors 'none'; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox");
+        res.removeHeader('Cross-Origin-Opener-Policy');res.removeHeader('Cross-Origin-Embedder-Policy');
         return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(saved);
       }
       const name=path||'index.html';
@@ -236,6 +266,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     if(path==='setup'){
       const id=v=>typeof v==='string'&&/^[\w.:/-]{2,80}$/.test(v)?v:undefined;
       if(body.theme==='dark'||body.theme==='light'||Number.isFinite(body.textSize))flow.relook({...(body.theme?{theme:body.theme}:{}),...(Number.isFinite(body.textSize)?{textSize:body.textSize}:{})});
+      tongue.set(body.language);
       if(id(body.writer)||id(body.eye)){if(id(body.writer))names.mind=names.hand=body.writer;if(id(body.eye))names.eye=body.eye;flow.retune()}
       if(body.clear==='pictures'){emptied(home('files'));emptied(home('depth'));depths.clear()}
       if(body.clear==='maps')emptied(home('tiles'));
@@ -259,18 +290,19 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
       const made=await journey({steps,...(quotes?{quotes}:{}),look:flow.snapshot().look,pictures:{get:id=>pictures.get(id),mask:(id,part)=>pictures.mask?.(id,part),depth:id=>{const data=depthOf(id);return data?{data}:null}},own:prepared.map(k=>{try{return new URL(k.url).host}catch{return ''}}).filter(Boolean),language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
         tile:p=>{const [,kind,z,x,y]=p.split('/');return atlas.get(kind,+z,+x,+y)},read:name=>name==='journey.js'||name==='scene.js'?fs.readFileSync(join(webapp,name),'utf8'):served(name)});
       if(made.quoted)console.error((made.quoted>1?made.quoted+' scenes were':'A scene was')+' left out of the saved journey: '+(made.quoted>1?'they':'it')+' quoted your private Codex instructions.');
+      if(made.lost.length)console.error((made.lost.length>1?made.lost.length+' scenes were':'A scene was')+' left out of the saved journey: '+(made.lost.length>1?'their pictures are':'its picture is')+' no longer kept. '+made.lost.join('; '));
       if(!made.scenes)return end(409);
       // The name says what it is about, not when it was saved: the file travels to other people.
       const folder=home('journeys');fs.mkdirSync(folder,{recursive:true});
       const name=free(folder,slug(made.title));fs.writeFileSync(join(folder,name),made.html,{flag:'wx'});
       if(debug)console.log('journey saved:',name,made.scenes,'scenes,',Math.round(made.html.length/1e5)/10,'MB');
-      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({name,file:join(folder,name).replace(homedir(),'~'),scenes:made.scenes,left:made.left,bytes:Buffer.byteLength(made.html)}));
+      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({name,file:join(folder,name).replace(homedir(),'~'),scenes:made.scenes,left:made.left,lost:made.lost,bytes:Buffer.byteLength(made.html)}));
     }
     // A saved journey put into the viewer's downloads folder by the server itself: a browser download would write the
     // address it came from (this server's private prefix and port) into the file's metadata.
     if(path==='journey/keep'){
       const name=typeof body.name==='string'?body.name:'';
-      if(!/^[\p{L}\p{N}-]+\.html$/u.test(name)||name.length>90)return end(400);
+      if(!/^[\p{L}\p{N}\p{M}-]+\.html$/u.test(name)||name.length>90)return end(400);
       const from=join(home('journeys'),name);if(!fs.existsSync(from))return end(404);
       const into=downloads();
       try{if(!fs.statSync(into).isDirectory())return end(409);fs.accessSync(into,fs.constants.W_OK)}catch{return end(409)}

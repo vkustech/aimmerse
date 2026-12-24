@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {start} from '../../main/js/core/server.js';
+import {start} from './closing.js';
 import {pack,unpack,write,read} from '../../main/js/core/reserve.js';
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms)),day=864e5;
 const scene=(id,more={})=>({id,focus:'F'+id,say:'Sentence number '+id+'.',made:Date.now(),done:true,photo:{id:'photo'+id,title:'T'},...more});

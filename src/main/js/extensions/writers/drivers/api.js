@@ -3,6 +3,7 @@
 // address, the key and the names of the models are the owner's; nothing else
 // about them or this computer is sent. A lasting role keeps its conversation.
 import fs from 'node:fs';
+import {clientName} from '../../../core/contact.js';
 
 const writers=new Set(['mind','hand','shape','build','fix']);
 function picture(path){
@@ -34,7 +35,7 @@ function models({url,key,writer,eye,web,headers={},effort=false,debug=false,fetc
   let closed=false,counted=true;
   const spent={calls:0,input:0,output:0,roles:{}};
   const count=(name,usage)=>{const r=spent.roles[name]??={calls:0,input:0,output:0},i=usage?.prompt_tokens||0,o=usage?.completion_tokens||0;r.calls++;r.input+=i;r.output+=o;spent.calls++;spent.input+=i;spent.output+=o};
-  const head=()=>({'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{}),...headers});
+  const named=Object.keys(headers).some(k=>k.toLowerCase()==='user-agent'),head=()=>({...(named?{}:{'User-Agent':clientName()}),'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{}),...headers});
   const refused=async res=>{let said='';try{const body=await res.text();try{const j=JSON.parse(body);said=j.error?.message||j.message||j.error||body}catch{said=body}}catch{}return Error(host+' answered '+res.status+(plain(said)?': '+plain(typeof said==='string'?said:JSON.stringify(said)):''))};
   function role({name,model:named,effort:wanted='low',system,lasting=false,limit=14,web:searches=false}){
     // The owner's choice for this part, as the endpoint names it; a name from another service means "the usual one".

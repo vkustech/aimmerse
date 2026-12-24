@@ -1,7 +1,7 @@
 'use strict';
 // The thin rule under the input is the axis of exchange. Below it hangs what
 // really moved in the last twelve seconds: data received, and models writing.
-function makeLine(canvas,doing,ahead,words){
+function makeLine(canvas,doing,ahead,words,aloud){
   const ctx=canvas.getContext('2d'),span=12000,slots=152,slot=span/slots;
   let bars=[],roles=new Map(),link=true,held=false,reserve=[],shown='',since=-1e4;
   function mark(kind,bytes){
@@ -40,6 +40,8 @@ function makeLine(canvas,doing,ahead,words){
     if(text!==shown&&(now-since>1200||!link||held)){
       doing.textContent=shown=text;since=now;
       doing.parentElement.toggleAttribute('data-trouble',trouble&&text!==words.unpictured);
+      // Spoken aloud only when it is news to act on; the work of the flow goes on in silence.
+      const news=!link||held||trouble||text===words.unpictured?text:'';if(aloud&&aloud.textContent!==news)aloud.textContent=news;
     }
     const n=reserve.filter(Boolean).length,label=reserve.length?words.ahead(n,reserve.length-n):'';
     if(ahead.textContent!==label)ahead.textContent=label;

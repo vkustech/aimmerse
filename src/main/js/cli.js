@@ -12,6 +12,8 @@ import {split} from './core/args.js';
 import {dirname,resolve} from 'node:path';
 import {configure,tableWith} from './core/entrypoints.js';
 import {extensionsOf,load} from './core/extensions.js';
+import {home} from './core/home.js';
+import {contactOf} from './core/contact.js';
 
 const usage=`Usage: aimmerse [options] [prompt]
 
@@ -38,13 +40,20 @@ Options:
   --web-model <id> with api: a model of the endpoint that searches the web by
                    itself. Without one nothing is searched; pages, pictures
                    and sources are read directly all the same
+  --open-codex-threads
+                   with codex: write even if the installed Codex cannot close
+                   its tools. The writers read the open web, and can then reach
+                   your Codex tools and MCP servers and read your files; a page
+                   may try to make them do so. Without this option the start
+                   stops instead
   --port <n>       port on 127.0.0.1 (default 4319, or a free one if taken)
   --config <file>  JSON configuration: a live source, keys, references,
                    models: {"mind":id,"hand":id,"eye":id},
                    api: {"url":...,"key":...,"web":id,"headers":{...}},
                    sources: [{"url":"https://.../mcp","headers":{...}}] are
                    MCP sources prepared with their access; the viewer opens
-                   one by naming its address; entrypoints: see below
+                   one by naming its address ("private":true lets one lie in
+                   your own network); entrypoints: see below
   --data <dir>     where it keeps what it learns
                    (default $AIMMERSE_HOME or ~/.cache/aimmerse)
   --downloads <dir>
@@ -75,15 +84,18 @@ facts, places, pages, maps, transit, weather): {"pictures":{"prefer":[...],
 sets their knobs, and with "lock" keeps the writer from changing them; an
 entry with "for" brings a declared driver of the owner's own; "bring":"off"
 refuses drivers the writer would bring for a session ("session", the default).
-A driver of the owner's own code: {"for":"pictures|facts|places","kind":"code"
-or "library","module":"./my-driver.js"} (a path from the configuration's
-folder, an absolute path or a package name). It exports id, kind, declares
-and calls, and asks only the hosts it declares; a wrong one is left out.
+A driver of the owner's own code: {"for":"<ability>","kind":"code" or
+"library","module":"./my-driver.js"}, for any of these abilities (and data):
+the module is a path from the configuration's folder, an absolute path or a
+package name. It exports id, kind, declares and calls. The fetch it is handed
+asks only the hosts it declares; it is a program of yours all the same, and
+runs with your rights. A wrong one is left out.
 
 Subjects are lifted off their backgrounds by macOS itself. On other systems a
 small open model does it in the browser; it is fetched once (20 MB) into the
 data folder. AIMMERSE_CUT=off does without, AIMMERSE_CUT=model uses the model
-on macOS too. GITHUB_TOKEN, if set, lifts GitHub's hourly reading limit.
+on macOS too. GITHUB_TOKEN, if set, lifts GitHub's hourly reading limit; it is
+sent only for a GitHub address you type yourself.
 
 Photographs get their depth from a second small open model that runs in the
 browser. It is fetched once (27 MB from huggingface.co, and its runtime, 15 MB
@@ -115,13 +127,15 @@ function unread(file,error,source){
 }
 async function main(argv=process.argv.slice(2)){
   let values;
-  const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},downloads:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},depth:{type:'boolean',default:true},api:{type:'string'},'web-model':{type:'string'},open:{type:'boolean',default:true},debug:{type:'boolean'},sources:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
+  const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},downloads:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},depth:{type:'boolean',default:true},api:{type:'string'},'open-codex-threads':{type:'boolean'},'web-model':{type:'string'},open:{type:'boolean',default:true},debug:{type:'boolean'},sources:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
   // Options come first; what follows them is the first thing said to the channel.
   const {head,prompt}=split(argv,options);
   try{({values}=parseArgs({args:head,allowNegative:true,options}))}
   catch(error){console.error(error.message.split(/\n|\. /)[0].replace(/\.$/,'')+'. aimmerse --help lists the options; a prompt that begins with a dash goes after --');return 2}
   if(values.help){console.log(usage);return 0}
   if(values.version){console.log(JSON.parse(fs.readFileSync(new URL('../../../package.json',import.meta.url),'utf8')).version);return 0}
+  // Whatever is written from here on, by any part or program started here, is the owner's alone (see core/home.js).
+  process.umask(0o077);if(values.data)home.use(values.data);
   const wanted=values.port===undefined?4319:Number(values.port);
   if(!Number.isInteger(wanted)||wanted<0||wanted>65535){console.error('--port must be a number from 0 to 65535');return 2}
   let config={};
@@ -131,8 +145,8 @@ async function main(argv=process.argv.slice(2)){
   // The owner's drivers of code load first: one that is wrong is refused with its reason, and the rest go on.
   const loaded=await load(config.extensions,{from:values.config?dirname(resolve(values.config)):process.cwd()});
   for(const why of loaded.refused)console.error('A driver is left out: '+why);
-  let reach,extensions;try{reach=configure(config.entrypoints,tableWith(loaded.declares));extensions=extensionsOf(reach,config.extensions,{loaded})}catch(error){console.error('The configuration '+values.config+': '+error.message);return 2}
-  if(values.sources){console.log(reach.describe()+'\n\n'+extensions.describe());return 0}
+  let reach,extensions;try{reach=configure(config.entrypoints,tableWith(loaded.declares),{contact:contactOf(config)});extensions=extensionsOf(reach,config.extensions,{loaded})}catch(error){console.error('The configuration '+values.config+': '+error.message);return 2}
+  if(values.sources){console.log(reach.describe()+'\n\n'+extensions.describe()+'\n\n'+reach.contacting());return 0}
   // What happens is told here, line by line, unless asked to be quiet.
   const log=!values.quiet;
   if(log)for(const name of ['log','warn']){const say=console[name].bind(console);console[name]=(...a)=>say(new Date().toTimeString().slice(0,8),...a)}
@@ -147,7 +161,7 @@ async function main(argv=process.argv.slice(2)){
   // Without a writer nothing can be written: check it before going on air.
   let models;
   const refused=error=>{console.error(error.message);models.close();return 1};
-  if(values.llm==='codex'){models=codex.models({debug:log});try{await models.check()}catch(error){return refused(error)}}
+  if(values.llm==='codex'){models=codex.models({debug:log,open:values['open-codex-threads']===true});try{await models.check()}catch(error){return refused(error)}}
   if(values.llm==='api'){
     const api=config.api&&typeof config.api==='object'?config.api:{},url=values.api||api.url||process.env.AIMMERSE_API_URL;
     if(!url){console.error('--llm api needs the address of the endpoint: --api <url>, or AIMMERSE_API_URL');return 2}

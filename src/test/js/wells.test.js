@@ -3,10 +3,11 @@
 import './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {gallery} from '../../main/js/extensions/pictures/index.js';
+import {gallery,reachable} from './closing.js';
+import {quick,within} from './clock.js';
 import {creator} from '../../main/js/core/plain.js';
 const answer=body=>new Response(JSON.stringify(body),{status:200,headers:{'content-type':'application/json'}});
-async function fetching(reply,run){const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{const url=new URL(String(u));seen.push(url);return reply(url)};try{return await run(seen)}finally{globalThis.fetch=real}}
+async function fetching(reply,run){const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{const url=new URL(String(u));seen.push(url);return reply(url)};try{return await quick(()=>run(seen))}finally{globalThis.fetch=real}}
 const file=(name,{w=4000,h=3000,artist='<a href="//commons.wikimedia.org/wiki/User:Ann">Ann Bell</a>',cats='',mime='image/jpeg',index}={})=>({title:'File:'+name,index,imageinfo:[{width:w,height:h,mime,thumburl:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/'+encodeURIComponent(name.replaceAll(' ','_'))+'/1920px-'+encodeURIComponent(name.replaceAll(' ','_')),thumbwidth:1920,thumbheight:Math.round(1920*h/w),url:'https://upload.wikimedia.org/wikipedia/commons/a/ab/x.jpg',descriptionurl:'https://commons.wikimedia.org/wiki/File:'+name,
   extmetadata:{Artist:{value:artist},LicenseShortName:{value:'CC BY-SA 4.0'},Categories:{value:cats}}}]});
 const files=list=>({query:{pages:Object.fromEntries(list.map((f,i)=>[i+1,f]))}});
@@ -17,13 +18,13 @@ const world=(articles,known,found=[])=>u=>{
   if(/wikipedia/.test(u.host)&&q.get('titles'))return answer({query:{pages:Object.fromEntries([...titles.filter(t=>articles[t]).map((t,i)=>({pageid:i+1,title:t,extract:t+' is a thing.',images:articles[t].map(n=>({title:'File:'+n}))})),...known.filter(f=>titles.includes(f.title)).map(f=>({imagerepository:'shared',...f}))].map((p,i)=>[i+1,p]))}});
   return answer({});
 };
-const open=(keys={contact:'https://example.org/flow'})=>gallery({book:'/dev/null/never.json',count:false,keys}),soon=()=>AbortSignal.timeout(9000);
+const open=(o={reach:reachable()})=>gallery({book:'/dev/null/never.json',count:false,...o}),soon=()=>within(9000);
 
 // First in this file: without a contact nine questions a minute are all there are, and it counts them.
 test('a search that is overloaded does not hold up what needs no search; what is left of a minute is spread for the scenes further on',()=>fetching(u=>u.searchParams.get('generator')?answer({error:{code:'cirrussearch-too-busy-error'}}):world({G:['Korb.jpg'],H:[],I:[],J:[],K:[]},[file('Korb.jpg')])(u),async seen=>{
   const g=open({});try{
     const t=Date.now(),list=await g.search('spinning wheel',soon(),1,'G');assert.deepEqual(list.map(p=>p.title),['Korb'],'what the article has, for want of better');assert.ok(Date.now()-t<5000);
-    g.passed(1,[2,3]);const far=g.article('H',AbortSignal.timeout(1500),9);far.catch(()=>{});await assert.rejects(far);
+    g.passed(1,[2,3]);const far=g.article('H',within(1500),9);far.catch(()=>{});await assert.rejects(far);
     assert.equal((await g.article('I',soon(),2)).title,'I');
   }finally{g.close()}
 }));

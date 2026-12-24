@@ -11,9 +11,10 @@ import * as smk from './drivers/smk.js';
 import * as vam from './drivers/vam.js';
 import * as wellcome from './drivers/wellcome.js';
 import * as declared from './drivers/declared.js';
-export {gallery,search,article,download,photo,service,shelf,about,measure,counting} from './library.js';
+export {gallery,search,article,download,photo,service,wikimediaMost,shelf,about,measure,counting} from './library.js';
+export {rangeOf} from './film.js';
 const drivers=[openverse,pexels,wikimedia,nasa,inaturalist,cleveland,smk,vam,wellcome,declared];
-export default {id:'pictures',purpose:'Pictures for the words of a step, or for a named work, with author, licence and link.',interface:{search:'words -> [{title,image,by,page,licence}]',work:'title, maker -> the work with its picture'},
+export default {id:'pictures',purpose:'Pictures for the words of a step, or for a named work, with author, licence and link.',interface:{search:'words -> [{title,image,by,page,licence}]',work:'title, maker -> the work with its picture',films:'words -> pictures that have a few seconds of film besides: {seconds,width,height,bytes,kind}'},
   settings:{minLong:{type:'int',min:800,max:2400,default:1100,does:'the long side in px below which a found photograph is left out'},
     minShort:{type:'int',min:400,max:1600,default:600,does:'the short side in px below which a found photograph is left out'},
     seen:{type:'int',min:2,max:6,default:6,does:'how many candidates the picture judge looks at for one step'},

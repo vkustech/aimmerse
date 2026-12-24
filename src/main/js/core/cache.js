@@ -23,8 +23,8 @@ function cache({folder=home('files'),most=500e6}={}){
       try{const raw=fs.readFileSync(file),cut=raw.indexOf(10);if(cut>0){fs.utimes(file,new Date(),new Date(),()=>{});return {type:raw.toString('latin1',0,cut),data:raw.subarray(cut+1)}}}catch{}
       const got=await fetcher(url);
       try{
-        fs.mkdirSync(folder,{recursive:true});const part=file+'.'+process.pid+'.part';
-        fs.writeFileSync(part,Buffer.concat([Buffer.from(got.type+'\n','latin1'),got.data]));fs.renameSync(part,file);
+        fs.mkdirSync(folder,{recursive:true,mode:0o700});const part=file+'.'+process.pid+'.part';
+        fs.writeFileSync(part,Buffer.concat([Buffer.from(got.type+'\n','latin1'),got.data]),{mode:0o600});fs.renameSync(part,file);
         if(++written%40===0)trim();
       }catch{}
       return got;

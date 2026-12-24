@@ -41,12 +41,17 @@ const transit=(()=>{
   return {known:()=>net,network:async()=>net};
 })();
 const known=new Set(),brought=new Map();
+// A film of a few plain colours, none of them blue: red first, purple only round its middle. Its still is plain blue. Its file fails when a check says so.
+const heron={data:png(1200,750,()=>[40,70,210,255]),type:'image/png'},reel={file:new URL('../resources/colours.webm',import.meta.url).pathname,fails:0};
+const moving=q=>[{id:Buffer.from('https://i.example.com/heron-'+q+'.png').toString('hex').slice(-60),url:'https://i.example.com/heron-'+q+'.png',title:q,author:'Ada Pine',license:'CC0',flat:true,film:{seconds:2.4,width:320,height:200,bytes:fs.statSync(reel.file).size,kind:'webm'}}];
 // Searches and forms that wait until a check lets them go: a scene whose picture is long in coming.
 let letGo=()=>{},held=Promise.resolve();const hold=()=>{held=new Promise(r=>{letGo=r})};
 // The page is told when no picture source answers, and when one does again; an author may become known late.
 let outage=()=>{},author=()=>{};
-const pictures={outage:fn=>{outage=fn},credit:p=>new Promise(r=>{author=name=>r({...p,author:name,license:p.license})}),bring:({type,data})=>{const id='own'+String(brought.size+1).padStart(4,'0');brought.set(id,{type,data});known.add(id);return id},search:async q=>/^kept back/.test(q)?held.then(()=>[]):q==='unsigned'?[{id:Buffer.from(nowUrl.replace('now','now3')).toString('hex').slice(-24),url:nowUrl.replace('now','now3'),title:'The square now, unsigned',author:'',license:'CC BY-SA 4.0',href:'https://commons.wikimedia.org/wiki/File:Square.jpg',later:true}]:q==='flat sheet'?[{id:Buffer.from(nowUrl.replace('now','now2')).toString('hex').slice(-24),url:nowUrl.replace('now','now2'),title:'The square now, a print',author:'P',license:'CC0',flat:true}]:q==='late one'||q==='late two'?held.then(()=>[{id:Buffer.from(lateUrl).toString('hex').slice(-24),url:lateUrl,title:'The square now, late',author:'A',license:'CC0'}]):q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:q==='square then'?[{id:Buffer.from(thenUrl).toString('hex').slice(-24),url:thenUrl,title:'The square then',author:'A',license:'CC0'}]:q==='square now'?[{id:Buffer.from(nowUrl).toString('hex').slice(-24),url:nowUrl,title:'The square now',author:'B',license:'CC BY'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
-  article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>brought.has(id)?{id,own:true}:known.has(id)?{}:null,get:async id=>brought.get(id)||(isDome(id)?tiles:isPair(id,'then')?then:isPair(id,'now')?now:Buffer.from(id,'hex').includes('fish')?fish:picture),mask:async id=>isDome(id)?null:mask};
+// A close view of the dome: the part lies inside a larger file, 320 by 240 pixels of its 500 by 400.
+const closeUps=[],closeUp=png(500,400,(x,y)=>x>=.1&&x<.74&&y>=.2&&y<.8?[210,60,160,255]:[20,20,20,255]);
+const pictures={films:async q=>/^heron/.test(q)?moving(q):[],film:async()=>{if(reel.fails)throw Object.assign(Error('no film'),{status:reel.fails});return {file:reel.file,type:'video/webm',bytes:fs.statSync(reel.file).size}},outage:fn=>{outage=fn},view:async(id,part,long)=>{closeUps.push({id,part,long});return isDome(id)?{data:closeUp,type:'image/png',part:[.1,.2,.64,.6],long:320}:null},credit:p=>new Promise(r=>{author=name=>r({...p,author:name,license:p.license})}),bring:({type,data})=>{const id='own'+String(brought.size+1).padStart(4,'0');brought.set(id,{type,data});known.add(id);return id},search:async q=>/^kept back/.test(q)?held.then(()=>[]):q==='unsigned'?[{id:Buffer.from(nowUrl.replace('now','now3')).toString('hex').slice(-24),url:nowUrl.replace('now','now3'),title:'The square now, unsigned',author:'',license:'CC BY-SA 4.0',href:'https://commons.wikimedia.org/wiki/File:Square.jpg',later:true}]:q==='flat sheet'?[{id:Buffer.from(nowUrl.replace('now','now2')).toString('hex').slice(-24),url:nowUrl.replace('now','now2'),title:'The square now, a print',author:'P',license:'CC0',flat:true}]:q==='late one'||q==='late two'?held.then(()=>[{id:Buffer.from(lateUrl).toString('hex').slice(-24),url:lateUrl,title:'The square now, late',author:'A',license:'CC0'}]):q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:q==='square then'?[{id:Buffer.from(thenUrl).toString('hex').slice(-24),url:thenUrl,title:'The square then',author:'A',license:'CC0'}]:q==='square now'?[{id:Buffer.from(nowUrl).toString('hex').slice(-24),url:nowUrl,title:'The square now',author:'B',license:'CC BY'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
+  article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>brought.has(id)?{id,own:true}:known.has(id)?{}:null,get:async id=>brought.get(id)||(isPair(id,'heron')?heron:isDome(id)?tiles:isPair(id,'then')?then:isPair(id,'now')?now:Buffer.from(id,'hex').includes('fish')?fish:picture),mask:async id=>isDome(id)?null:mask};
 let n=0;const heard=[],ordered=[],attached=[];
 const thought=()=>({see:'rye',focus:'Step '+ ++n,say:'A made-up sentence number '+n+' for this check.',color:'#b06a30',door:'x',fig:{kind:'bars',unit:'g',items:[['One',n%7+2],['Two',5]]}});
 // A sentence of 120 characters with eight rows under it: together taller than some windows.
@@ -72,7 +77,7 @@ const face=JSON.stringify({...examples[3],parts:examples[3].parts.slice(0,1)}),c
 const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){
   if(name==='solid'){const words=typeof input==='string'?input:input.find(p=>p.type==='text')?.text||'';heard.push(['solid',words]);return /Rebuild the attached picture/.test(words)?face:/^Build: broken/.test(words)?broken:/graphics card could not compile/.test(words)?stillChair:chair}
   // Eye takes the photograph of tiles, whole, without a part to lift; each half of a curtain plainly shows its moment.
-  if(name==='eye')return /A dome of tiles|The square (then|now)/.test(JSON.stringify(input))?'{"pick":1,"shows":"yes","core":[500,500],"part":null,"true":"unclear"}':'';
+  if(name==='eye')return /A dome of tiles|The square (then|now)|heron \d/.test(JSON.stringify(input))?'{"pick":1,"shows":"yes","core":[500,500],"part":null,"true":"unclear"}':'';
   // A picture of the viewer's own comes as a part beside the words.
   const words=Array.isArray(input)?input.find(p=>p.type==='text')?.text||'':input;if(Array.isArray(input))attached.push([name,input.find(p=>p.type==='localImage')?.path]);
   const r=(name==='hand'||name==='mind')&&words[0]==='{'?JSON.parse(words):{};heard.push([name,r]);
@@ -80,7 +85,9 @@ const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}=
   if(name==='shape'&&/kept back head|late one/.test(String(input)))await held;
   if(name==='shape'&&/A long list|Pancakes|kept back|late two/.test(String(input)))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
   if(name==='build')return '{"loop":8,"bodies":[["o","O",0.23,"#e5484d",[0,0,0]],["a","H",0.17,"#f4f4f4",[[0,-1.2,0,0],[3,-0.4,0.2,0]]],["b","H",0.17,"#f4f4f4",[[0,1.2,0,0],[3,0.4,0.2,0]]]],"links":[["o","a",1,3],["o","b",1,3]],"flashes":[[3,"o"]],"beats":[[0,"They meet."],[3,"They join."]]}';
-  const list=name==='hand'&&r.viewerSet?[{inPlace:true,focus:'Pancakes',say:'For '+r.viewerSet.value+' people: '+r.viewerSet.value+' eggs.',list:{rows:[['Eggs',String(r.viewerSet.value)],['Flour',r.viewerSet.value/2+' cups']]}}]
+  const list=name==='hand'&&/^two herons/.test(r.viewerSays)?[1000,2000].map(k=>({see:'heron '+(k+ +r.viewerSays.slice(11)),focus:'heron '+(k+ +r.viewerSays.slice(11)),say:'A heron lands, take '+(k+ +r.viewerSays.slice(11))+'.',color:'#6080c0',moving:true}))
+    :name==='hand'&&/^heron \d/.test(r.viewerSays)?[{see:r.viewerSays,focus:r.viewerSays,say:'A heron leaves the water, take '+r.viewerSays.slice(6)+'.',color:'#6080c0',moving:true}]
+    :name==='hand'&&r.viewerSet?[{inPlace:true,focus:'Pancakes',say:'For '+r.viewerSet.value+' people: '+r.viewerSet.value+' eggs.',list:{rows:[['Eggs',String(r.viewerSet.value)],['Flour',r.viewerSet.value/2+' cups']]}}]
     :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='whose is it'?[{see:'unsigned',focus:'Unsigned',say:'A picture whose author is not known yet.',color:'#6080c0'}]:r.viewerSays==='a flat print'?[{see:'flat sheet',focus:'Sheet',say:'A print hangs whole.',color:'#6080c0'}]:r.viewerSays==='a plate'?[{see:'square now',focus:'Plate',say:'Numbers, and the picture beside them.',color:'#6080c0',fig:{kind:'bars',unit:'g',items:[['One',3],['Two',5]]}}]:r.viewerSays==='a stand-in'?[{see:'late two',focus:'Stand-in',say:'A form stands in until the photograph is here.',color:'#c07040'},{see:'rye',focus:'After it',say:'The next one.',color:'#c07040',fig:{kind:'bars',unit:'g',items:[['One',3],['Two',5]]}}]:r.viewerSays==='in planes'?[{look:{manner:'blocks'}}]:r.viewerSays==='in woodcut'?[{look:{manner:'carved',mannerAmount:.7}}]:r.viewerSays==='a blue square'?[{see:'square now',focus:'Blue',say:'A blue square.',color:'#6080c0'}]:r.viewerSays==='a picture that is late'?[{see:'late one',focus:'Late',say:'The sentence comes first, its picture a little later.',color:'#c07040'}]:r.viewerSays==='one that waits'?[{see:'square now',focus:'Before',say:'A square.',color:'#6080c0'},{see:'kept back head',focus:'Head',say:'This one waits for its picture.',color:'#6080a0'},{see:'kept back second',focus:'Second',say:'This one has its form already.',color:'#6080a0',form:'a wave, kept back second'}]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows&&r.viewerSays==='make it 3D'?[{focus:'Rebuilt',say:'The drawing, given its volume.',color:'#e0a070',marks:[{at:[392,378],text:'eye'},{at:[40,40],text:'paper'}],solid:{build:'the drawn face: head, ears, neck, collar',of:'picture'}}]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='the lines of the city'?[{focus:'Lines',say:'Three lines cross the city and meet at Gamma.',color:'#4060a0',transit:{place:'Testville',stress:['1'],names:['Gamma']}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='build a chair'?[{focus:'Chair',say:'An oak chair, seen from all sides.',color:'#a06040',solid:'oak chair: four legs, a seat, a curved back'}]:r.viewerSays==='build a broken thing'?[{focus:'Mended',say:'A thing that had to be mended once.',color:'#a06040',solid:'broken: a thing'}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
   for(const row of list){await new Promise(x=>setTimeout(x,60));text(JSON.stringify(row)+'\n')}
   return '';
@@ -147,7 +154,8 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
   // FLOW_TIMES=1 also says how many seconds each check took.
   let asked=0,since0=Date.now();const ok=text=>{console.log('ok  '+text+(process.env.FLOW_TIMES?'  ['+((Date.now()-since0)/1000).toFixed(1)+' s]':''));since0=Date.now()};
   try{
-    for(const [name,width,height] of [['desktop',1440,900],['phone',390,844]]){
+    // FLOW_ONLY=film runs only the checks of films, which stand at the end.
+    for(const [name,width,height] of process.env.FLOW_ONLY?[]:[['desktop',1440,900],['phone',390,844]]){
       const app=await start({memory:null,models,pictures,atlas,connect,transit,config:{mcp:{url:'x',allow:[]},references:[{url:'https://example.com/',palette:['#2dbe64','#fa5f0a']}]}});
       const page=await browser.newPage({viewport:{width,height},locale:'en-GB'}),broken=[];
       page.on('pageerror',e=>broken.push(e.message));
@@ -669,6 +677,23 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
         assert.deepEqual(broken,[]);await page.locator('#pause').click();assert.equal(await page.evaluate(()=>flowLog.state().paused),false);
         ok(name+': a photograph whose depth came with it stands as a relief from the start and bends as the view swings ('+deep.toFixed(3)+' against '+flat.toFixed(3)+' flat, '+still.toFixed(3)+' still)');
       }
+      // A closer look at a part of that photograph: the pixels are those the source gave for the part, no more and no fewer.
+      if(name==='desktop'){
+        await page.waitForFunction(()=>!flowStage.busy,null,{timeout:9000}).catch(()=>{});
+        const was=await page.evaluate(async()=>{const s=flowLog.steps.findLast(s=>s.focus==='Dome');flowLog.detail=null;await fetch('look',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:s.id,point:[.5,.5],into:true,crop:[.3,.3,.4,.4]})});return s.id});
+        await page.waitForFunction(was=>flowLog.steps.at(-1).id>was&&flowLog.steps.at(-1).focus===''&&flowLog.detail&&flowStage.thing.kind==='photo'&&!flowStage.busy,was,{timeout:20000,polling:50})
+          .catch(async()=>{throw Error('no close view came: '+JSON.stringify(await page.evaluate(()=>({detail:flowLog.detail,steps:flowLog.steps.slice(-4).map(s=>[s.id,s.focus]),kind:flowStage.thing.kind})))+' asked '+JSON.stringify(closeUps))});
+        // The part is one colour and the rest of the file nearly black: near its corners the screen must show the part.
+        const near=await page.evaluate(()=>({...flowLog.detail,spots:[[.15,.15],[.85,.85]].map(p=>flowStage.onPhoto(p,true))}));
+        assert.ok(near.w===320&&near.h===240&&near.real===320,'the close view has other pixels than the source gave: '+JSON.stringify(near));
+        for(const [x,y] of near.spots){
+          const shot=(await page.screenshot({clip:{x:Math.round(x),y:Math.round(y),width:4,height:4}})).toString('base64');
+          const [r,g,b]=await page.evaluate(async s=>{const i=new Image();i.src='data:image/png;base64,'+s;await i.decode();const c=new OffscreenCanvas(1,1),q=c.getContext('2d');q.drawImage(i,0,0,1,1);return [...q.getImageData(0,0,1,1).data]},shot);
+          assert.ok(r>80&&r>g*1.6&&b>g*1.2,'the close view shows more than its part: '+[r,g,b]);
+        }
+        assert.ok(closeUps.some(c=>c.long>=1000&&c.part.every((v,i)=>Math.abs(v-near.crop[i])<.001)),'the part was asked for otherwise: '+JSON.stringify(closeUps));
+        assert.deepEqual(broken,[]);ok(name+': a close view carries the 320 x 240 pixels its source gave for the part, cut from the file and never enlarged');
+      }
       // A picture of the viewer's own, pasted or dropped, is on the screen within moments; the words in the line go with it
       // as their question and the line is emptied. Text pasted into the line stays text.
       if(name==='desktop'){
@@ -719,7 +744,10 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
       // What was seen is saved from the settings as one page, and that page plays by itself: no server asked, nothing reached.
       if(name==='desktop'){
         await page.locator('#more').click();await page.waitForSelector('#setup:not([hidden]) .keep button',{timeout:5000});
+        // The answer names two scenes whose pictures were gone: the settings say so in one line.
+        await page.route('**/journey',async r=>{const got=await r.fetch();await r.fulfill({response:got,json:{...await got.json(),lost:['One','Two']}})},{times:1});
         const [res]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/journey'),{timeout:30000}),page.locator('#setup .keep button').click()]);
+        await page.waitForFunction(()=>document.getElementById('setup').textContent.includes('2 scenes could not be kept'),null,{timeout:5000}).catch(()=>{throw Error('the settings do not say that scenes were left out')});
         const saved=await res.json(),open=page.locator('#setup .keep a:not(.down)');await open.waitFor({timeout:5000});
         const row=await page.locator('#setup .keep').innerText(),href=await open.getAttribute('href');
         assert.ok(saved.scenes>=2&&row.includes(String(saved.scenes))&&/\d\s*(kB|KB|MB|B)\b/.test(row),'the saved row does not say what was kept: '+row);
@@ -949,6 +977,27 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
       ok(name+': a photograph takes the front of the form that stood in for it, its credit comes with it, and the sentence stays');
       const wayOn=()=>page.waitForFunction(()=>document.querySelector('.mark.door.on'),null,{timeout:12000}).then(()=>page.evaluate(()=>{const d=document.querySelector('.mark.door.on'),b=d.querySelector('b').getBoundingClientRect();return {x:Math.round(flowStage.door[0]/innerWidth*100),y:Math.round(flowStage.door[1]/innerHeight*100),arrow:getComputedStyle(d.querySelector('b'),'::before').content,inside:b.left>=0&&b.right<=innerWidth}}));
       const on=await wayOn().catch(()=>null);if(on){assert.ok(/→/.test(on.arrow)&&on.inside&&(width>height?(on.x>84||on.x<16)&&on.y>75:on.x>70),'the way on is not in its place: '+JSON.stringify(on));ok(name+': the way on stands in its corner with an arrow')}else assert.fail('no way on was shown');
+      // By the keys alone: from the settings through the scene to the line, in the order of the screen; whatever is reached has
+      // a name and a mark drawn by the stage, no box; what a screen reader hears is the sentence, once.
+      {
+        const spot=()=>page.evaluate(()=>{const n=document.activeElement,c=getComputedStyle(n),f=getComputedStyle(document.getElementById('form'),'::after'),dot=getComputedStyle(n,'::before'),b=(n.classList.contains('door')?n.lastElementChild:n).getBoundingClientRect(); // the way on is a point with its name hung on it
+          return {is:n.id||(n.classList.contains('door')?'door':n.classList.contains('lead')?'word':n.tagName.toLowerCase()),name:(n.ariaLabel||n.textContent||'').trim(),outline:c.outlineStyle,marked:n.id==='line'?f.height==='2px':c.backgroundImage!=='none'||c.boxShadow!=='none'||n.classList.contains('door')&&dot.boxShadow!=='none',seen:b.width>0&&b.right>0&&b.left<innerWidth}});
+        await page.evaluate(()=>document.getElementById('more').focus());await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');
+        const way=[await spot()];for(let k=0;k<14&&way.at(-1).is!=='pause';k++){await page.keyboard.press('Tab');way.push(await spot())}
+        const names=way.map(w=>w.is),at=n=>names.indexOf(n);
+        assert.ok(at('more')===0&&at('door')>0&&at('line')>at('door')&&at('pause')>at('line'),'the Tab key goes another way: '+names);
+        assert.ok(way.every(w=>w.name&&w.seen&&w.marked&&w.outline==='none'),'something reached by the keys has no name or no mark: '+JSON.stringify(way.filter(w=>!(w.name&&w.seen&&w.marked&&w.outline==='none'))));
+        const heardAloud=await page.evaluate(()=>new Promise(done=>{let n=0;const o=new MutationObserver(l=>{n+=l.length});const live=document.querySelectorAll('[aria-live],[role=status],[role=alert]');o.observe(live[0],{childList:true,characterData:true,subtree:true});setTimeout(()=>{o.disconnect();done({live:live.length,text:live[0].firstElementChild.textContent,say:flowLog.steps.at(-1).say,changes:n})},2500)}));
+        assert.ok(heardAloud.live===1&&heardAloud.changes===0&&heardAloud.text===heardAloud.say,'a screen reader hears something else: '+JSON.stringify(heardAloud));
+        // The settings: what lies under them is out of reach, Escape closes them and the keys stand where they stood.
+        await page.evaluate(()=>document.getElementById('more').focus());await page.keyboard.press('Enter');await page.waitForFunction(()=>!document.getElementById('setup').hidden&&document.getElementById('air').inert&&!!document.querySelector('#setup button'));
+        await page.keyboard.press('Tab');assert.ok(await page.evaluate(()=>!!document.activeElement.closest('#setup')),'the Tab key does not enter the settings');
+        await page.keyboard.press('Escape');await page.waitForFunction(()=>document.getElementById('setup').hidden&&document.activeElement.id==='more'&&!document.getElementById('air').inert,null,{timeout:4000}).catch(()=>{throw Error('Escape does not lead back from the settings')});
+        // The way on, pressed with Enter.
+        const n=await page.evaluate(()=>flowLog.steps.length);await page.evaluate(()=>document.getElementById('more').focus());for(let k=0;k<12&&(await spot()).is!=='door';k++)await page.keyboard.press('Tab');
+        assert.equal((await spot()).is,'door');await page.keyboard.press('Enter');await page.waitForFunction(n=>flowLog.steps.length>n,n,{timeout:9000}).catch(()=>{throw Error('Enter on the way on does nothing')});
+        await page.evaluate(()=>document.activeElement?.blur());ok(name+': by the keys alone one reaches '+[...new Set(names)].join(', ')+', and a screen reader hears the sentence once');
+      }
       // No look patterns the letters or puts words into boxes.
       if(name==='desktop')for(const look of ['in planes','in woodcut']){
         const was=await page.evaluate(()=>flowLog.steps.length);await page.fill('#line',look);await page.keyboard.press('Enter');
@@ -969,6 +1018,70 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
       await page.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))});
       await page.waitForTimeout(5600);
       const write=app.flow.snapshot().steps.length;await page.waitForTimeout(1200);assert.equal(app.flow.snapshot().steps.length,write);ok(name+': a hidden tab leaves and nothing more is written');
+      assert.deepEqual(broken,[]);await page.close();app.close();
+    }
+    // A film in a picture's frame: the still first, then the film's own frames; it stops with whatever stops the scene,
+    // and a scene that leaves lets go of it. One that cannot be had leaves its still.
+    let take=0;
+    for(const [name,width,height] of [['desktop',1440,900],['phone',390,844]]){
+      const app=await start({memory:null,models,pictures,atlas,config:{}}),page=await browser.newPage({viewport:{width,height},locale:'en-GB'}),broken=[],wrongs=[],asked=[];
+      page.on('pageerror',e=>broken.push(e.message));page.on('request',q=>{if(/\/film$/.test(q.url()))asked.push(q.url());if(/\/trouble$/.test(q.url())&&q.postDataJSON()?.kind==='film')wrongs.push(q.postDataJSON())});
+      // The writers send no films to who wants less motion; here one comes all the same, as when the wish is made later.
+      await page.route('**/viewer',q=>q.fulfill({status:204}));
+      await page.goto(app.url);await page.waitForFunction(()=>window.flowStage&&!!flowLog.steps.length,null,{timeout:45000});
+      const show=async()=>{const line='heron '+ ++take;await page.fill('#line',line);await page.keyboard.press('Enter');await page.waitForFunction(f=>flowLog.steps.at(-1)?.focus===f&&flowStage.thing.kind==='photo'&&!flowStage.busy,line,{timeout:30000}).catch(async()=>{throw Error(name+': the scene of a film did not come: '+JSON.stringify(await page.evaluate(()=>[flowStage.thing.kind,flowLog.steps.slice(-5).map(s=>[s.focus,s.kind,s.photo]),flowLog.said])))})};
+      const middle=async()=>{const [x,y]=await page.evaluate(()=>flowStage.onPane([.35,.3]));return pixels(page,{x:Math.round(x)-6,y:Math.round(y)-6,width:12,height:12})},blue=c=>c.b>c.r*1.5&&c.b>c.g*1.5,purple=c=>c.r>.4&&c.b>.45&&c.g<.35;
+      const plays=()=>page.waitForFunction(()=>flowStage.thing.reel?.share===1&&!flowLog.film().on.video.paused,null,{timeout:12000}).catch(async()=>{throw Error(name+': the film did not play: '+JSON.stringify(await page.evaluate(()=>{const f=flowLog.film(),v=f.on?.video;return [f.spoilt,v?.paused,v?.readyState,v?.currentTime,flowStage.thing.reel?.share]})))});
+      // Held at the door: the still is all there is until the film's first bytes are let go.
+      let open9;const gate9=new Promise(r=>{open9=r});await page.route('**/film',async q=>{await gate9;await q.continue()});
+      await show();await page.waitForTimeout(1500);const first=await middle();assert.ok(blue(first)&&!await page.evaluate(()=>!!flowStage.thing.reel),'the still does not stand first: '+JSON.stringify(first));
+      open9();await plays();await page.unroute('**/film');
+      const seen=[];for(let i=0;i<9;i++){seen.push(await middle());await page.waitForTimeout(170)}
+      const apart=(a,b)=>Math.hypot(a.r-b.r,a.g-b.g,a.b-b.b);assert.ok(purple(seen[0]),'a film does not begin at the moment of its still, its middle: '+JSON.stringify(seen[0]));assert.ok(seen.every(c=>!blue(c))&&seen.some(c=>apart(c,seen[0])>.25),'the film\'s frames do not reach the picture: '+JSON.stringify(seen));
+      assert.match(await page.evaluate(()=>document.querySelector('.leaf:not(.gone) .source')?.textContent||''),/^Film: Ada Pine/);
+      const made=await page.evaluate(()=>new Promise(done=>{const G=WebGL2RenderingContext.prototype,n={texImage2D:0,generateMipmap:0,texStorage2D:0,texSubImage2D:0},real={};for(const k in n){real[k]=G[k];G[k]=function(...a){n[k]++;return real[k].apply(this,a)}}setTimeout(()=>{Object.assign(G,real);done(n)},1200)}));
+      assert.ok(made.texSubImage2D>4&&made.texSubImage2D<=40&&!made.texImage2D&&!made.generateMipmap&&!made.texStorage2D,'a frame of a film costs more than writing it: '+JSON.stringify(made));
+      ok(name+': a film takes over from its still at the moment the still was taken, its middle, '+made.texSubImage2D+' frames written in 1.2 s and nothing made for them');
+      // Stay, hold, and a hidden page stop it; it goes on after each.
+      const stands=async what=>{const a=await page.evaluate(()=>[flowLog.film().on?.video.paused,flowLog.film().on?.video.currentTime]);await page.waitForTimeout(500);const b=await page.evaluate(()=>flowLog.film().on?.video.currentTime);assert.ok(a[0]===true&&a[1]===b,'the film goes on while '+what+': '+JSON.stringify([a,b]))};
+      // Each on a scene of its own: one that has had its time leaves as soon as it may.
+      await show();await plays();await page.locator('#pause').click();await page.waitForTimeout(200);await stands('the viewer stays');await page.locator('#pause').click();await plays();
+      await show();await plays();await page.mouse.move(width/2,height*.25);await page.mouse.down();await page.waitForTimeout(600);await stands('the viewer holds the scene');await page.mouse.up();await plays();
+      await show();await plays();const covered=await page.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));return flowLog.film().on.video.paused});assert.ok(covered,'the film plays on in a hidden page');await stands('the page is hidden');
+      await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});await plays();ok(name+': a film stops at once when the viewer stays, holds the scene or hides the page, and goes on after');
+      // It leaves with its scene.
+      await page.evaluate(()=>{window.gone9=flowLog.film().on.video});await page.fill('#line','a flat print');await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>flowLog.film().on?.video!==window.gone9,null,{timeout:15000});const left=await page.evaluate(()=>({src:gone9.hasAttribute('src'),state:gone9.networkState,ready:gone9.readyState,paused:gone9.paused}));
+      assert.deepEqual(left,{src:false,state:0,ready:0,paused:true},'the film is not let go of when its scene leaves');ok(name+': a film is let go of when its scene leaves');
+      // Two in a row: the second is loaded while the first plays, and is handed over as it is.
+      {
+        const from=asked.length,no=++take;await page.fill('#line','two herons '+no);await page.keyboard.press('Enter');
+        const on=k=>page.waitForFunction(f=>flowLog.steps.at(-1)?.focus===f&&flowStage.thing.kind==='photo'&&!flowStage.busy,'heron '+(k+no),{timeout:40000}).catch(()=>{throw Error(name+': film scene '+k+' of two did not come')});
+        await on(1000);await plays();await page.waitForFunction(()=>flowLog.film().ahead?.video.readyState>1,null,{timeout:12000}).catch(()=>{throw Error(name+': the next film is not loaded ahead')});
+        const waits=await page.evaluate(()=>{const f=flowLog.film();window.one9=f.on.video;window.two9=f.ahead.video;return two9.paused&&one9!==two9});assert.ok(waits,'the film loaded ahead plays already');
+        await on(2000);await plays();const over=await page.evaluate(()=>({same:flowLog.film().on.video===two9,freed:!one9.hasAttribute('src')&&one9.networkState===0&&one9.paused}));
+        assert.deepEqual(over,{same:true,freed:true},'the second film was not handed over, or the first was kept');assert.equal(asked.length-from,2,'two films took '+(asked.length-from)+' requests');assert.equal(new Set(asked.slice(from)).size,2);
+        ok(name+': of two films in a row the second is loaded ahead and handed over with no second request, and the first is let go of');
+      }
+      // Every way it can fail leaves the still, asks no second time and tells the writers once.
+      for(const status of [404,502,503]){
+        await page.route('**/film',q=>q.fulfill({status,contentType:'application/json',headers:status===503?{'Retry-After':'1'}:{},body:'{"film":null}'}));
+        const before=wrongs.length,tries=asked.length;await show();await page.waitForTimeout(3200);const c=await middle();
+        assert.ok(blue(c)&&!await page.evaluate(()=>!!flowStage.thing.reel),status+': the still is gone: '+JSON.stringify(c));assert.equal(wrongs.length-before,1,status+' was told '+(wrongs.length-before)+' times');assert.equal(asked.length-tries,1,status+': the film was asked for '+(asked.length-tries)+' times');
+        await page.unroute('**/film');
+      }
+      // The server itself may find that it cannot be had, and takes it back.
+      reel.fails=502;await show();await page.waitForTimeout(2000);const kept=await middle();reel.fails=0;assert.ok(blue(kept),'a film taken back takes its still along');ok(name+': a film that cannot be had leaves its still, is asked for once and told once');
+      // Where less motion is asked for nothing is loaded: a mark, found by the keys, plays it once.
+      await page.emulateMedia({reducedMotion:'reduce'});await page.waitForTimeout(300);const none=asked.length;await show();
+      await page.waitForSelector('.mark.reel.on',{timeout:6000,state:'attached'}).catch(async()=>{throw Error(name+': a film that waits has no mark: '+JSON.stringify(await page.evaluate(()=>[flowStage.thing.kind,flowStage.rest,matchMedia('(prefers-reduced-motion: reduce)').matches,[...document.querySelectorAll('.mark')].map(n=>[n.className,n.style.transform]),document.querySelector('.leaf:not(.gone)')?.textContent,flowLog.steps.slice(-2).map(s=>s.focus)])))});await page.waitForTimeout(1500);
+      assert.ok(blue(await middle())&&asked.length===none&&!await page.evaluate(()=>flowLog.film().on||flowLog.film().ahead),'a film is loaded though less motion is asked for');
+      if(process.env.FLOW_SHOT)await page.screenshot({path:process.env.FLOW_SHOT+name+'-mark.png'});
+      await page.evaluate(()=>document.getElementById('more').focus());for(let k=0;k<12&&!await page.evaluate(()=>document.activeElement.classList.contains('reel'));k++)await page.keyboard.press('Tab');
+      const mark=await page.evaluate(()=>{const n=document.activeElement,b=n.lastElementChild.getBoundingClientRect();return {is:n.classList.contains('reel'),name:n.ariaLabel,size:[b.width,b.height]}});assert.deepEqual(mark,{is:true,name:'Play the film',size:[64,64]},'the keys do not reach the mark');
+      await page.keyboard.press('Enter');await plays();{const v=await page.evaluate(()=>[flowLog.film().on.video.loop,flowLog.film().on.video.currentTime]);assert.ok(!v[0]&&v[1]<1.1,'a press does not play the film once from its start: '+v)}assert.ok(!blue(await middle()));
+      await page.waitForFunction(()=>!flowLog.film().on&&!flowStage.thing.reel&&document.querySelector('.mark.reel.on'),null,{timeout:8000}).catch(()=>{throw Error(name+': a film played once does not give way to its still')});assert.ok(blue(await middle()));
+      ok(name+': with less motion a film waits behind a mark, loads nothing, and plays once at a press');
       assert.deepEqual(broken,[]);await page.close();app.close();
     }
     // The page tells the writers what kind of screen it is on.

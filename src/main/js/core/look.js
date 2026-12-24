@@ -2,6 +2,8 @@
 // file keeps every value within what the page can show well.
 import {defaults as entrypoints} from './entrypoints.js';
 import {guard} from './net.js';
+import {PARSED,tags} from './plain.js';
+import {get} from '../extensions/pages/drivers/open-web.js';
 const choices={theme:['dark','light'],font:['sans','serif','mono','rounded'],textPlace:['left','center','right','top'],
   river:['auto','silk','vortex','waves','lattice','rings','storm'],photos:['often','rarely','never'],manner:['none','swirl','facet','dots','blocks','carved','brush']};
 const ranges={textSize:[.7,1.6],density:[.3,1.6],glow:[0,1.6],pace:[.5,2],hue:[-180,180],saturation:[0,2],brandWeight:[0,1],weight:[400,800],tracking:[-.05,.08],radius:[0,28],line:[.5,3],melt:[0,1],depth:[0,1.5],weave:[0,1],mannerAmount:[0,1],follow:[0,1]};
@@ -20,13 +22,13 @@ function lookOf(raw){
   const out={};
   for(const [k,list] of Object.entries(choices))if(list.includes(raw[k]))out[k]=raw[k];
   for(const [k,[lo,hi]] of Object.entries(ranges))if(Number.isFinite(raw[k]))out[k]=Math.round(Math.min(hi,Math.max(lo,raw[k]))*1000)/1000;
-  for(const k of paints)if(raw[k]===null||/^#[0-9a-f]{6}$/i.test(raw[k]||''))out[k]=raw[k]&&raw[k].toLowerCase();
+  for(const k of paints)if(raw[k]===null||typeof raw[k]==='string'&&/^#[0-9a-f]{6}$/i.test(raw[k]))out[k]=raw[k]&&raw[k].toLowerCase();
   if(typeof raw.status==='boolean')out.status=raw.status;
   if(raw.image===null)out.image=null;
   else if(raw.image&&typeof raw.image==='object'){
     const i={};
     for(const [k,[lo,hi]] of Object.entries(imaging))if(Number.isFinite(raw.image[k]))i[k]=Math.round(Math.min(hi,Math.max(lo,raw.image[k]))*1000)/1000;
-    if(raw.image.tint===null||/^#[0-9a-f]{6}$/i.test(raw.image.tint||''))i.tint=raw.image.tint&&raw.image.tint.toLowerCase();
+    if(raw.image.tint===null||typeof raw.image.tint==='string'&&/^#[0-9a-f]{6}$/i.test(raw.image.tint))i.tint=raw.image.tint&&raw.image.tint.toLowerCase();
     if(edges.includes(raw.image.edge))i.edge=raw.image.edge;
     if(Object.keys(i).length)out.image=i;
   }
@@ -185,15 +187,15 @@ function real(hex){
 }
 // The page is data: only its theme colour is read, nothing in it is followed.
 function siteColour(html){
-  for(const [tag] of String(html).matchAll(/<meta\b[^>]*>/gi)){
+  for(const {text:tag} of tags(String(html).slice(0,PARSED),'<meta\\b')){
     if(!/\bname\s*=\s*["']?theme-color\b/i.test(tag))continue;
-    let hex=/\bcontent\s*=\s*["']?\s*(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\b/i.exec(tag)?.[1];
+    let hex=/\bcontent\s*=\s*(?:["']\s*)?(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\b/i.exec(tag)?.[1];
     if(hex?.length===4)hex='#'+[...hex.slice(1)].map(c=>c+c).join('');
     if(real(hex))return real(hex);
   }
 }
 // reach: the table of entry points with the owner's changes (entrypoints.js); with home pages switched off nothing is read.
-async function brandOf(url,{references=[],fetcher=fetch,limit=1e6,reach=entrypoints()}={}){
+async function brandOf(url,{references=[],fetcher,limit=1e6,reach=entrypoints()}={}){
   const domain=domainOf(new URL(url).hostname);
   for(const r of Array.isArray(references)?references:[]){
     let host;try{host=new URL(r.url).hostname}catch{continue}
@@ -202,10 +204,15 @@ async function brandOf(url,{references=[],fetcher=fetch,limit=1e6,reach=entrypoi
   }
   // Its own home page, once: same domain, no cookies, no redirects elsewhere, at most a megabyte.
   if(!reach.on('homepage'))return;
-  fetcher=guard(reach,['homepage'],fetcher);
   let address=reach.entry('homepage','page',{domain}),res;
+  // By the open web's own reader, so a name that leads into the owner's network is not followed; a fetcher given instead is only guarded.
+  if(!fetcher){
+    const entry=new URL(address).hostname,r=await get(address,{signal:AbortSignal.timeout(5000),accept:'text/html',max:limit,hops:2,allow:h=>reach.owns('homepage',h)&&(h===entry||domainOf(h)===domain)});
+    const accent=r.status<300?siteColour(r.text):undefined;return accent&&{accent,from:'its own site'};
+  }
+  fetcher=guard(reach,['homepage'],fetcher);
   for(let hops=0;hops<3;hops++){
-    res=await fetcher(address,{redirect:'manual',signal:AbortSignal.timeout(5000),headers:{'User-Agent':'FlowChannel/0.1 (local interactive viewer; Node.js)',Accept:'text/html'}});
+    res=await fetcher(address,{redirect:'manual',signal:AbortSignal.timeout(5000),headers:{Accept:'text/html'}});
     if(res.status<300||res.status>=400)break;
     const next=new URL(res.headers.get('location')||'',address);await res.body?.cancel();
     if(next.protocol!=='https:'||domainOf(next.hostname)!==domain)return;

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import './home.js';
 import {solidOf,refusal,library,functions,builderPrompt,mendPrompt,examples} from '../../main/js/extensions/builders/drivers/solids.js';
-import {channel} from '../../main/js/core/channel.js';
+import {channel} from './closing.js';
 import {still} from '../../main/js/core/journey.js';
 
 const good=examples[0];

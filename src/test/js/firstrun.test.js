@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import {once} from 'node:events';
-import {execFile} from 'node:child_process';
-import {codex} from '../../main/js/extensions/writers/index.js';
+import {execFile,spawn} from 'node:child_process';
+import {codex,closing} from './closing.js';
 import {tooOld,told} from '../../main/js/core/node.js';
 
 const cli=path.join(import.meta.dirname,'..','..','main','js','cli.js'),posix={skip:process.platform==='win32'};
@@ -19,13 +19,14 @@ const run=(dir,args,{bin,env}={})=>new Promise(done=>execFile(process.execPath,[
   (error,stdout,stderr)=>done({code:error?.killed?'still running':error?.code??0,out:(stdout+stderr).trim()})));
 const plain=({out})=>{assert.ok(!/\n\s+at |node:internal|Usage:/.test(out),out);assert.ok(out.split('\n').length<=2,out)};
 // A stand-in for the Codex CLI. account: what it answers when asked who is signed in; turn: how its answers end.
-function standIn(dir,{account,turn={status:'completed'}}={}){
+// closed: whether it tells that a thread has no environment, as Codex does.
+function standIn(dir,{account,turn={status:'completed'},closed=true}={}){
   const file=path.join(dir,'codex'),script=path.join(dir,'server.cjs');
   fs.writeFileSync(file,'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'"\n',{mode:0o755});
   fs.writeFileSync(script,`let n=0;const say=m=>console.log(JSON.stringify(m)),account=${JSON.stringify(account??null)};
 require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l),threadId=m.params?.threadId;
   if(m.method==='account/read')return say(account?{id:m.id,result:account}:{id:m.id,error:{message:'unknown method'}});
-  if(m.method==='thread/start')return say({id:m.id,result:{thread:{id:'t'+ ++n}}});
+  if(m.method==='thread/start')return say({id:m.id,result:{thread:{id:'t'+ ++n${closed?',environments:[]':''}}}});
   if(m.method==='turn/start'){say({id:m.id,result:{turn:{id:'u'}}});return say({method:'turn/completed',params:{threadId,turn:${JSON.stringify(turn)}}})}
   if(m.id!==undefined)say({id:m.id,result:{}})})`);
   return file;
@@ -42,6 +43,20 @@ test('A Codex that is signed in, needs no sign-in, or cannot tell is let through
     const m=codex.models({cli:standIn(folder(t),{account})});try{await m.check()}finally{m.close()}
   }
 });
+// The whole program with a stand-in Codex: it goes on air, or ends by itself. Nobody looks at the page, so nothing is asked.
+const aired=(dir,args)=>new Promise(done=>{
+  const child=spawn(process.execPath,[cli,'--no-open','--no-depth','--port','0',...args],{cwd:dir,env:{PATH:[dir,'/usr/bin','/bin'].join(':'),HOME:dir,AIMMERSE_CUT:'off'}});let out='',onAir=false;
+  const hear=d=>{out+=d;if(/On air/.test(out)&&!onAir){onAir=true;setTimeout(()=>child.kill(),150)}};child.stdout.on('data',hear);child.stderr.on('data',hear);child.on('exit',code=>done({code,out:out.trim(),onAir}));
+});
+test('A Codex that cannot be held to closed threads stops the start and names the option; with it the channel goes on air, and what it keeps is private',posix,async t=>{
+  const dir=folder(t),account={account:{type:'chatgpt'},requiresOpenaiAuth:true};standIn(dir,{account,closed:false});
+  const no=await aired(dir,['--data','kept']);plain(no);assert.ok(!no.onAir);assert.equal(no.code,1);assert.match(no.out,/does not let aimmerse close its tools \(.+\).*--llm.*--open-codex-threads/);
+  const yes=await aired(dir,['--data','kept','--open-codex-threads']);assert.ok(yes.onAir,yes.out);assert.match(yes.out,/You allowed it with --open-codex-threads/);
+  standIn(dir,{account});const good=await aired(dir,['--data','kept']);assert.ok(good.onAir,good.out);assert.ok(!/close its tools/.test(good.out));
+  const help=await run(dir,['--help']);assert.match(help.out,/"extensions" in the configuration tunes the engine's abilities \(pictures,\nfacts, places, pages, maps, transit, weather\)/);assert.match(help.out,/"for":"<ability>","kind":"code" or\n"library".* for any of these abilities \(and data\)/);assert.ok(!/pictures\|facts\|places/.test(help.out));assert.ok(help.out.split('\n').every(l=>l.length<=80));assert.match(help.out,/--open-codex-threads\n[^-]*can then reach\s+your Codex tools/);
+  const all=[path.join(dir,'kept'),...fs.readdirSync(path.join(dir,'kept'),{recursive:true}).map(f=>path.join(dir,'kept',f))];assert.ok(all.length>1);
+  for(const f of all)assert.equal(fs.statSync(f).mode&0o077,0,f);assert.ok(!fs.existsSync(path.join(dir,'.cache')),'and all of it lies where --data says');
+});
 test('A sign-in refused while on air is told once, and is not taken for a fault of the threads',posix,async t=>{
   const m=codex.models({cli:standIn(folder(t),{turn:{status:'failed',error:{message:'unexpected status 401 Unauthorized: https://api.example/x'}}})}),said=[],real=console.error;console.error=(...a)=>said.push(a.join(' '));
   try{const eye=m.role({name:'eye',system:'s',model:'m'});for(let i=0;i<3;i++)await assert.rejects(eye.ask('look'),/401/)}finally{console.error=real;m.close()}
@@ -49,7 +64,7 @@ test('A sign-in refused while on air is told once, and is not taken for a fault 
 });
 test('Claude without credentials, and an endpoint that is wrong, silent or locked, are told apart',posix,async t=>{
   const dir=folder(t),claude=await run(dir,['--llm','claude']);plain(claude);assert.equal(claude.code,1);assert.match(claude.out,/no sign-in and no key.*ant auth login.*ANTHROPIC_API_KEY/);
-  const locked=http.createServer((q,r)=>r.writeHead(401).end()).listen(0,'127.0.0.1');await once(locked,'listening');
+  const locked=closing(http.createServer((q,r)=>r.writeHead(401).end()).listen(0,'127.0.0.1'));await once(locked,'listening');
   const at='http://127.0.0.1:'+locked.address().port+'/v1';
   const wants=await run(dir,['--api',at,'--model','some']);plain(wants);assert.equal(wants.code,1);assert.match(wants.out,/wants a key \(401\)\. Set AIMMERSE_API_KEY/);
   const refuses=await run(dir,['--api',at,'--model','some'],{env:{AIMMERSE_API_KEY:'k-secret'}});assert.match(refuses.out,/refused the key \(401\)\. Check AIMMERSE_API_KEY/);assert.ok(!refuses.out.includes('k-secret'));

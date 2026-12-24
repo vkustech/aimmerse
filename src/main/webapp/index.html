@@ -7,19 +7,22 @@
 <link rel="icon" type="image/svg+xml" href="../resources/icon.svg">
 <link rel="stylesheet" href="style.css">
 <canvas id="stage" aria-hidden="true"></canvas>
-<main id="air" aria-live="polite"></main>
-<button id="basket" type="button" hidden></button>
+<!-- In the order of the screen, for the Tab key: the settings, the scene, the line. -->
 <button id="more" type="button" aria-expanded="false" aria-controls="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>
 <aside id="setup" hidden></aside>
+<main id="air"></main>
+<button id="basket" type="button" hidden></button>
 <footer>
   <form id="form">
-    <textarea id="line" rows="1" autocomplete="off" enterkeyhint="send" maxlength="8000"></textarea>
+    <textarea id="line" dir="auto" rows="1" autocomplete="off" enterkeyhint="send" maxlength="8000"></textarea>
     <button id="pause" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="bars" d="M9 7v10M15 7v10"/><path class="go" d="M9 6.5v11l9-5.5z"/></svg></button>
     <button id="send" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
   </form>
   <canvas id="traffic" aria-hidden="true"></canvas>
-  <p id="state"><span id="doing" role="status"></span><span id="ahead"></span></p>
+  <p id="state"><span id="doing"></span><span id="ahead"></span></p>
 </footer>
+<!-- What a screen reader speaks: the sentence of the scene, once, and what the viewer must know of the connection. -->
+<div id="aloud" class="unseen" aria-live="polite"><p dir="auto"></p><p></p></div>
 <script src="languages.js"></script>
 <script src="kit.js"></script>
 <script src="mechanism.js"></script>

@@ -4,14 +4,15 @@
 import fs from 'node:fs';
 import {join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {home} from '../../core/home.js';
 import {cache} from '../../core/cache.js';
 import {defaults} from '../../core/entrypoints.js';
 import {guard} from '../../core/net.js';
 import {extensionsOf} from '../../core/extensions.js';
 import {creator} from '../../core/plain.js';
-const headers={'User-Agent':'FlowChannel/0.1 (local interactive viewer; Node.js)'};
+import {closer,patient,readymade,longOf,wantedOf,LISTED} from './closer.js';
+import {reel,filmOf,NoFilm} from './film.js';
 // Where every question goes, from the table of entry points with the owner's changes (entrypoints.js); set by
 // gallery() for the run, like the keys. A source the owner switched off answers nothing, as a 404 does.
 let chosen=null;
@@ -25,33 +26,44 @@ const clean=(s,max=70)=>String(s||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' '
 
 // One line per service. What the viewer will see sooner is asked for sooner.
 // `pass` gives the owner's own key, where a service has handed one out.
-// A service that counts by address shares one count with every Flow on this
-// computer, tests included, kept on disk so that a restart does not forget it.
+// A service that counts by address shares one count with every Flow of this
+// owner, kept on disk so that a restart does not forget it. It lives in the owner's
+// own data folder: in a shared one another account could put a link in its place.
 let ledger=null;
+// Never through a link: neither read nor written. Where the system has no such flag, it has no such links to fear.
+const {O_RDONLY,O_WRONLY,O_APPEND,O_CREAT,O_NOFOLLOW=0}=fs.constants;
 const LONGEST=70000; // a pause up to this long is waited out; a longer one passes the question on
 function counted(name){
   const file=()=>ledger&&join(ledger,name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.log');
+  const opened=(f,flags,use)=>{const fd=fs.openSync(f,flags|O_NOFOLLOW,0o600);try{return use(fd)}finally{fs.closeSync(fd)}};
+  // A new file beside it takes its place in one step, whatever stood there: a link is replaced, what it led to is left alone.
+  const replace=(f,text)=>{const part=f+'.'+process.pid+'.'+randomBytes(6).toString('hex')+'.part';try{fs.writeFileSync(part,text,{flag:'wx',mode:0o600});fs.renameSync(part,f)}catch(error){fs.rmSync(part,{force:true});throw error}};
   return {
     read(){
       const f=file(),out={times:[],until:0};if(!f)return out;
-      let lines;try{lines=fs.readFileSync(f,'utf8').split('\n')}catch{return out}
+      let lines;try{lines=opened(f,O_RDONLY,fd=>fs.readFileSync(fd,'utf8')).split('\n')}catch{return out}
       const since=Date.now()-61000;
       for(const line of lines){const [k,v]=line.split(' '),t=Number(v);if(k==='t'&&t>since)out.times.push(t);else if(k==='p'&&t>out.until)out.until=t}
-      if(lines.length>400)try{fs.writeFileSync(f,out.times.map(t=>'t '+t+'\n').join('')+(out.until>Date.now()?'p '+out.until+'\n':''))}catch{}
+      if(lines.length>400)try{replace(f,out.times.map(t=>'t '+t+'\n').join('')+(out.until>Date.now()?'p '+out.until+'\n':''))}catch{}
       out.times.sort((a,b)=>a-b);return out;
     },
-    note(kind,t){const f=file();if(!f)return;try{fs.mkdirSync(ledger,{recursive:true});fs.appendFileSync(f,kind+' '+t+'\n')}catch{}}
+    // A mark is added, not the file written anew: of two Flows that ask at the same moment neither loses the other's.
+    note(kind,t){const f=file();if(!f)return;const line=kind+' '+t+'\n';
+      try{fs.mkdirSync(ledger,{recursive:true,mode:0o700});try{opened(f,O_WRONLY|O_APPEND|O_CREAT,fd=>fs.writeSync(fd,line))}catch(error){if(!fs.lstatSync(f,{throwIfNoEntry:false})?.isSymbolicLink())throw error;replace(f,line)}}catch{}}
   };
 }
 const wait=(ms,signal)=>new Promise(r=>{const t=setTimeout(r,Math.max(0,ms));t.unref?.();signal?.addEventListener('abort',()=>{clearTimeout(t);r()},{once:true})});
 // Questions carry the number of the scene they are for. A scene that has left the screen asks behind those to come.
-let passed=0,coming=[],placed=false;const rankOf=order=>order>0&&order<passed?order+1e5:order,waking=new Set();
+let passed=0,coming=[],filming=new Set(),placed=false;const rankOf=order=>order>0&&order<passed?order+1e5:order,waking=new Set();
 // Where questions are counted, the last KEPT of a minute are for what the viewer sees now and in the next two scenes (and for what was
 // asked on their behalf, which has no scene yet): studies and scenes further on wait for the next minute.
 const KEPT=3,ONES=2,near=order=>!placed||order<=0||order===passed||coming.includes(order),
   // The one on the screen and the very next: they wait for nothing but the limit itself.
   soon=order=>!placed||order<=0||order===passed||order===coming[0];
 // What such lines were told lately; a new run, or the writer's new order of sources, starts afresh.
+// Questions about films (what a search or a shelf holds, which shelves there are). For a scene on or next to the screen whose
+// motion is the point they go before every other question, and may use up the minute: a photograph of it would show less.
+const reelOf=url=>/[?&]prop=(videoinfo|categoryinfo)\b/.test(url),ahead=j=>j.film&&filming.has(j.order);
 const lately=new Set(),afresh=()=>{for(const m of lately)m.clear()};
 // Whether anybody answers at all. An outage begins when a search ends with nothing, every question of it failed and
 // nobody has answered since it began; it ends with the first answer of any service. Each is told once.
@@ -83,27 +95,31 @@ function service(name,gap,pass,most=()=>Infinity,{shared=false,ids}={}){
         const lone=shared&&all>KEPT?after(all-ONES):full;
         // The kept ones, too, are not spent within a second: in eight, two or three scenes more have come to share one.
         const pause=shared&&all>KEPT&&n>=all-KEPT&&n<all?last+8000:0;
-        for(const j of jobs)j.at=Math.max(s.until,j.kind?lone:0,soon(j.order)?full:near(j.order)?Math.max(full,pause):Math.max(far,spread),resting.get(j.host)||0,resting.get(j.host+j.kind)||0);
+        // While a film's question stands here (the search rests), the last of the minute is left for it: nobody else takes it meanwhile.
+        const left=shared&&all>KEPT&&jobs.some(ahead)?after(all-1):full;
+        for(const j of jobs)j.at=Math.max(s.until,j.kind&&!ahead(j)?lone:0,ahead(j)?full:left,soon(j.order)||ahead(j)?0:near(j.order)?Math.max(full,pause):Math.max(far,spread),resting.get(j.host)||0,resting.get(j.host+j.kind)||0);
         const ready=Math.min(...jobs.map(j=>j.at))-Date.now();
         if(ready<=0)break;
         if(ready>LONGEST){for(const j of jobs.splice(0)){health.failed++;j.reject(Error(name+' asked for a pause'))}return}
         // A question that comes meanwhile may be for a host that is not resting: it ends the wait and is looked at.
         woken=new AbortController();await wait(Math.min(ready,5000),AbortSignal.any(jobs.map(j=>j.signal).filter(Boolean).concat(woken.signal)));woken=null;
       }
-      jobs.sort((a,b)=>rankOf(a.order)-rankOf(b.order));
-      const {url,host,kind,signal,resolve,reject}=jobs.splice(jobs.findIndex(j=>j.at<=Date.now()),1)[0];
+      jobs.sort((a,b)=>ahead(b)-ahead(a)||rankOf(a.order)-rankOf(b.order));
+      const {url,host,kind,signal,ticket,resolve,reject}=jobs.splice(jobs.findIndex(j=>j.at<=Date.now()),1)[0];
       // A question that gathers names is written down only now: whatever was wanted while it stood in the line is in it.
       const said=typeof url==='function'?url():url;
       try{
         signal?.throwIfAborted();
         const now=Date.now();if(shared&&ledger)book.note('t',now);else asked.push(now);
-        const res=await net(said,{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(9000)]):AbortSignal.timeout(9000),redirect:'follow',headers:{...agent(host),...await pass?.()}});
+        // ticket: a place in the count and nothing else. Whoever has it asks by itself, for a file and not for an answer.
+        const res=ticket?new Response('null'):await net(said,{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(9000)]):AbortSignal.timeout(9000),redirect:'follow',headers:{...await pass?.()}});
         if(res.status===429||res.status===503){
           const says=await res.text().catch(()=>''),pause=Number(res.headers.get('retry-after'))||Number(/available in (\d+) sec/i.exec(says)?.[1])||0;
           until=Date.now()+Math.min(86400,Math.max(45,pause))*1000;if(shared)book.note('p',until);throw Error(name+' answered '+res.status);
         }
         if(res.status===404){heard();resolve(null)}
         else if(!res.ok)throw Error(name+' answered '+res.status);
+        else if(ticket)resolve(null);
         else{
           // Some say with a cheerful 200 that they are overloaded. That is not "nothing found".
           const body=await res.json(),code=body?.error?.code;
@@ -116,7 +132,7 @@ function service(name,gap,pass,most=()=>Infinity,{shared=false,ids}={}){
     }finally{busy=false}
     drain();
   }
-  const ask=(url,signal,order,job={})=>new Promise((resolve,reject)=>{jobs.push(Object.assign(job,{url,host:job.host||new URL(url).host,kind:typeof url==='string'&&/[?&/](generator=search|list=search|search\/page)/.test(url)?' search':'',signal,order,resolve,reject}));woken?.abort();drain()});
+  const ask=(url,signal,order,job={})=>new Promise((resolve,reject)=>{jobs.push(Object.assign(job,{url,host:job.host||new URL(url).host,kind:typeof url==='string'&&/[?&/](generator=search|list=search|search\/page)/.test(url)?' search':'',signal,order,film:typeof url==='string'&&reelOf(url),resolve,reject}));woken?.abort();drain()});
   if(!shared)return (url,signal,order=0)=>ask(url,signal,order);
   lately.add(told);
   // Where questions are counted, the same question is not asked twice in ten minutes: two steps about one subject, or a
@@ -133,17 +149,15 @@ function service(name,gap,pass,most=()=>Infinity,{shared=false,ids}={}){
     try{return structuredClone(await one.answer)}catch(error){if(told.get(url)===one)told.delete(url);throw error}
   },{late:(host,url,signal,order,job={})=>ask(url,signal,order,Object.assign(job,{host}))});
 }
-// Wikimedia asks automated clients to say how their operator can be reached.
-// The contact goes to Wikimedia only; everybody else gets the plain name.
-const wiki=host=>/(^|\.)(wikimedia|wikipedia)\.org$/.test(host);
-const agent=host=>keys.contact&&wiki(host)?{'User-Agent':'FlowChannel/0.1 ('+keys.contact+') Node.js'}:headers;
-// Free keys of the owner's and a contact, from the "keys" of the configuration. Without them
+// The sites Wikimedia counts together.
+const wiki=host=>/(^|\.)(wikimedia|wikipedia|wikidata)\.org$/.test(host);
+// Free keys of the owner's, from the "keys" of the configuration. Without them
 // everything works on what the services give to anyone.
 let keys={},ticket;
 async function bearer(){
   const k=keys.openverse;if(!k?.id||!k?.secret)return;
   if(!ticket||ticket.until<Date.now())ticket={until:Date.now()+60000,token:(async()=>{
-    const r=await guard(reachNow(),['openverse'],(...a)=>fetch(...a))(reachNow().entry('openverse','token'),{method:'POST',headers,body:new URLSearchParams({grant_type:'client_credentials',client_id:k.id,client_secret:k.secret}),signal:AbortSignal.timeout(9000)});
+    const r=await guard(reachNow(),['openverse'],(...a)=>fetch(...a))(reachNow().entry('openverse','token'),{method:'POST',body:new URLSearchParams({grant_type:'client_credentials',client_id:k.id,client_secret:k.secret}),signal:AbortSignal.timeout(9000)});
     if(!r.ok)throw Error('Openverse refused the key: '+r.status);
     const b=await r.json();ticket.until=Date.now()+Math.max(60,(b.expires_in||3600)-300)*1000;return b.access_token;
   })().catch(error=>{console.warn(error.message);return null})};
@@ -155,9 +169,13 @@ async function stock(phrase,signal,order){
   const b=await via(pexels,'pexels','search',{query:phrase,per_page:'12'},signal,order);
   return (b?.photos||[]).map(p=>{let u;try{u=new URL(p.src.large2x||p.src.large)}catch{return}if(!reachNow().owns('pexels',u.hostname,'file')||!(p.width/p.height>=.6&&p.width/p.height<=2.5))return;return own(u.href,{ratio:p.width/p.height,title:clean(p.alt||phrase,90),author:clean(p.photographer)||'Pexels',license:'Pexels License',href:p.url})}).filter(Boolean).slice(0,8);
 }
+// How many questions a minute Wikimedia is asked, all its sites together: every line to one of them takes it from here.
+// It asks automated clients to say how their operator can be reached, and lets those that do ask more: the entries of its
+// sites take the owner's contact (contact.js).
+const contacted=()=>reachNow().named('commons'),wikimediaMost=()=>contacted()?150:9;
 const openverse=service('Openverse',320,bearer,undefined,{ids:['openverse']}),// Wikimedia counts all its sites together: ten questions a minute from a client
 // nobody can write to, two hundred from one that names a contact.
-  wikipedia=service('Wikimedia',350,undefined,()=>keys.contact?150:9,{shared:true,ids:['wikipedia','commons']}),wikimedia=wikipedia,nasaImages=service('NASA',500,undefined,undefined,{ids:['nasa']}),naturalists=service('iNaturalist',1000,undefined,undefined,{ids:['inaturalist']}),cleveland=service('Cleveland Museum of Art',500,undefined,undefined,{ids:['cleveland']}),
+  wikipedia=service('Wikimedia',350,undefined,wikimediaMost,{shared:true,ids:['wikipedia','commons']}),wikimedia=wikipedia,nasaImages=service('NASA',500,undefined,undefined,{ids:['nasa']}),naturalists=service('iNaturalist',1000,undefined,undefined,{ids:['inaturalist']}),cleveland=service('Cleveland Museum of Art',500,undefined,undefined,{ids:['cleveland']}),
   // Open collections that answer anyone, each with its own line: asked side by side, none waits for another.
   copenhagen=service('SMK',300,undefined,undefined,{ids:['smk']}),londonVA=service('V&A',300,undefined,undefined,{ids:['vam']}),wellcomeLibrary=service('Wellcome Collection',300,undefined,undefined,{ids:['wellcome']});
 // A picture's name for the rest of the program. A file of the open archive is one picture under any of its addresses and sizes.
@@ -197,9 +215,10 @@ const houses={
   // The National Gallery of Denmark: public domain works only.
   async smk(q,signal,order){
     const b=await via(copenhagen,'smk','search',{keys:q,offset:'0',rows:'12',filters:'[has_image:true],[public_domain:true]'},signal,order);
-    // Its IIIF servers did not answer in December 2026; the thumbnails of its own API did.
-    return (b?.items||[]).map(x=>{let u;try{u=new URL(x.image_thumbnail)}catch{return}if(!reachNow().owns('smk',u.hostname,'file'))return;const w=Number(x.image_width),h=Number(x.image_height);
-      return own(u.href,{...(w&&h?{ratio:w/h}:{}),title:clean(x.titles?.find(t=>/engelsk|english/i.test(t.language||''))?.title||x.titles?.[0]?.title),author:clean([(x.artist||[]).join(', '),x.production_date?.[0]?.period].filter(Boolean).join(', ')||'SMK',70),license:'public domain',href:/^https:/.test(x.frontend_url||'')?x.frontend_url:undefined})}).filter(Boolean).slice(0,8);
+    // Its image service was silent early in December 2026 and answered on the 24th: the picture is asked for there, and the
+    // ready-made thumbnail of 1024 px stands behind it. A work without the service has a thumbnail of the API itself.
+    return (b?.items||[]).map(x=>{let u;const base=/^https:\/\/iip\.smk\.dk\/iiif\/jp2\/[\w.-]+$/.test(x.image_iiif_id||'')?x.image_iiif_id:null;try{u=new URL(x.image_thumbnail)}catch{return}if(!reachNow().owns('smk',u.hostname,'file'))return;const w=Number(x.image_width),h=Number(x.image_height);
+      return own(base?base+'/full/!1920,1920/0/default.jpg':u.href,{...(base?{less:u.href}:{}),...(w&&h?{ratio:w/h}:{}),title:clean(x.titles?.find(t=>/engelsk|english/i.test(t.language||''))?.title||x.titles?.[0]?.title),author:clean([(x.artist||[]).join(', '),x.production_date?.[0]?.period].filter(Boolean).join(', ')||'SMK',70),license:'public domain',href:/^https:/.test(x.frontend_url||'')?x.frontend_url:undefined})}).filter(Boolean).slice(0,8);
   },
   // The V&A: design, costume, posters, ceramics, furniture. Its photographs are for non-commercial use, with credit.
   async vam(q,signal,order){
@@ -272,6 +291,54 @@ async function commons(phrase,signal,order){
   const body=await via(wikimedia,'commons','api',{action:'query',format:'json',maxlag:'5',generator:'search',gsrsearch:phrase+' filetype:bitmap boost-templates:"Template:Featured_picture|300% Template:Quality_image|200% Template:Valued_image|150%"',gsrnamespace:'6',gsrlimit:'30',...details},signal,order);
   return ranked(Object.values(body?.query?.pages||{}).sort((a,b)=>a.index-b.index).map(p=>archived(p)).filter(Boolean),phrase).slice(0,12);
 }
+// Films of the open archive (film.js says which fit). What it tells of one: how long it is, the copies it made ready, its still.
+const footage={prop:'videoinfo',viprop:'url|size|mime|extmetadata|derivatives',viurlwidth:'1920',viextmetadatafilter:'Artist|LicenseShortName|Categories'};
+function filmed(p){
+  const i=p?.videoinfo?.[0],m=i?.extmetadata||{},title=clean(String(p?.title||'').replace(/^File:/,'').replace(/\.\w+$/,'').replace(/_/g,' ')),ratio=i?.width/i?.height;
+  if(!i||!/^(video\/|application\/ogg)/.test(i.mime||'')||!(ratio>=.5&&ratio<=2.6)||unwanted.test(title))return null;
+  const cats=String(m.Categories?.value||'').split('|').join(' '),found=filmOf(i,title+' '+cats);if(!found)return null;
+  let u;try{u=new URL(String(i.thumburl||'').split('?')[0])}catch{return null}
+  // Its still comes in the widths the archive keeps ready-made, and in no other.
+  const w=Number(/\/(\d+)px-[^/]*$/.exec(u.pathname)?.[1]);if(!commonsFile(u.hostname)||!commonsFile(new URL(found.clip).hostname)||!LISTED.includes(w))return null;
+  // A film stands whole and flat: nothing is lifted off it, and it has no depth.
+  return own(u.href,{ratio,...size(w,Math.round(w/ratio)),title,author:creator(m.Artist?.value),license:clean(m.LicenseShortName.value,30),href:i.descriptionurl,cats:cats.slice(0,400),flat:true,...found});
+}
+// Where the writer named the article, a film must speak of that: zebrafish swim as well, but they are no jellyfish.
+const reels=(body,phrase,named)=>{const roots=rootsIn(phrase),subject=rootsIn(named);return ranked(Object.values(body?.query?.pages||{}).sort((a,b)=>(a.index||0)-(b.index||0)).map(filmed).filter(p=>p&&(!roots.length||speaks(p,roots)>0)&&(!subject.length||speaks(p,subject)>=subject.length*.4)),phrase)};
+// The archive's search says for minutes on end that it is overloaded; its shelves ("Videos of steam engines") are read
+// without it. One question tells which of the names near the words are shelves with files, the next one opens the best.
+function shelvesOf(phrase,named){
+  const words=phrase.split(' ').filter(w=>w.length>2),low=t=>t.slice(0,1).toLowerCase()+t.slice(1),many=t=>/[^aeiou]y$/i.test(t)?t.slice(0,-1)+'ies':/(s|x|ch|sh|[^aeiou]o)$/i.test(t)?t+'es':t+'s';
+  const of=[named,named&&low(named),phrase,...words.slice(1).map((w,i)=>words[i]+' '+w),...words.filter(w=>w.length>3)].filter(Boolean);
+  return [...new Set(of.flatMap(t=>[t,many(t)]))].slice(0,50).map(t=>'Category:Videos of '+t);
+}
+async function filed(phrase,named,signal,order){
+  const api=(query)=>via(wikimedia,'commons','api',{action:'query',format:'json',maxlag:'5',...query},signal,order),roots=rootsIn(phrase+' '+named),subject=rootsIn(named);
+  // A plural's root may be shorter than its word's (engines: engin), so one beginning with the other is the same. A shelf that
+  // only points to another (cheetahs: Acinonyx jubatus) names it among its links, in the same answer.
+  const alike=(r,list)=>list.some(x=>x.startsWith(r)||r.startsWith(x)),b=await api({prop:'categoryinfo|links',plnamespace:'14',pllimit:'max',titles:shelvesOf(phrase,named).join('|')}),at=t=>{const own=rootsIn(t.replace(/^Category:Videos of /,'')),hit=own.filter(r=>alike(r,roots)).length;return hit-(own.length-hit)*.5};
+  const best=Object.values(b?.query?.pages||{}).map(p=>{const to=p.links?.find(l=>/^Category:Videos of /.test(l.title))?.title,files=p.categoryinfo?.files||0;return {title:p.title,files,from:files?p.title:p.categoryinfo&&to}})
+    .filter(p=>p.from&&(!subject.length||alike(rootsIn(p.title.replace(/^Category:Videos of /,'')).at(-1)||'-',subject)||subject.some(r=>folded(p.title).includes(r)))).sort((x,y)=>at(y.title)-at(x.title)||y.files-x.files)[0];
+  if(!best)return null;
+  return reels(await api({generator:'categorymembers',gcmtitle:best.from,gcmtype:'file',gcmlimit:'50',...footage}),phrase,named);
+}
+// key: as for search(). Each find is a picture candidate (its still) that carries film:{seconds,width,height,bytes,kind}.
+// It costs two questions of the shared count, three at most; an empty list means: take a photograph.
+// long, short: the least sides of a still in pixels, those of a photograph, as it stands first and may stand alone. The answer
+// names its size, so what is too small goes before the list is cut, and counts for nothing when the shelves are to be asked.
+async function films(key,signal,order,{long=1100,short=600}={}){
+  const [phrase,named='']=key.split('\t'),q=phrase.replace(/[^\p{L}\p{N} -]/gu,' ').replace(/\s+/g,' ').trim().slice(0,80);if(!q)return [];
+  let busy=false,retried=false,shelved=false;const large=l=>l.filter(({px})=>px&&Math.max(px.w,px.h)>=long&&Math.min(px.w,px.h)>=short),failed=error=>{signal?.throwIfAborted();busy=/ is busy/.test(error?.message);return []};
+  // Whoever says "busy" is asked once more after its rest (the line waits it out): one such question a scene.
+  const twice=async ask=>{busy=false;const first=await ask();if(!busy||retried)return first;retried=true;return ask()};
+  const found=()=>via(wikimedia,'commons','api',{action:'query',format:'json',maxlag:'5',generator:'search',gsrsearch:q+' filetype:video',gsrnamespace:'6',gsrlimit:'30',...footage},signal,order).then(b=>large(reels(b,q,named))).catch(failed);
+  const shelves=()=>filed(q,named.replace(/[|_#<>[\]{}]/g,' ').replace(/\s+/g,' ').trim().slice(0,80),signal,order).then(l=>{shelved=!!l;return large(l||[])}).catch(failed);
+  // The shelves first: two questions that are answered. The search says more often than not that it is overloaded, so it is
+  // asked only where no shelf gives a film.
+  let list=await twice(shelves);if(shelved)retried=true;
+  if(!list.length)list=await twice(found);
+  return [...list.filter(p=>p.sure),...list.filter(p=>!p.sure)].slice(0,8);
+}
 // The logo of a company, bank, brand or team: first the picture its own article
 // shows, which for an organisation is nearly always its logo, then the open
 // archive. Drawings come as sharp PNG renderings of any size.
@@ -279,7 +346,7 @@ const vector=name=>/\.svg$/i.test(name||'');
 async function logos(name,signal,order){
   if(!name)return [];
   const out=[],mark=(url,w,h,title,href,license='')=>{let u;try{u=new URL(url.split('?')[0])}catch{return}if(!commonsFile(u.hostname)||out.some(p=>p.url===u.href))return;
-    out.push({id:nameOf(u.href),url:u.href,ratio:w/h,title:clean(title,90),author:'',license,href,logo:true})};
+    out.push({id:nameOf(u.href),url:u.href,ratio:w/h,...size(w,h),title:clean(title,90),author:'',license,href,logo:true})};
   const b=await via(wikipedia,'wikipedia','api',{action:'query',format:'json',maxlag:'5',redirects:'1',titles:name.slice(0,100),prop:'pageimages',piprop:'original|thumbnail|name',pithumbsize:'1280',pilicense:'any'},signal,order).catch(()=>null);
   for(const p of Object.values(b?.query?.pages||{})){const o=p.original,t=p.thumbnail;if(!o||!t?.source)continue;
     // A drawing renders sharp at any size; a small bitmap would only be blown up.
@@ -388,12 +455,14 @@ async function library(phrase,signal,order){
 }
 const facts={format:'json',action:'query',maxlag:'5',prop:'pageimages|extracts|description|pageprops',ppprop:'disambiguation',exintro:'1',explaintext:'1',exlimit:'20',piprop:'original|thumbnail|name',pithumbsize:'1920',pilicense:'any',pilimit:'20'};
 // A page's own picture: the original, or above 2400 px its 1920 px copy, with the size of what is served.
+// Real sizes of originals by their addresses, so that a ready-made copy of a size that exists is asked for at once.
+const real=new Map(),sized=i=>{if(i?.url&&i.w>0){real.set(i.url,{w:i.w,h:i.h});if(real.size>2000)real.delete(real.keys().next().value)}return i};
 function pageImage(p){
   const full=p?.original;if(!full)return;
   const thumb=full.width>2400&&p.thumbnail?.source,url=(thumb||full.source).split('?')[0];
   let host;try{host=new URL(url).hostname}catch{return}
   if(!/^https:\/\/[^/]+\/.+\.(jpe?g|png|webp)$/i.test(url)||!commonsFile(host))return;
-  return {url,ratio:full.width/full.height,...(thumb?size(p.thumbnail.width,p.thumbnail.height):size(full.width,full.height)).px};
+  return sized({url,ratio:full.width/full.height,...(thumb?size(p.thumbnail.width,p.thumbnail.height):size(full.width,full.height)).px});
 }
 // A page as the rest of the program knows it: its first lines and its picture.
 function known(p){
@@ -416,7 +485,8 @@ function together(id,room,query,read){
   return (name,signal,order=0)=>{
     if(!reachNow().on(id))return Promise.resolve(null);
     let one=kept.get(name);
-    if(!one||Date.now()-one.at>600000){
+    // A question that everybody left is being given up at this moment: nobody joins it, whoever comes now gets a fresh one.
+    if(!one||one.batch.left.signal.aborted||Date.now()-one.at>600000){
       if(!open||!room(open.names,name)){const batch=open={names:new Set(),job:{order},left:new AbortController(),asking:0,done:Promise.withResolvers()};batch.done.promise.catch(()=>{});setTimeout(start,40,batch)}
       const batch=open;batch.names.add(name);one={at:Date.now(),batch,answer:batch.done.promise.then(of=>of(name))};one.answer.catch(()=>{if(kept.get(name)===one)kept.delete(name)});
       kept.set(name,one);if(kept.size>300)kept.delete(kept.keys().next().value);
@@ -424,7 +494,7 @@ function together(id,room,query,read){
     // Whoever wants it sooner moves the question forward; when nobody wants it any more it is not asked.
     const {batch}=one;if(order<batch.job.order)batch.job.order=order;batch.asking++;
     return new Promise((resolve,reject)=>{
-      const leave=()=>{if(--batch.asking<=0){if(open===batch)open=null;batch.left.abort()}reject(signal.reason)};
+      const leave=()=>{if(--batch.asking<=0){if(open===batch)open=null;batch.left.abort();for(const [n,o] of kept)if(o.batch===batch)kept.delete(n)}reject(signal.reason)};
       if(signal?.aborted)return leave();signal?.addEventListener('abort',leave,{once:true});
       one.answer.finally(()=>signal?.removeEventListener('abort',leave)).then(resolve,reject);
     });
@@ -559,7 +629,7 @@ async function encyclopedia(by,who,signal,order){
 }
 // fetcher: the gallery's guarded fetch, which knows only the hosts pictures are trusted from.
 async function download(url,max=12e6,fetcher=fetch){
-  const res=await fetcher(url,{signal:AbortSignal.timeout(15000),redirect:'error',headers:agent(new URL(url).host)});
+  const res=await fetcher(url,{signal:AbortSignal.timeout(15000),redirect:'error'});
   const type=res.headers.get('content-type')?.split(';')[0];
   if(!res.ok||!['image/jpeg','image/webp','image/png'].includes(type)){await res.body?.cancel();throw Error('Picture answered '+res.status)}
   const parts=[];let size=0;
@@ -601,34 +671,101 @@ function measure(b){
   }catch{}
   return null;
 }
+// The run's folder in the system's temporary one carries the number of its process, so that the next run can tell a
+// folder that a crash left behind from one in use.
+const RUN='flow-pictures-';
+function forsaken(){
+  let all=[];try{all=fs.readdirSync(tmpdir())}catch{return}
+  for(const name of all){
+    const pid=Number(new RegExp('^'+RUN+'(\\d+)-').exec(name)?.[1]);if(!pid||pid===process.pid)continue;
+    const at=join(tmpdir(),name);
+    try{
+      const s=fs.lstatSync(at);if(!s.isDirectory()||process.getuid&&s.uid!==process.getuid())continue;
+      let alive=true;try{process.kill(pid,0)}catch(error){alive=error.code!=='ESRCH'}
+      if(!alive)fs.rmSync(at,{recursive:true,force:true});
+    }catch{}
+  }
+}
+// What a scene of this run has shown stays until the run ends, for the journey and for looking closer: on disk, at most
+// this many bytes; past that the one shown longest ago goes. A journey carries 90 MB at most, so three times that is ample.
+const SHOWN=300e6;
+// The other files of the folder are candidates somebody looked at once. One not used for ten minutes goes; past the
+// size the oldest go sooner, but never one of the last two minutes, which a model may be reading at this moment.
+const ASIDE={most:150e6,idle:600000,fresh:120000};
 // Downloaded pictures live in a private temporary folder for this run only.
 // reach: the table of entry points with the owner's changes (entrypoints.js configure), for this run.
 // extensions: the run's registry (extensions.js): the order of the picture drivers, those brought, and the settings.
-function gallery({book=home('library.json'),also=[],guest,keys:given={},count=join(tmpdir(),'flow-asked'),reach:table=defaults(),extensions}={}){
-  afresh();passed=0;coming=[];placed=false;keys=given||{};ledger=count||null;ticket=undefined;chosen=table;if(!/^[\x20-\x7e]{5,200}$/.test(keys.contact||''))delete (keys={...keys}).contact;
+function gallery({book=home('library.json'),also=[],guest,keys:given={},count=home('asked'),reach:table=defaults(),extensions,shownMost=SHOWN,aside=ASIDE}={}){
+  afresh();passed=0;coming=[];placed=false;keys=given||{};ledger=count||null;ticket=undefined;chosen=table;
   const trusted=new Set([...reachNow().hostsOf('pictures','file'),...also]);let pictured=()=>false;
   // Picture files are fetched only from the hosts the picture drivers declared, the owner's, and those of live sources.
-  const fetchFile=guard(reachNow(),reachNow().table.filter(e=>e.kind==='pictures').map(e=>e.id),(...a)=>fetch(...a),h=>also.includes(h)||pictured(h));
+  const fetchFile=patient(guard(reachNow(),reachNow().table.filter(e=>e.kind==='pictures').map(e=>e.id),(...a)=>fetch(...a),h=>also.includes(h)||pictured(h)));
   // Other abilities are reached through the host only: the looks lift subjects off their backgrounds, the pages read
   // a picture a page brought along. Without them a picture simply stays whole, or such a picture is not taken.
   extensions??=extensionsOf(table);
   const lifting=extensions.use('looks','lifter'),reader=extensions.use('pages','reader'),addressOf=extensions.use('pages','address')||(()=>{throw Error('No reader of pages')});
   const files=cache(),lift=lifting?lifting():{build:()=>false,lift:async()=>false,close(){}};lift.build();
-  const keep=remembered(book),folder=fs.mkdtempSync(join(tmpdir(),'flow-')),known=new Map();
+  const keep=remembered(book),folder=(forsaken(),fs.mkdtempSync(join(tmpdir(),RUN+process.pid+'-'))),known=new Map(),shown=new Map();
+  const gone=()=>fs.rmSync(folder,{recursive:true,force:true});process.once('exit',gone);let shownBytes=0,swept=Date.now();
   // Pictures the viewer brought have no address to fetch them again from: they are kept apart, never pushed out by the found ones.
-  const mine=new Map(),at=id=>known.get(id)||mine.get(id);
+  let brought=0;const mine=new Map(),at=id=>known.get(id)||mine.get(id);
   const entry=p=>{
     if(mine.has(p.id))return mine.get(p.id);
-    if(!known.has(p.id)){known.set(p.id,{p});if(known.size>140)known.delete(known.keys().next().value)}
+    if(!known.has(p.id)){known.set(p.id,{p});
+      // Only those nobody has been shown give way.
+      if(known.size-shown.size>140)for(const id of known.keys())if(!shown.has(id)&&id!==p.id){known.delete(id);break}}
     return known.get(p.id);
   };
-  // A larger copy is asked for first where the source may not have it; the smaller one, on the same host, if it does not.
-  const less=p=>{try{return p.less&&new URL(p.less).host===new URL(p.url).host?p.less:null}catch{return null}};
-  const load=p=>{const e=entry(p);return e.load??=files.get(p.url,p.guest?(guest??=reader?reader().picture:()=>Promise.reject(Error('No reader of pages'))):u=>download(u,undefined,fetchFile).catch(error=>{if(!less(p))throw error;return download(less(p),undefined,fetchFile)})).catch(error=>{delete e.load;throw error})};
+  // A larger copy is asked for first where the source may not have it; the smaller one, on a host of the same source, if it does not.
+  const less=p=>{try{const a=new URL(p.less).hostname,b=new URL(p.url).hostname;return a===b||reachNow().table.some(e=>e.kind==='pictures'&&reachNow().owns(e.id,a)&&reachNow().owns(e.id,b))?p.less:null}catch{return null}};
+  // Close views from the best pixels a source has. Wikimedia refuses originals to a client nobody can write to and asks
+  // it to take the ready-made sizes, 3840 px at most: its originals are asked for only with the owner's contact.
+  const near=closer({files,fetcher:fetchFile,download,measure,originals:contacted});
+  // Films are fetched from the same hosts by the same guarded fetch. Wikimedia's take a place in its shared count, and what a
+  // host asked for is written down beside that count: the next run obeys it too.
+  const pause=host=>counted('films '+host),rests=new Map(),cinema=reel({folder:home('files'),fetcher:fetchFile,
+    turn:url=>wiki(new URL(url).hostname)?wikimedia.late(new URL(url).host,url,AbortSignal.timeout(60000),0,{ticket:true}):undefined,
+    pauses:{until:host=>Math.max(rests.get(host)||0,pause(host).read().until),rest(host,until){rests.set(host,until);pause(host).note('p',until)}}});
+  // What is known of a picture's best pixels. A failure is not remembered longer than a minute.
+  const bestOf=(e,usual)=>{if(e.p.own||e.p.guest||!usual)return Promise.resolve(null);if(e.best&&!(e.best.until<Date.now()))return e.best.said;
+    const one=e.best={said:near.best(e.p.url,usual).catch(()=>{one.until=Date.now()+60000;return null})};return one.said};
+  // Wikimedia's originals are for a client somebody can write to; without the owner's contact a ready-made copy stands for one,
+  // whoever named the address and however long ago it was remembered.
+  const bring=async(p,url)=>{
+    const copies=contacted()?null:readymade(url,p.px||real.get(url));if(!copies)return download(url,undefined,fetchFile);
+    let failed=Error('No ready-made copy of this original');for(const c of copies)try{return await download(c,undefined,fetchFile)}catch(error){failed=error;if(/answered (429|503)|asked for a pause/.test(error.message))break}
+    throw failed;
+  };
+  const fetched=p=>files.get(p.url,p.guest?(guest??=reader?reader().picture:()=>Promise.reject(Error('No reader of pages'))):u=>bring(p,u).catch(error=>{if(!less(p))throw error;return bring(p,less(p))}));
+  const load=p=>{const e=entry(p);if(e.kept)try{return Promise.resolve({data:fs.readFileSync(e.kept.file),type:e.kept.type})}catch{}
+    return e.load??=fetched(p).then(got=>{if(shown.has(p.id))hold(p.id,got);return got}).catch(error=>{delete e.load;throw error})};
+  const written=(p,{data,type})=>{const name=join(folder,p.id.replace(/[^\w-]/g,'')+'.'+type.slice(6).replace('jpeg','jpg'));
+    // The time of its last use is what it is trimmed by.
+    if(fs.existsSync(name))fs.utimesSync(name,new Date(),new Date());else fs.writeFileSync(name,data);return name};
+  // A shown picture stands on disk, not in memory; its place in the run's folder is not trimmed.
+  function hold(id,got){
+    const e=known.get(id);if(!e||e.kept)return;
+    try{e.kept={file:written(e.p,got),type:got.type}}catch{return}
+    delete e.load;shown.set(id,got.data.length);shownBytes+=got.data.length;
+    for(const [old,n] of shown){if(shownBytes<=shownMost)break;if(old===id||!n)continue;shown.delete(old);shownBytes-=n;const o=known.get(old);known.delete(old);if(o?.kept)fs.rmSync(o.kept.file,{force:true})}
+  }
+  function show(id){const e=known.get(id);if(!e||shown.has(id))return;shown.set(id,0);e.load?.then(got=>hold(id,got),()=>{})}
+  // The files of a picture begin with its name: its copy, its outlines.
+  function sweep(now=Date.now()){
+    swept=now;const held=new Set([...shown.keys()].map(id=>id.replace(/[^\w-]/g,'')));let all=[];
+    try{all=fs.readdirSync(folder).filter(f=>!held.has(f.split('.')[0])).map(f=>{const at=join(folder,f),s=fs.statSync(at);return {at,size:s.size,used:s.mtimeMs}}).sort((a,b)=>a.used-b.used)}catch{return}
+    let size=all.reduce((n,x)=>n+x.size,0);
+    for(const x of all){const idle=now-x.used;if(idle<=aside.idle&&(size<=aside.most||idle<=aside.fresh))break;try{fs.rmSync(x.at);size-=x.size}catch{}}
+  }
   async function file(p){
-    const {data,type}=await load(p),name=join(folder,p.id.replace(/[^\w-]/g,'')+'.'+type.slice(6).replace('jpeg','jpg'));
-    if(!fs.existsSync(name))fs.writeFileSync(name,data);
+    const name=written(p,await load(p));
+    if(Date.now()-swept>Math.min(60000,aside.idle))sweep();
     return name;
+  }
+  // An outline is kept as a file beside its picture, and is cut again if that was swept away.
+  async function outlined(p,ending,...part){
+    const input=await file(p),output=input+ending;
+    return fs.existsSync(output)||await lift.lift(input,output,...part)?{data:fs.readFileSync(output),type:'image/png'}:null;
   }
   // The writer's order of sources for this session; what it finds is remembered apart from the usual order's.
   let rank=null;
@@ -641,7 +778,7 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
       return list;
     },
     // tell(true) when no picture source can be reached, tell(false) when one answers again.
-    outage(tell){health.tell=tell;if(health.out)tell(true)},steer(r){rank=r||null;afresh()},passed(id,next=[]){const moved=passed!==id||String(coming)!==String(next);passed=id;coming=next;placed=true;if(moved)for(const wake of waking)wake()},
+    outage(tell){health.tell=tell;if(health.out)tell(true)},steer(r){rank=r||null;afresh()},passed(id,next=[],films=[]){const moved=passed!==id||String(coming)!==String(next)||String([...filming])!==String(films);passed=id;coming=next;filming=new Set(films);placed=true;if(moved)for(const wake of waking)wake()},
     // Is this article about that very work of that maker, and does it show it?
     own:(a,title,by)=>!!(a?.art&&a.image&&title&&by&&about(a,title,by)),
     // The pictures of `found` could not be fetched: the same search again, without the sources that deliver from there.
@@ -649,14 +786,21 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
       const hosts=[...new Set(found.map(p=>{try{return new URL(p.url).hostname}catch{return ''}}))],down=id=>hosts.some(h=>reachNow().owns(id==='wikipedia'?'commons':id,h,'file')),tried=new Set(found.map(p=>p.id));
       return (await search(phrase,signal,order,plan(),down)).filter(p=>!tried.has(p.id));
     },reach:table,intro,credited,credit,shelf:phrase=>shelf(keep.book,phrase),closeup:keep('closeup5',closeup),article:keep('article5',article),async work(key,signal,order=0,lang){
-      const a=await keep('work4',work)(key,signal,order);if(!a?.image)return a;
+      const a=await keep('work4',work)(key,signal,order);if(!a?.image)return a;sized(a.image);
       // A small copy is looked for larger in the other editions once per article; the answer is remembered too.
       const larger=extensions?.value('pictures','larger')??900,other=await keep(larger===900?'edition1':'edition1~'+larger,(t,s,o)=>edition(a,lang,s,o,larger))(a.title,signal,order).catch(()=>null);
-      return other?.url?{...a,image:other}:a;
-    },async oeuvre(by,signal,order=0){const list=await keep('oeuvre3',oeuvre)(by,signal,order);for(const a of list)for(const k of [a.title,a.title+'\t'+by])keep.book.set('work4:'+k.toLowerCase().trim(),a);return list},album:keep('album2',album),nearest:keep('nearest4',nearest),archive:keep('archive3',commons),house:(name,q,signal,order)=>house(name,q,signal,order,plan()),file,
+      return other?.url?{...a,image:sized(other)}:a;
+    },async oeuvre(by,signal,order=0){const list=await keep('oeuvre3',oeuvre)(by,signal,order);for(const a of list)for(const k of [a.title,a.title+'\t'+by])keep.book.set('work4:'+k.toLowerCase().trim(),a);return list},album:keep('album2',album),
+    // Moving pictures for the words of a scene: candidates like those of search(), each with its film beside its still.
+    // What is remembered was sifted by the limits of its time, so they are part of its name.
+    films:(phrase,signal,order,wiki)=>{const long=extensions?.value('pictures','minLong')??1100,short=extensions?.value('pictures','minShort')??600;
+      return keep('films3~'+long+'x'+short,(k,s,o)=>films(k,s,o,{long,short}))(wiki?phrase+'\t'+wiki:phrase,signal,order)},
+    // The film of one of them, {file,type,bytes}: a file on this disk, fetched once. It throws with the reason (film.js NoFilm).
+    film:async id=>{const p=at(id)?.p;if(!p?.film||!p.clip)throw new NoFilm('This picture has no film',404);return cinema.get(p.clip,p.film)},
+    nearest:keep('nearest4',nearest),archive:keep('archive3',commons),house:(name,q,signal,order)=>house(name,q,signal,order,plan()),file,
     // A collection's picture of the very work, by its title and its maker.
     names:(p,title,by)=>{const t=plain(title),n=plain(p.title),who=plain(by).split(' ').at(-1);return !!t&&(n===t||n.startsWith(t+' ')||t.startsWith(n+' ')&&n.length>6)&&(!who||plain(p.author+' '+p.title).includes(who))},
-    share(p){const e=entry(p);if(p.flat)e.p.flat=true;const {url,less,px,sure,cats,later,...rest}=p;return rest},
+    share(p){const e=entry(p);show(p.id);if(p.flat)e.p.flat=true;const {url,less,px,sure,cats,later,clip,...rest}=p;return rest},
     // A sheet that stands whole: nothing is lifted off it, and it has no depth.
     flat:id=>!!at(id)?.p.flat,
     // How large a downloaded picture really is: pages often bring only thumbnails.
@@ -667,12 +811,14 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
     // page; nothing is ever fetched for it, and it lives for this run only, in its private folder.
     bring({type,data}){
       const id='own'+createHash('sha1').update(data).digest('hex').slice(0,21);
-      if(!mine.has(id)){mine.set(id,{p:{id,own:true},load:Promise.resolve({type,data})});if(mine.size>24)mine.delete(mine.keys().next().value)}
+      if(!mine.has(id)){mine.set(id,{bytes:data.length,p:{id,own:true},load:Promise.resolve({type,data})});brought+=data.length;
+        // Theirs live in memory, within a hundred megabytes; past that the one brought longest ago goes.
+        for(const [old,e] of mine){if(brought<=100e6||old===id)break;mine.delete(old);brought-=e.bytes}}
       return id;
     },
     // Any picture must come from a host that the owner or the library trusts.
     // One that a page brought along is fetched by the rules of the open web.
-    adopt(p){const u=new URL(p.url);if(p.guest){addressOf(p.url);entry(p);return p.id}if(u.protocol!=='https:'||!trusted.has(u.hostname)&&!pictured(u.hostname))throw Error('Untrusted picture host');entry(p);return p.id},
+    adopt(p){const u=new URL(p.url);if(p.guest){addressOf(p.url);entry(p);show(p.id);return p.id}if(u.protocol!=='https:'||!trusted.has(u.hostname)&&!pictured(u.hostname))throw Error('Untrusted picture host');entry(p);show(p.id);return p.id},
     trust(test){pictured=test},
     // Whether this computer can lift a subject off its background by itself.
     cuts:()=>lift.build(),
@@ -682,29 +828,47 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=jo
     // one; otherwise the usual one.
     large(id){
       const e=at(id);if(!e)return null;
+      // A still is no larger anywhere than its film.
+      if(e.p.film)return load(e.p);
       let u;try{u=new URL(e.p.url)}catch{return load(e.p)}
       const big=/^(upload|thumb)\.wikimedia\.org$/.test(u.hostname)&&/\/thumb\/.+\/\d+px-[^/]+$/.test(u.pathname)?u.origin+u.pathname.replace(/\d+px-(?=[^/]*$)/,'3840px-')
         :/\/full\/!?\d+,\d*\/0\/default\.jpg$/.test(u.pathname)?u.href.replace(/\/full\/!?\d+,\d*\//,'/full/!2560,2560/'):null;
       if(!big||big===e.p.url)return load(e.p);
       return e.large??=files.get(big,v=>download(v,undefined,fetchFile)).catch(()=>load(e.p));
     },
-    // The pixels of that copy: how closely a part of the picture can be looked at.
-    async sharp(id){const got=await this.large(id);return got?measure(got.data):null},
+    // One part of a picture, looked at closely: {data,type,part,long}, from the best pixels the source has and never
+    // enlarged. wanted: its long side in screen pixels. part: where the part lies in the file that is given (all of it, if
+    // the source cut it); long: how many real pixels its long side has, for the caller to judge. Its author, licence and
+    // link are those of the picture itself (address).
+    async view(id,part,wanted){
+      const e=at(id);if(!e)return null;
+      const as=f=>{const m=measure(f.data);return {...f,part,long:m?longOf(m,part):0}},usual=await load(e.p),have=as(usual),n=wantedOf(wanted);
+      // What is here already may be enough. Only a service can tell that its usual copy was not enlarged.
+      const best=!e.p.own&&(have.long<n||/\/full\/[^/]+\/0\/default\.jpg$/.test(e.p.url))?await bestOf(e,measure(usual.data)):null;
+      const got=best&&await near.view(best,part,n).catch(()=>null);
+      if(got&&(best.service||got.long>have.long))return got;
+      if(have.long>=n)return have;
+      const large=as(await this.large(id));return large.long>have.long?large:have;
+    },
+    // How many pixels the largest copy has that a close view can be cut from: how closely a part can be looked at.
+    async sharp(id){
+      const e=at(id);if(!e)return null;
+      const best=await bestOf(e,measure((await load(e.p)).data)),top=best&&(best.service?best:best.list.at(-1));
+      if(top)return {w:top.w,h:top.h};
+      const got=await this.large(id);return got?measure(got.data):null;
+    },
     async mask(id,part){
       const e=at(id);
       if(!e||e.p.flat)return null;
       // Only what stands in one area of the picture.
       if(part){const k=part.map(v=>v.toFixed(3)).join(',');e.parts??=new Map();if(e.parts.size>12)e.parts.clear();
-        if(!e.parts.has(k))e.parts.set(k,(async()=>{const input=await file(e.p),output=input+'.'+k.replace(/[,.]/g,'')+'.png';return await lift.lift(input,output,part)?{data:fs.readFileSync(output),type:'image/png'}:null})().catch(()=>null));
+        if(!e.parts.has(k))e.parts.set(k,outlined(e.p,'.'+k.replace(/[,.]/g,'')+'.png',part).catch(()=>null));
         return e.parts.get(k)}
-      return e.mask??=(async()=>{
-        const input=await file(e.p),output=input+'.mask.png';
-        return await lift.lift(input,output)?{data:fs.readFileSync(output),type:'image/png'}:null;
-      })().catch(()=>null);
+      return e.mask??=outlined(e.p,'.mask.png').catch(()=>null);
     },
-    close(){lift.close();fs.rmSync(folder,{recursive:true,force:true})}
+    close(){lift.close();process.off('exit',gone);gone()}
   };
 }
 // Tests keep their own count of questions, or none.
 const counting=dir=>{ledger=dir||null};
-export {gallery,search,article,download,photo,service,shelf,about,measure,wikimedia,counting,houses,stock,library,commons,leads,album,logos};
+export {gallery,search,article,download,photo,service,wikimediaMost,shelf,about,measure,wikimedia,counting,houses,stock,library,commons,films,leads,album,logos};
