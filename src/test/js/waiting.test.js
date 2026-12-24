@@ -107,10 +107,10 @@ test('Scenes that stay on one work become close views of what their sentences sp
 });
 test('A picture seen whole a few scenes ago comes back as a close view; whole again only after two other scenes',async()=>{
   const work={work:'The Great Wave off Kanagawa',by:'Hokusai'},wave=say=>({...work,focus:say.split(' ')[0],say}),other=n=>({see:'thing '+n,focus:'Thing '+n,say:'Something else entirely, number '+n+'.'});
-  const run=async(rows,box)=>{
+  const run=async(rows,box,size={w:3840,h:2600})=>{
     const s=studio({async hand(r,send){if(r.viewerSays)send(row(rows[0]))},async mind(r,send){if(r.viewerSays)for(const x of rows.slice(1)){send(row(x));await tick(25)}},
       async eye(r,send){send(JSON.stringify({pick:1,true:'yes',part:[400,600,200,200]})+'\n')},async closer(r,send){send(JSON.stringify({name:'x',say:'y',box:typeof box==='function'?box():box})+'\n')}},
-      {work:async()=>great,own:()=>true,search:async q=>[{id:q.replace(/\W/g,'')+'pic',url:'https://a.example/'+q,title:q,author:q}],address:id=>({id,url:id}),file:async()=>'/tmp/wave',size:()=>({w:3840,h:2600}),share:p=>({...p})});
+      {work:async()=>great,own:()=>true,search:async q=>[{id:q.replace(/\W/g,'')+'pic',url:'https://a.example/'+q,title:q,author:q}],address:id=>({id,url:id}),file:async()=>'/tmp/wave',size:()=>size,share:p=>({...p})});
     const c=s.open({});try{c.connect('en');await tick(10);await c.say('the wave');await tick(300);return c.snapshot().steps.filter(x=>x.era===2).map(x=>x.focus+(x.photo?.crop?' close':' whole'))}finally{c.close()}
   };
   assert.deepEqual(await run([wave('Whole print first.'),other(1),wave('Boats under it.')],[300,500,300,300]),['Whole whole','Thing 1 whole','Boats close'],'one scene between: closely');
@@ -122,6 +122,12 @@ test('A picture seen whole a few scenes ago comes back as a close view; whole ag
   assert.deepEqual(await run([wave('Whole print first.'),wave('Boats under it.'),wave('Oars in rows.')],steps(100)),['Whole whole','Boats close']);
   assert.deepEqual(await run([wave('Whole print first.'),wave('Boats under it.'),wave('Oars in rows.')],steps(140)),['Whole whole','Boats close'],'more than half is no new stop');
   assert.deepEqual(await run([wave('Whole print first.'),wave('Boats under it.'),wave('Oars in rows.')],steps(180)),['Whole whole','Boats close','Oars close']);
+  // Inside a stop of 0.6 by 0.6, one much smaller is a closer look, once; one of half its area is not; and it stays sharp.
+  const inside=(...boxes)=>{let n=0;return ()=>boxes[Math.min(n++,boxes.length-1)]},wide=[200,200,600,600],three=[wave('Whole print first.'),wave('Boats under it.'),wave('Oars in rows.')];
+  assert.deepEqual(await run(three,inside(wide,[400,400,300,300])),['Whole whole','Boats close','Oars close'],'a quarter of the area');
+  assert.deepEqual(await run(three,inside(wide,[300,300,430,430])),['Whole whole','Boats close'],'half of the area');
+  assert.deepEqual(await run([...three,wave('Hands on oars.')],inside(wide,[400,400,300,300],[410,410,300,300])),['Whole whole','Boats close','Oars close'],'the same closer look is not taken twice');
+  assert.deepEqual(await run(three,inside(wide,[400,400,300,300]),{w:1500,h:1000}),['Whole whole','Boats close'],'widened until it is sharp, it is no longer much smaller');
 });
 test('A looser match waits for Eye as before; a picture Eye refuses is taken back before anyone has seen the scene',async()=>{
   const slow=async(r,send)=>{await tick(80);send(JSON.stringify({pick:0,true:'unclear'})+'\n')};
@@ -138,7 +144,8 @@ test('Of a minute\'s questions the last three are kept for the scenes on and nex
     for(let i=0;i<4;i++)of('far'+i,20+i);of('study',1e6);await tick(80);
     assert.deepEqual(seen,['far0','far1','far2'],'scenes far ahead use three of six');
     of('now',4);of('next',5);await tick(60);assert.deepEqual(seen.slice(3),['now','next'],'the screen has its own');
-    g.passed(20,[22,23]);await tick(60);assert.deepEqual(seen.slice(5),['far3'],'the second of the scenes that come next takes the last one at once');
+    g.passed(20,[22,23]);await tick(60);assert.deepEqual(seen.slice(5),[],'the second of the scenes that come next lets the last one wait a few seconds for others to share it');
+    g.passed(21,[23]);await tick(60);assert.deepEqual(seen.slice(5),['far3'],'once it is the very next, it takes it at once');
   }finally{stop.abort();g.close();globalThis.fetch=real}
 });
 test('When no file of a search can be fetched, the next source is asked before a form is made',async()=>{
@@ -190,7 +197,7 @@ test('The Codex writer primes one conversation, not two, when the first question
   const script=path.join(dir,'server.cjs');fs.writeFileSync(cli,'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'"\n',{mode:0o755});
   fs.writeFileSync(script,`const fs=require('node:fs'),say=m=>process.stdout.write(JSON.stringify(m)+'\\n');let n=0;
 require('node:readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);
-  if(m.method==='initialize')say({id:m.id,result:{}});
+  if(m.method==='initialize'||m.method==='config/read')say({id:m.id,result:{}});
   if(m.method==='thread/start'){fs.appendFileSync(${JSON.stringify(told)},'thread\\n');say({id:m.id,result:{thread:{id:'t'+ ++n}}})}
   if(m.method==='turn/start'){fs.appendFileSync(${JSON.stringify(told)},m.params.input[0].text+'\\n');say({id:m.id,result:{turn:{id:'x'}}});const threadId=m.params.threadId;
     setTimeout(()=>{say({method:'item/agentMessage/delta',params:{threadId,delta:'ok'}});say({method:'turn/completed',params:{threadId,turn:{status:'completed'}}})},400)}});
@@ -208,7 +215,7 @@ function server(no){
   fs.writeFileSync(cli,'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'"\n',{mode:0o755});
   fs.writeFileSync(script,`const fs=require('node:fs'),say=m=>process.stdout.write(JSON.stringify(m)+'\\n'),slim=new Set();let n=0;
 require('node:readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l),p=m.params,note=t=>fs.appendFileSync(${JSON.stringify(told)},t+'\\n');
-  if(m.method==='initialize')say({id:m.id,result:{}});
+  if(m.method==='initialize'||m.method==='config/read')say({id:m.id,result:{}});
   if(m.method==='thread/start'){const lean=p.config?.['features.shell_tool']===false;note((lean?'slim':'usual')+' '+(p.config?.web_search||'-'));
     if(lean&&${JSON.stringify(no)}==='thread')return say({id:m.id,error:{message:'unknown feature'}});const id='t'+ ++n;if(lean)slim.add(id);say({id:m.id,result:{thread:{id}}})}
   if(m.method==='turn/start'){const threadId=p.threadId,bad=slim.has(threadId)&&${JSON.stringify(no)}==='turn';note('ask');say({id:m.id,result:{turn:{id:'x'}}});
@@ -219,17 +226,31 @@ test('Codex threads carry no tools where that works, and the usual options for t
   for(const no of ['','thread','turn']){
     const s=server(no),m=codex.models({cli:s.cli});
     try{
-      const form=m.role({name:'shape',system:'s',model:'m',builds:true});assert.equal(await form.ask('build'),'ok');await tick(40);
-      assert.ok(s.told().filter(l=>l!=='ask').every(l=>l==='usual -'),'those who build keep the usual threads');s.clear();
+      s.clear();
       const eye=m.role({name:'eye',system:'s',model:'m'}),scout=m.role({name:'scout',system:'s',model:'m',web:true});
       assert.equal(await eye.ask('look'),'ok',no||'works');assert.equal(await eye.ask('look again'),'ok');assert.equal(await scout.ask('find'),'ok');await tick(40);
       const told=s.told(),threads=told.filter(l=>l!=='ask');
       if(!no){assert.ok(threads.every(l=>/^slim/.test(l)));assert.ok(threads.includes('slim live'),'one that searches still can')}
       else{
         const last=threads.findLastIndex(l=>/^slim/.test(l));assert.ok(threads.slice(0,last+1).length<=3,'given up after the first: '+threads.join());
-        assert.ok(threads.includes('usual live')&&!threads.includes('slim live'));
+        assert.ok(threads.includes('usual live')&&threads.includes('usual disabled')&&!threads.includes('slim live'));
       }
       assert.equal(told.filter(l=>l==='ask').length,no==='turn'?4:3,'one question more at most');
     }finally{m.close();s.gone()}
   }
+});
+test('What was found too small, or refused, sends the same words to what has not been asked yet before anything wider; what names the sentence is looked at first; a work is a sheet that nobody cuts',async()=>{
+  const p=(id,title,more={})=>({id,url:'https://a.example/'+id,title,author:'A '+id,...more}),asked=[],looked=[],masks=[];
+  const run=async(row1,pictures,pick)=>{
+    asked.length=looked.length=0;
+    const s=studio({async hand(r,send){if(r.viewerSays)send(row(row1))},async mind(){},async eye(r,send){const q=JSON.parse(r[0].text);looked.push(q.titles.map(t=>t.slice(3).split(' - ')[0]));send(JSON.stringify({pick:pick(q.titles),true:'yes'})+'\n')}},
+      {file:async x=>'/tmp/'+x.id,size:f=>/small/.test(f)?{w:640,h:480}:{w:1600,h:1100},share:x=>({...x}),mask:id=>{masks.push(id);return null},nearest:async q=>{asked.push('nearest '+q);return [p('n1','Axolotl in a tank',{sure:true})]},...pictures,search:async(q,...rest)=>{asked.push(q);return pictures.search(q,...rest)}});
+    const c=s.open({});try{c.connect('en');await tick(10);await c.say('go');await tick(120);return c.snapshot().steps.find(x=>x.era===2)}finally{c.close()}
+  };
+  let step=await run({see:'axolotl',or:'salamander',say:'It breathes through feathery gills.'},{search:async()=>[p('small1','Axolotl'),p('small2','Axolotl')]},()=>1);
+  assert.equal(step.photo.id,'n1');assert.deepEqual(asked,['axolotl','nearest axolotl'],'the same words again, not the wider ones');assert.equal(looked.length,1,'Eye is not asked about nothing');
+  step=await run({see:'pangolin',or:'mammal',say:'A pangolin curls into a ball.'},{search:async()=>[p('a','Pangolin liquor',{sure:true}),p('b','Pangolin scales',{sure:true}),p('c','Armour plate',{sure:true,flat:true}),p('d','Pangolin curled up',{sure:true})]},()=>1);
+  assert.equal(looked[0][0],'Pangolin curled up');assert.equal(step.photo.id,'d');assert.equal(step.photo.flat,undefined);
+  step=await run({work:'The Great Wave off Kanagawa',by:'Hokusai',say:'A wave rears.'},{search:async()=>[],work:async()=>great,own:()=>true},()=>1);
+  assert.equal(step.photo.flat,true);assert.equal(step.photo.author,'Hokusai','the maker, not a description');assert.deepEqual(masks,[]);
 });

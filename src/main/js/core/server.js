@@ -7,6 +7,7 @@ import {once} from 'node:events';
 import {home} from './home.js';
 import {outliner,download as fetchModel} from '../extensions/looks/index.js';
 import {journey,slug} from './journey.js';
+import {quoting} from './quoted.js';
 import {tiles} from '../extensions/maps/index.js';
 import {guard} from './net.js';
 import {codex as codexWriter,anthropic} from '../extensions/writers/index.js';
@@ -206,7 +207,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
         return res.writeHead(200,{'Content-Type':kind==='relief'?'image/png':'application/octet-stream','Content-Length':data.length,'Cache-Control':'private, max-age=86400'}).end(data);
       }
       const photo=/^photo\/([\w-]{6,60})(\/mask|\/large|\/depth)?$/.exec(path);
-      if(photo?.[2]==='/depth'){const data=depthOf(photo[1]);return data?res.writeHead(200,{'Content-Type':'image/png','Content-Length':data.length,'Cache-Control':'private, max-age=3600'}).end(data):end(204)}
+      if(photo?.[2]==='/depth'){const data=pictures.flat?.(photo[1])?null:depthOf(photo[1]);return data?res.writeHead(200,{'Content-Type':'image/png','Content-Length':data.length,'Cache-Control':'private, max-age=3600'}).end(data):end(204)}
       if(photo){
         const v=(url.searchParams.get('part')||'').split(',').map(Number),area=v.length===4&&v.every(n=>n>=0&&n<=1)&&v[2]>.02&&v[3]>.02?v:undefined;
         const file=await (photo[2]==='/mask'?pictures.mask(photo[1],area):photo[2]==='/large'?pictures.large(photo[1]):pictures.get(photo[1]));
@@ -253,8 +254,11 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     if(path==='journey'){
       const steps=flow.journey();
       if(!steps.length)return end(409);
-      const made=await journey({steps,look:flow.snapshot().look,pictures:{get:id=>pictures.get(id),mask:(id,part)=>pictures.mask?.(id,part),depth:id=>{const data=depthOf(id);return data?{data}:null}},own:prepared.map(k=>{try{return new URL(k.url).host}catch{return ''}}).filter(Boolean),language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
+      // The owner's private instructions, where the writer was given any, are read now, compared, and forgotten.
+      const files=models.instructions?.()||[],quotes=files.length?await quoting(files):null;
+      const made=await journey({steps,...(quotes?{quotes}:{}),look:flow.snapshot().look,pictures:{get:id=>pictures.get(id),mask:(id,part)=>pictures.mask?.(id,part),depth:id=>{const data=depthOf(id);return data?{data}:null}},own:prepared.map(k=>{try{return new URL(k.url).host}catch{return ''}}).filter(Boolean),language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
         tile:p=>{const [,kind,z,x,y]=p.split('/');return atlas.get(kind,+z,+x,+y)},read:name=>name==='journey.js'||name==='scene.js'?fs.readFileSync(join(webapp,name),'utf8'):served(name)});
+      if(made.quoted)console.error((made.quoted>1?made.quoted+' scenes were':'A scene was')+' left out of the saved journey: '+(made.quoted>1?'they':'it')+' quoted your private Codex instructions.');
       if(!made.scenes)return end(409);
       // The name says what it is about, not when it was saved: the file travels to other people.
       const folder=home('journeys');fs.mkdirSync(folder,{recursive:true});

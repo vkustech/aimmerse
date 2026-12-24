@@ -12,6 +12,7 @@ import {home} from '../../../core/home.js';
 import {extensionsOf} from '../../../core/extensions.js';
 import {defaults} from '../../../core/entrypoints.js';
 import {guard} from '../../../core/net.js';
+import {creator} from '../../../core/plain.js';
 const headers={'User-Agent':'FlowChannel/0.1 (local interactive viewer; Node.js)'};
 const clean=(s,max=200)=>String(s||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
 const slug=s=>clean(s,80).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'thing';
@@ -46,7 +47,7 @@ async function wiki(ask,subject,signal,request='',reach=defaults()){
     const info=await ask({action:'query',prop:'imageinfo',iiprop:'url|extmetadata|size|mime',iiurlwidth:'900',titles:chosen.join('|')},signal).catch(()=>null);
     // Commons serves thumbnails from two hosts; tracking parameters are left off.
     media=(info?.query?.pages||[]).map(p=>{const i=p.imageinfo?.[0],m=i?.extmetadata||{};return i&&{title:clean(p.title.replace(/^File:/,'').replace(/\.\w+$/,''),90),url:String(i.thumburl||i.url).split('?')[0],page:i.descriptionurl,
-      author:clean(m.Artist?.value,60)||'Wikimedia Commons',license:clean(m.LicenseShortName?.value,30)||'see Commons',diagram:rank(p.title)<1,source:'wikimedia'}}).filter(x=>x&&/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(x.url)&&/\.(png|jpe?g)$/i.test(x.url));
+      author:creator(m.Artist?.value),license:clean(m.LicenseShortName?.value,30)||'see Commons',diagram:rank(p.title)<1,source:'wikimedia'}}).filter(x=>x&&/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(x.url)&&/\.(png|jpe?g)$/i.test(x.url));
     media.sort((a,b)=>rank(a.title)-rank(b.title));
   }
   return {title:page.title,href:reach.link('wikipedia','page',{id:page.pageid}),text:page.extract.slice(0,9000),media};
@@ -61,15 +62,18 @@ async function download(url,max=8e6,fetcher=fetch){
   return {data:Buffer.concat(parts),type};
 }
 function one(text){let v;rows({row(x){v??=x}}).write(String(text||''));return v}
+// What a mechanism was built after. Pictures of one author are named once; where nobody is named, that is said, and a
+// library is never put in the author's place.
+const creditOf=kept=>'After '+[...new Map(kept.map(r=>[r.author||r.url,r])).values()].slice(0,3).map(r=>(r.source==='wikimedia'?'a diagram':'a photograph')+(r.author?' by '+r.author:', author not named')+(r.license?' ('+r.license+')':'')).join(', ');
 // models: from models.js. pictures: {search(phrase)} from pictures.js, polite and cached.
 // render(text,shots): draws the mechanism off screen and gives the path of a picture.
 // reach: the table of entry points with the owner's changes (entrypoints.js).
 function studio({models,pictures,render,folder=home('mechanisms'),names={},debug=false,rounds=2,ask:asked,reach=defaults()}={}){
   const look=models.role({name:'study',model:()=>names.eye||'gpt-6.1-terra',system:voices.study});
   const judge=models.role({name:'judge',model:()=>names.eye||'gpt-6.1-terra',system:voices.compare});
-  const builder=models.role({name:'build',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder,effort:'medium',builds:true});
+  const builder=models.role({name:'build',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder,effort:'medium'});
   // Corrections are smaller decisions: answered sooner, with less thought.
-  const fixer=models.role({name:'fix',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder,builds:true});
+  const fixer=models.role({name:'fix',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder});
   const ask=asked||wikipedia(folder,reach),files=join(folder,'refs'),net=guard(reach,reach.table.filter(e=>e.kind==='pictures').map(e=>e.id),(...a)=>fetch(...a));
   const log=(...a)=>{if(debug)console.log('study:',...a)};
   async function keep(p){
@@ -182,7 +186,7 @@ function studio({models,pictures,render,folder=home('mechanisms'),names={},debug
     const status=best?.score>=8?'approved':best?.score>=7?'best':!render&&!serious(facts).length?'unjudged':'rejected';
     const approved=status!=='rejected';
     const note=status==='best'?'Nothing better came out: '+best.score+' of 10 after '+Math.min(round+1,rounds+1)+' comparisons; still wrong: '+(Array.isArray(best.verdict.wrong)?best.verdict.wrong.slice(0,3).join('; '):''):status==='rejected'?'Not recognisable after '+findings.length+' comparisons'+(serious(facts).length?'; code still finds: '+serious(facts).slice(0,3).join('; '):''):'';
-    const credit=refs.length?'After '+[...new Map(kept.map(r=>[r.author,r])).values()].slice(0,3).map(r=>(r.source==='wikimedia'?'a diagram by ':'a photograph by ')+r.author+' ('+r.license+')').join(', '):'From general knowledge; no reference pictures were found';
+    const credit=kept.length?creditOf(kept):'From general knowledge; no reference pictures were found';
     const marks=(Array.isArray(study?.marks)?study.marks:[]).slice(0,5).map(m=>({at:Array.isArray(m?.at)?m.at.map(v=>v/1000):null,text:clean(m?.text,40)})).filter(m=>m.at&&m.text);
     const result={subject,request,text,facts,approved,status,note,credit,verdict,findings,times,tries,drafts,
       references:refs.map(({file,...r})=>r),article:article&&{title:article.title,href:article.href},
@@ -195,7 +199,7 @@ function studio({models,pictures,render,folder=home('mechanisms'),names={},debug
   const ready=()=>{try{return fs.readdirSync(folder).filter(f=>f.endsWith('.json')&&!['wikipedia.json','openverse.json'].includes(f)).map(f=>{try{const c=JSON.parse(fs.readFileSync(join(folder,f),'utf8'));return c.approved&&c.subject}catch{return null}}).filter(Boolean).slice(0,40)}catch{return []}};
   return {make,cached,ready,gather,warm(){look.warm();builder.warm();fixer.warm();judge.warm()}};
 }
-export {studio,wiki,wikipedia,slug};
+export {studio,wiki,wikipedia,slug,creditOf};
 // What this driver is to its extension: its id, its kind and its calls, and that it declares no outside address.
 export const id='mechanisms',kind='model',calls={studio};
 export const declares=[];

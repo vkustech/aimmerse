@@ -68,6 +68,7 @@ float _seen(vec3 ro,vec3 q){
 // (RIM, the look's glow) tinted by the material, so the thing is made by the same hand as the river around it; a
 // rebuilt picture's paint keeps the drawing's own colours. Threads are one device pixel wide, as the river's lines
 // are, grains as small as its dots. strength scales it all, veilShare the veil; pw tells how much paint it wore.
+float BEND=1.;
 vec4 _weave(vec3 p,vec3 n,vec3 rd,float foot,vec3 l,float shade,float strength,float veilShare,out float pw){
   int m=clamp(int(_at(p).y+.5),0,NM-1);vec3 own=MC[m],mm=MM[m];
   vec3 q=ANG!=0.?rotY(p,ANG):p,nq=ANG!=0.?rotY(n,ANG):n,rq=ANG!=0.?rotY(rd,ANG):rd;pw=0.;
@@ -80,10 +81,16 @@ vec4 _weave(vec3 p,vec3 n,vec3 rd,float foot,vec3 l,float shade,float strength,f
   float metal=mm.y,glow=mm.z,ndv=max(abs(dot(n,rd)),.02),I=.2+.8*max(dot(n,l),0.)*shade,qk=clamp((QUALITY-.5)*2.,0.,1.);
   // How many lines and grains: spacing follows the pixel's footprint by octaves, cross-faded, so that a nearer view
   // shows finer lines rather than fatter ones, and a farther one never crowds them into moire.
+  // On a broad flat face, where the normal hardly changes from pixel to pixel, threads and grains thin out and the veil
+  // carries the plane quietly; they gather where the form turns.
+  float turns=smoothstep(.0008,.004,BEND*DPR);
   float want=foot*DPR*mix(17.,12.,qk),j=log2(2.*SIZE/want),j0=floor(j),tj=j-j0,coarse=2.*SIZE*exp2(-j0),fine=coarse*.5;
   vec3 scene=mix(RIM,own,.45),lit=mix(scene,vec3(1.),.18)*(.45+.85*I),ink=own*own*.42;
   vec3 col=mix(lit*(1.+1.4*glow),ink,PAPER);
   vec3 veil=mix(scene*scene*(.14+.1*I)+own*glow*.25,mix(vec3(1.),base,.35),PAPER);float va=mix(.2,.12,PAPER);
+  // What faces the eye hides the river behind it, all but a quarter, so its threads never stripe the thing; one sees
+  // through at the outline and through real openings.
+  va=mix(va,mix(.76,.5,PAPER),smoothstep(.15,.6,ndv));
   // Where a picture is painted and faces the eye it stands at its own full tones, nearly opaque, as on its plate; it
   // thins only where the surface turns away, so the outline melts into threads and the river shows through there.
   veil=mix(veil,base*(.92+.16*I),pw);va=mix(va,mix(.35,.92,smoothstep(.05,.5,ndv)),pw)*veilShare;
@@ -94,7 +101,7 @@ vec4 _weave(vec3 p,vec3 n,vec3 rd,float foot,vec3 l,float shade,float strength,f
     float hw=.5*(1.-.3*metal),cov=clamp(hw+.5-dl,0.,1.);cov=mix(cov,min(1.,2.*hw/sp),smoothstep(4.,2.,sp));
     float odd=mod(floor(f+.5),2.),weight=odd>.5?mix(tj,1.,pw):1.,wave=.8+.45*pow(.5+.5*sin(6.2831853*(q.y/(1.8*SIZE)-2.*L)),3.);
     // A face that lies level would sit wholly on one slice or between two: there the grains alone carry it.
-    float lc=cov*weight*mix(.9,1.,PAPER)*smoothstep(.97,.8,abs(n.y))*strength;
+    float lc=cov*weight*mix(.9,1.,PAPER)*smoothstep(.97,.8,abs(n.y))*strength*mix(mix(.25,1.,turns),1.,pw);
     // On a painted picture the threads only add light: a lighter tint of the picture's own colour, never a grey film.
     vec3 lcol=mix(col*mix(wave,1.,PAPER)*(1.+.8*metal*I),mix(base,vec3(1.),.33)*(1.02+.1*I),pw);lc*=1.-.4*pw;
     o=vec4(lcol*lc,lc)+o*(1.-lc);
@@ -105,7 +112,7 @@ vec4 _weave(vec3 p,vec3 n,vec3 rd,float foot,vec3 l,float shade,float strength,f
     float gw=MATTER==1?.7:1.,c0=coarse*gw,dens=clamp(.1+.75*I+.7*pow(1.-ndv,3.),0.,1.)*mix(1.,1.6,pw);
     float rpx=DPR*(.5+.35*glow),acc=_grains(q,nq,rq,c0,foot,rpx,dens)*(1.-tj)+_grains(q,nq,rq,c0*.5,foot,rpx,dens*mix(1.,.6,pw))*mix(tj,1.,pw);
     acc*=SHOW>=1.?1.:smoothstep(.04,.2,(_cut-p.y)/SIZE);
-    float gc=min(1.,acc)*mix(.9,1.,PAPER)*strength;
+    float gc=min(1.,acc)*mix(.9,1.,PAPER)*strength*mix(mix(.4,1.,turns),1.,pw);
     vec3 gcol=mix(mix(scene,vec3(1.),.3)*(.5+.95*I)*(1.+1.4*glow),ink*.8,PAPER);gcol=mix(gcol,mix(base,vec3(1.),.4)*(1.05+.1*I),pw);gc*=1.-.3*pw;
     o=vec4(gcol*gc,gc)+o*(1.-gc);
   }
@@ -184,6 +191,7 @@ void main(){
     // the far side of the thing, where the ray leaves it again, at a third of the strength and with no veil of its own.
     // So the volume reads at rest, without turning. Under a painted drawing the far side is weaker still, so that its
     // small features stay clear. Depth stays the front's.
+    vec3 bent=fwidth(n);BEND=length(bent);
     float fpw;vec4 o=_weave(p,n,rd,foot,l,shade,1.,1.,fpw);
     if(QUALITY>=.7){
       float tb=bestT+foot*3.,dl=-1.;

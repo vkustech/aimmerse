@@ -114,9 +114,10 @@ function tilesFor(scenes,tiles={},asked=[],valid=()=>true){
 }
 // steps: as they were on air, in order. pictures: {get(id), mask(id,part)}. tile(path): bytes of a map tile, or null.
 // tiles: paths by step id, from the page; asked: every tile this run has shown; valid(kind,z,x,y): a tile that exists.
+// quotes(scene): whether a scene repeats what may not leave this computer (quoted.js): it is left out whole.
 // read(name): one of the page's own files, as the server gives it.
-async function journey({steps,look,language='en',version='',own=[],pictures,tile=async()=>null,tiles={},asked=[],valid,read,most=90e6}){
-  const scenes=steps.map(still).filter(Boolean).map(s=>sealed(s,own)),photos={},masks={},depths={},maps={};let bytes=0;
+async function journey({steps,look,language='en',version='',own=[],pictures,tile=async()=>null,tiles={},asked=[],valid,quotes,read,most=90e6}){
+  const all=steps.map(still).filter(Boolean).map(s=>sealed(s,own)),scenes=quotes?all.filter(s=>!quotes(s)):all,photos={},masks={},depths={},maps={};let bytes=0;
   const b64=data=>{bytes+=data.length;return Buffer.from(data).toString('base64')};
   const take=async id=>{
     if(!id||photos[id]!==undefined||bytes>most)return;
@@ -177,7 +178,7 @@ async function journey({steps,look,language='en',version='',own=[],pictures,tile
     // is only a worker comes first, as the page starts it while its last script is being read.
     +'<script type="text/plain" id="js:scene.js">'+inline(read('scene.js'))+'</script>\n'
     +scripts.map(name=>'<script id="js:'+name+'">'+inline(read(name))+'</script>').join('\n')+'\n</html>\n';
-  return {html,title,scenes:shown.length,left:scenes.length-shown.length,pictures:Object.keys(data.photos).length};
+  return {html,title,scenes:shown.length,left:all.length-shown.length,quoted:all.length-scenes.length,pictures:Object.keys(data.photos).length};
 }
 // A line the viewer typed, as a journey shows it: of an address only its host is kept, so that nothing from a
 // path or a query goes into a file people send.

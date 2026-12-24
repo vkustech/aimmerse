@@ -2,7 +2,7 @@
 // working examples, the study of references, the comparison, and when Mind
 // and Hand ask for a mechanism.
 const gears=String.raw`{"mechanism":"Two spur gears turned by a crank","loop":10,"view":[25,18]}
-{"id":"plate","make":"outline","points":[[-100,-58],[105,-58],[105,40],[70,72],[-80,52],[-100,30]],"holes":[[-45,0,6.5],[45,0,6.5]],"thick":6,"at":[0,0,-22],"mat":"iron","label":"Frame"}
+{"id":"plate","make":"outline","points":[[-56,-10],[-8,-10],[-8,-58],[8,-58],[8,-10],[56,-10],[56,10],[-56,10]],"holes":[[-45,0,6.5],[45,0,6.5]],"thick":6,"at":[0,0,-22],"mat":"iron","label":"Frame"}
 {"id":"foot","make":"box","size":[220,10,70],"round":2,"at":[2,-63,0],"mat":"iron"}
 {"id":"shaftA","make":"lathe","profile":[[0,-32],[6,-32],[6,32],[0,32]],"axis":[0,0,1],"at":[-45,0,0],"spin":0.2}
 {"id":"small","make":"gear","teeth":20,"module":3,"width":14,"bore":6,"axis":[0,0,1],"at":[-45,0,0],"on":"shaftA","label":"Driving gear, 20 teeth"}
@@ -66,9 +66,9 @@ OTHER LINES
 {"stream":"name","path":[[x,y,z],...],"stages":[[u,size mm,"#rrggbb",count,spread mm,pace,"shape"],...],"count":60,"time":6,"heap":{"at":[x,y,z],"radius","height"},"pile":{...},"during":[[t0,t1],...]} grains go along the path in about "time" seconds and fill it: at u (0..1 along the path) their size, colour, number (one grain breaking into pieces), spread (half the width of the passage there) and pace (below 1 they are held, as between burrs; above 1 they fall) change; shape bean|chip|grain|drop|ball|dust|spark. "heap": what lies waiting at the start, sinking during the loop; "pile": what gathers at the end, growing. Beans to powder, mixture to exhaust, water, current. Keep paths inside the passages.
 {"beat":[t,"sentence","partId"]} 2-4 beats, at most 90 characters, in the requested language: what happens now; attention goes to that part.
 {"explode":[[t,0],[t,1],...]} parts move apart along their axes and back; only when assembly itself is the point.
-Order: the mechanism line, the frame or housing, then from the driver outwards, then cut, streams, beats.
+Order: the mechanism line, what holds the parts, then from the driver outwards, then cut, streams, beats.
 
-WHAT MAKES IT RIGHT. Real proportions relative to the largest part. Every part touches what holds it: shafts pass through bores and holes, gears sit on shafts, pins in their holes. Moving parts never pass through each other at any moment. The parts that do the work are large enough to see, and the cut shows them working. Nothing decorative, nothing missing that a person who knows the device would look for.
+WHAT MAKES IT RIGHT. Real proportions relative to the largest part. Every part touches what holds it: shafts pass through bores and holes, gears sit on shafts, pins in their holes. Moving parts never pass through each other at any moment. The parts that do the work are large enough to see, and the cut shows them working. Build the working parts; leave out housings, base plates and backgrounds that would hide them, or cut them open, unless the housing is itself the subject: what must hold a shaft or a pin is a slim bridge or bracket. Nothing decorative, nothing missing that a person who knows the device would look for.
 
 EXAMPLE, a pair of gears turned by a crank:
 ${gears}

@@ -117,7 +117,7 @@ test('a changed entry point is the one asked',()=>fetching(async seen=>{
   assert.match(asked[0],/^https:\/\/geo\.example\.org\/v1\/search\?name=Lisbon/);
 }));
 test('the writer reorders the picture sources and undoes it; the order asked follows',()=>fetching(async seen=>{
-  const reach=configure(),steer=steering(reach),g=gallery({book:'/dev/null/never.json',count:false,keys:{pexels:'k'},reach});
+  const reach=configure(),steer=steering(reach),g=gallery({book:'/dev/null/never.json',count:false,keys:{pexels:'k',contact:'https://example.org/flow'},reach});
   try{
     await g.search('blue whale',AbortSignal.timeout(9000),1);assert.match(seen[0],/api\.pexels\.com/,'the usual order asks the stock photographs first');
     steer.steer({sources:{prefer:['commons'],avoid:['pexels']}});g.steer(steer.ranked());seen.length=0;
@@ -160,6 +160,6 @@ test('--sources prints the table, as the configuration has it; a malformed one s
   const relative=await cli('--config',path.relative(process.cwd(),file),'--sources');assert.equal(relative.code,0,'a path from here works too');
   fs.writeFileSync(file,JSON.stringify({entrypoints:{pexels:'off'}}));
   const bad=await cli('--config',file,'--sources');assert.equal(bad.code,2);assert.match(bad.stderr,/entrypoints\.pexels must be false or an object/);
-  const missing=await cli('--config',path.join(dir,'none.json'),'--sources');assert.equal(missing.code,2);assert.match(missing.stderr,/Cannot read the configuration/);
-  fs.writeFileSync(file,'{"entrypoints":');const broken=await cli('--config',file,'--sources');assert.equal(broken.code,2);assert.match(broken.stderr,/Cannot read the configuration/);
+  const missing=await cli('--config',path.join(dir,'none.json'),'--sources');assert.equal(missing.code,2);assert.match(missing.stderr,/There is no configuration at/);
+  fs.writeFileSync(file,'{"entrypoints":');const broken=await cli('--config',file,'--sources');assert.equal(broken.code,2);assert.match(broken.stderr,/is not valid JSON/);
 });

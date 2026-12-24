@@ -9,3 +9,5 @@ self.flowLanguages.en.bytes=['B','KB','MB','GB','TB'];
 self.flowLanguages.ru.bytes=['Б','КБ','МБ','ГБ','ТБ'];
 self.flowLanguages.en.edited='edited';
 self.flowLanguages.ru.edited='изменено';
+self.flowLanguages.en.unpictured='Pictures cannot be reached; scenes are drawn as forms';
+self.flowLanguages.ru.unpictured='Источники картинок недоступны, рисую сцены формами';

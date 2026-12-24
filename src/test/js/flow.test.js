@@ -470,13 +470,13 @@ test('A small copy of a work is not settled for while a larger copy of the same 
   assert.deepEqual(t.asked.map(a=>a[0]).sort(),['archive','house'],'the collections and the archive were asked for the same work');
   assert.ok(t.asked.every(([,q])=>/Dalí The Elephants/.test(q)),'by its title and maker: '+JSON.stringify(t.asked));
   const seen=t.titles.at(-1);assert.match(seen[0],/^1: The Elephants - Salvador Dalí, 1948 \(2400x1740 px\)/,'the larger copy of the same work first: '+JSON.stringify(seen));
-  assert.match(seen[1],/^2: The Elephants - 1948 painting by Salvador Dalí \(371x268 px\)/,'the small copy still beside it');
+  assert.match(seen[1],/^2: The Elephants - Salvador Dalí \(371x268 px\)/,'the small copy still beside it');
   assert.match(seen[2],/^3: Swans Reflecting Elephants .*\(4000x3000 px\)/,'a larger picture not known to be the work stays behind the right one');
   assert.ok(!seen.some(x=>/Sleep/.test(x)),'another work of the museum is not offered');
   assert.equal(c.snapshot().steps.find(x=>x.focus==='The Elephants').photo?.id,'big');c.close();
   // Nothing larger of the same work: the small copy stays first, the larger other work behind it.
   const u=plan(),d=u.s.open({});d.connect('en');await d.say('Dalí');await tick(60);
-  assert.match(u.titles.at(-1)[0],/^1: The Elephants - 1948 painting by Salvador Dalí \(371x268 px\)/,JSON.stringify(u.titles));
+  assert.match(u.titles.at(-1)[0],/^1: The Elephants - Salvador Dalí \(371x268 px\)/,JSON.stringify(u.titles));
   assert.equal(d.snapshot().steps.find(x=>x.focus==='The Elephants').photo?.id,small);d.close();
   // A copy large enough from the start sends for nothing.
   const v=plan({first:{w:1800,h:1300},museum}),e=v.s.open({});e.connect('en');await e.say('Dalí');await tick(60);

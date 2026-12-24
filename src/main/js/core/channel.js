@@ -265,10 +265,10 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     hand=hire({name:'hand',model:()=>names.hand||'gpt-6.2-sol',system:voices.hand+more,lasting:true,prime:true,limit:8});
   }
   cast();
-  const sculptor=hire({name:'shape',model:()=>names.hand||'gpt-6.2-sol',system:voices.sculptor,spare:2,builds:true});
-  const builder=hire({name:'build',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder,builds:true});
+  const sculptor=hire({name:'shape',model:()=>names.hand||'gpt-6.2-sol',system:voices.sculptor,spare:2});
+  const builder=hire({name:'build',model:()=>names.hand||'gpt-6.2-sol',system:voices.builder});
   // Free solid things are written as programs, and mended once when they fail.
-  const maker=hire({name:'solid',model:()=>names.hand||'gpt-6.2-sol',system:solidPrompt,builds:true});
+  const maker=hire({name:'solid',model:()=>names.hand||'gpt-6.2-sol',system:solidPrompt});
   // Devices and machines are built from real parts after a look at references;
   // approved ones are kept and come back at once.
   const workshop=study.studio({models,pictures,names,debug,reach});
@@ -434,6 +434,14 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(!had){first.push(p);seen.set(k,p)}else if(pixels(p)>pixels(had)){first[first.indexOf(had)]=p;rest.push(had);seen.set(k,p)}else rest.push(p)}
     return [...first,...rest].slice(0,most);
   }
+  // Among pictures that name the subject equally well, those whose own words touch what the sentence says of it come first:
+  // the curled-up pangolin for a pangolin that curls up. Everything else keeps its place, photographs before sheets.
+  function telling(list,step){
+    const plain=t=>String(t||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase(),stems=t=>new Set((plain(t).match(/[\p{L}]{4,}/gu)||[]).map(w=>w.slice(0,5).replace(/s$/,'').slice(0,4))),own=stems(step.see),said=[...stems(step.say)].filter(w=>!own.has(w));
+    if(!said.length||list.length<2)return list;
+    const touch=p=>{const has=stems(p.title);return said.filter(w=>has.has(w)).length};
+    return list.map((p,i)=>({p,i,at:(p.sure?0:200)+(p.flat?100:0)-Math.min(9,touch(p))})).sort((a,b)=>a.at-b.at||a.i-b.i).map(x=>x.p);
+  }
   // Copies of one picture, or of one work of art, are compared by their real size: the largest takes the place of
   // the first of them, so it is looked at first. A different picture never moves, however large it is.
   // first: copies from a driver the writer or the owner put first come before larger ones.
@@ -450,7 +458,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     return [...held,...hung];
   }
   // A copy from another edition of the encyclopedia is credited to that edition's article.
-  const workOf=a=>({id:pictures.name(a.image.url),url:a.image.url,ratio:a.image.ratio,title:a.title,author:a.what,license:'',href:a.image.href||a.href,work:true});
+  const workOf=(a,by)=>({id:pictures.name(a.image.url),url:a.image.url,ratio:a.image.ratio,title:a.title,author:by||/\bby ([^,;()]+)$/i.exec(a.what||'')?.[1]?.trim()||'',license:'',href:a.image.href||a.href,work:true});
   const boxed=b=>Array.isArray(b)&&b.length===4&&b.every(v=>Number.isFinite(v)&&v>=0&&v<=1000)&&b[2]>15&&b[3]>15?b.map(v=>v/1000):undefined;
   // The open web, as a model finds it: pages about exactly this subject, and the pictures they bring.
   // Code only reads them, credits the page and lets Eye judge; which pages, the model decides.
@@ -469,7 +477,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const out=[];
     for(const p of read)for(const x of (p?.pictures||[]).slice(0,4)){const m=media.get(x.picture);if(m&&!out.some(o=>o.id===m.id))out.push({...m,opens:undefined})}
     if(debug)console.log('web pictures for',subject+':',out.length,'from',pages.join(' '));
-    return out.slice(0,6);
+    // A page of the open archive is no author: the archive says whose the file is, and under what licence.
+    return pictures.credited&&out.some(p=>/^https:\/\/commons\.wikimedia\.org\/wiki\/File/.test(p.href||''))?pictures.credited(out.slice(0,6),signal,step.id):out.slice(0,6);
   }
   // Where the best pictures are is the model's call: a quick open collection, the open web, a site it knows, or a page.
   function whence(step,from){
@@ -513,9 +522,10 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     step.offered=list;return true;
   }
   async function illustrate(step,search,signal){
-    // Where questions are counted, the picture is asked for first and often brings the text along.
-    const thrifty=!step.work&&pictures.thrifty?.(),read=()=>pictures.intro?.(step.wiki)||pictures.article(step.wiki,signal,step.id+4).catch(()=>null);
-    let proof=step.wiki&&!thrifty?step.work?pictures.article(step.wiki,signal,step.id).catch(()=>null):read():null;
+    // The article's text and the names of its pictures come in one answer, so the check of the sentence costs no question of its own.
+    const proof=step.wiki?!step.work&&pictures.intro?.(step.wiki)||pictures.article(step.wiki,signal,step.id).catch(()=>null):null;
+    // A work of art stands whole on the page; library.js marks the other sheets (prints, drawings, maps) and the museums' pictures.
+    const given=p=>pictures.share(step.work&&!p.own?{...p,flat:true}:p);
     const art=step.work&&!step.denied?await pictures.work(step.work+(step.artist?'\t'+step.artist:''),signal,step.id,language).catch(error=>{if(debug)console.log('work:',step.work,error.message);return null}):null;
     // Its own picture has been asked for; now the artist's other works, for the thoughts that come next.
     if(step.artist)oeuvreOf(step.artist,step.id+.5);
@@ -535,11 +545,14 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(step.work&&!list.length)list=await copies(step,signal);
       const enough=()=>step.work&&list.length||fresh(list).filter(p=>!lately.has(p.id)).length>=2;
       if(step.close&&pictures.closeup)list=await pictures.closeup(step.see,signal,step.id).catch(()=>[]);
-      if(step.house&&pictures.house&&!step.work)list=[...list,...await pictures.house(step.house,step.see,signal,step.id).catch(error=>{if(debug)console.log(step.house,error.message);return []})];
-      const general=async()=>{if(!enough())list=[...list,...await (typeof search==='function'?search(signal,step.id):search)||[]]};
-      if(thrifty)await general();
-      if(!enough()&&step.wiki&&pictures.album)list=[...list,...await pictures.album(step.wiki,signal,step.id).catch(()=>[])];
-      if(!thrifty)await general();
+      if(step.house&&pictures.house&&!step.work){
+        const at=q=>pictures.house(step.house,q,signal,step.id).catch(error=>{if(debug)console.log(step.house,error.message);return []});
+        list=[...list,...await at(step.see)];
+        // A naturalist knows a creature by one name only: the article's, if not the writer's.
+        if(step.house==='nature'&&list.length<2&&step.wiki&&step.wiki.toLowerCase()!==step.see.toLowerCase())list=[...list,...await at(step.wiki)];
+      }
+      const general=async()=>{step.general=true;return await (typeof search==='function'?search(signal,step.id):search)||[]};
+      if(!enough())list=[...list,...await general()];
       if(!enough()&&pictures.shelf)list=[...list,...pictures.shelf(step.see)];
       if(!list.length&&!step.work&&!step.near&&nearby.length&&await broader(step,signal))return illustrate(step,search,signal);
       if(!list.length&&pictures.nearest&&!step.work)list=await pictures.nearest(step.see,signal,step.id).catch(()=>[]);
@@ -548,20 +561,38 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       // Sources rest and recover. What is written ahead has the time to ask once more.
       if(!list.length&&!step.asked&&!awaited(step)){
         step.asked=true;await new Promise(r=>{const t=setTimeout(r,14000);signal.addEventListener('abort',()=>{clearTimeout(t);r()},{once:true})});signal.throwIfAborted();
-        return illustrate(step,()=>pictures.search(step.see,signal,step.id).catch(()=>[]),signal);
+        return illustrate(step,()=>pictures.search(step.see,signal,step.id,step.wiki).catch(()=>[]),signal);
       }
     }
-    if(step.wiki&&!proof)proof=Promise.resolve(read());
     // What Eye has refused for this subject is not brought to it again.
     const no=refused.get(step.see?.toLowerCase());if(no&&!step.work)list=list.filter(p=>!no.has(p.id));
     if(!list.length&&!art?.image&&!invited&&!step.work&&await broader(step,signal))return illustrate(step,search,signal);
-    const found=art?.image?[workOf(art)]:invited?[invited]:differing(fresh(list),step.from==='hand'?Math.min(3,extensions.value('pictures','seen')):extensions.value('pictures','seen'));
+    const found=art?.image?[workOf(art,step.artist)]:invited?[invited]:differing(telling(fresh(list),step),step.from==='hand'?Math.min(3,extensions.value('pictures','seen')):extensions.value('pictures','seen'));
     signal.throwIfAborted();
     // Nothing from a public library is shown before Eye has looked at it. While
     // the viewer waits for an answer, the fact check does not hold the picture.
     const article=art||step.work&&await proof||await Promise.race([proof,new Promise(r=>setTimeout(r,step.from==='hand'?250:5000,null).unref())]);
     if(step.work&&!found.length)return without(step);
     if(!found.length&&!article)return bare(step);
+    // None of these serves. The same words again first, in what has not been asked yet and among those not looked at; only
+    // then something wider that the writer named, and at last the open web. A form is sculpted when all that is used up.
+    async function another(){
+      if(curtain)return false;
+      const tried=new Set(found.map(p=>p.id)),no=refused.get(step.see?.toLowerCase()),untried=l=>l.filter((p,i)=>!tried.has(p.id)&&!no?.has(p.id)&&l.findIndex(q=>q.id===p.id)===i);
+      if(!step.second&&pictures.nearest){
+        step.second=true;
+        // A collection named by the writer had enough to look at, and the usual sources were not asked at all, or an article
+        // had only its own picture ready: now they are asked.
+        if(!step.general||found.some(p=>p.later)){step.general=true;const usual=untried(await pictures.search(step.see,signal,step.id,step.wiki).catch(()=>[]));signal.throwIfAborted();if(usual.length){step.second=false;step.offered=usual;step.usual=true;return true}}
+        const left=untried(differing(telling(fresh(list),step),12)),sure=left.filter(p=>p.sure),more=sure.length>1?[]:untried(await pictures.nearest(step.see,signal,step.id).catch(()=>[]));
+        signal.throwIfAborted();const other=untried([...sure,...more.filter(p=>p.sure),...more,...left]);
+        if(other.length){step.offered=other;return true}
+      }
+      if(await broader(step,signal))return true;
+      if(step.webbed||awaited(step))return false;
+      const other=untried(await web(step,signal));if(!other.length)return false;
+      step.offered=other;return true;
+    }
     const files=await Promise.all(found.map(p=>pictures.file(p).catch(()=>null)));
     signal.throwIfAborted();
     // Garbage in, garbage out: a picture the screen would have to blow up is left out.
@@ -582,7 +613,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const again=()=>steps.some(s=>s!==step&&s.id>=air&&(s.photo?.id===found[0].id||s.id<step.id&&s.work&&sameFocus(s.work,step.work)));
     if(step.artist&&art?.image&&usable[0]?.p===found[0]&&!step.photo&&!again()&&wholeNear(step,found[0].id)===null&&pictures.own?.(art,step.work,step.artist)){
       step.early=true;if(debug)console.log('#'+step.id,step.work,'| shown from its own article');
-      change(step,{photo:{...pictures.share(found[0]),marks:[],part:false},source:{title:art.title,href:art.href}});
+      change(step,{photo:{...given(found[0]),marks:[],part:false},source:{title:art.title,href:art.href}});
     }
     // The encyclopedia's copy of a work is often small (a work under copyright, an old upload). Before it is settled for,
     // the same work is looked for larger in the open collections and the archive; the viewer who waits, waits briefly.
@@ -611,12 +642,12 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(debug)console.log('#'+step.id,step.see,'| no file came, the next source has',other.length);
       if(other.length){step.offered=other;step.usual=true;return illustrate(step,()=>other,signal)}
     }
-    // The outline is cut while Eye is still looking.
-    if(art?.image&&usable.length)Promise.resolve(pictures.mask?.(usable[0].p.id)).catch(()=>{});
     if(step.work&&!usable.length){if(!step.webbed){const other=await web(step,signal);if(other.length){step.offered=other;return illustrate(step,()=>other,signal)}}return without(step)}
+    // What was found is too small for the screen: that is no answer either. Eye is not asked about nothing.
+    if(!usable.length&&found.length&&!step.work&&!invited&&await another())return illustrate(step,search,signal);
     if(debug&&!usable.length)console.log('no picture for',step.see);
     const shaping=usable.length?null:bare(step);
-    const answer=await eye.ask([{type:'text',text:JSON.stringify({subject:step.see,...(step.broad?{orAtLeast:step.or}:{}),sentence:step.say,door:step.door,titles:usable.map((x,i)=>(i+1)+': '+x.p.title+' - '+x.p.author+(x.size?' ('+x.size.w+'x'+x.size.h+' px)':'')),...(step.work?{artwork:step.work+(step.artist?' by '+step.artist:''),pictureFrom:art?art.title+', '+art.what:found[0]?.guest?'pages on the web':'a photo library'}:{}),...(step.close?{close:true}:{}),...(loose?{loose:true}:{}),...(curtain?{state:curtain}:{}),...(invited?{fromPage:invited.title+' - '+invited.author}:{}),
+    const answer=await eye.ask([{type:'text',text:JSON.stringify({subject:step.see,...(step.broad?{orAtLeast:step.or}:{}),sentence:step.say,door:step.door,titles:usable.map((x,i)=>(i+1)+': '+x.p.title+(x.p.author?' - '+x.p.author:'')+(x.size?' ('+x.size.w+'x'+x.size.h+' px)':'')),...(step.work?{artwork:step.work+(step.artist?' by '+step.artist:''),pictureFrom:art?art.title+', '+art.what:found[0]?.guest?'pages on the web':'a photo library'}:{}),...(step.close?{close:true}:{}),...(loose?{loose:true}:{}),...(curtain?{state:curtain}:{}),...(invited?{fromPage:invited.title+' - '+invited.author}:{}),
       article:article?.text||'(no article)'})},...usable.map(x=>({type:'localImage',path:x.file}))],{signal,status:status('eye')});
     let seen;rows({row(v){seen=v}}).write(answer);
     if(!seen)return;
@@ -644,15 +675,13 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(between<2){if(step.work)return without(step);change(step,{photo:null});return bare(step)}
     }else if(step.photo?.crop)return;
     // The page's own picture did not serve: look for another in the usual way.
-    if(invited&&!pick){delete step.guest;return illustrate(step,()=>pictures.search(step.see||step.focus,signal,step.id).catch(()=>[]),signal)}
-    if(!pick&&usable.length&&!step.work&&await broader(step,signal))return illustrate(step,search,signal);
-    // None of these fits: the encyclopedia's own choice for the subject is tried before giving up.
-    if(!pick&&usable.length&&!step.work&&!step.second&&!curtain&&pictures.nearest){step.second=true;const tried=new Set(found.map(p=>p.id)),left=differing(fresh(list),9).filter(p=>!tried.has(p.id)),more=left.length>1?[]:await pictures.nearest(step.see,signal,step.id).catch(()=>[]);let other=[...left,...more.filter(p=>!tried.has(p.id)&&!left.some(q=>q.id===p.id))];if(!other.length&&!step.webbed&&!awaited(step))other=(await web(step,signal)).filter(p=>!tried.has(p.id));if(other.length){step.offered=other;return illustrate(step,()=>other,signal)}}
+    if(invited&&!pick){delete step.guest;return illustrate(step,()=>pictures.search(step.see||step.focus,signal,step.id,step.wiki).catch(()=>[]),signal)}
+    if(!pick&&usable.length&&!step.work&&await another())return illustrate(step,search,signal);
     const marks=(Array.isArray(seen.marks)?seen.marks:[]).slice(0,step.close?3:2).map(m=>({at:point(m?.at),text:text(m?.text,32)})).filter((m,i,all)=>m.at&&m.text&&all.findIndex(o=>o.text===m.text)===i);
     // One picture may hold several things worth a look: each steps forward in its turn.
     const tour=pick&&!pick.p.logo&&!step.fig&&!step.list&&!step.code&&!step.form&&Array.isArray(seen.tour)?seen.tour.slice(0,3).map(t=>({part:boxed(t?.part),say:text(t?.say,130)})).filter(t=>t.part&&t.say&&!saidAlready(t.say)):[];
     // A picture the viewer gave the address of is a thing to look at whole, like a work on a wall.
-    const patch=pick?{photo:{...pictures.share(pick.p),...(pick.p.own?{work:true}:{}),core:point(seen.core),door:point(seen.door),marks,part:pick.p.logo?false:boxed(seen.part)||(seen.part===null?false:undefined),...(seen.ground==='plain'?{plain:true}:{}),...(tour.length?{tour}:{})}}:usable.length?{photo:null}:{};
+    const patch=pick?{photo:{...given(pick.p),...(pick.p.own?{work:true}:{}),core:point(seen.core),door:point(seen.door),marks,part:pick.p.logo?false:boxed(seen.part)||(seen.part===null?false:undefined),...(seen.ground==='plain'?{plain:true}:{}),...(tour.length?{tour}:{})}}:usable.length?{photo:null}:{};
     // What was measured (a forecast) outranks what an encyclopedia says in general: its credit and its sentence stay.
     const measured=step.source===openMeteo;
     if(article&&!measured&&(seen.true==='yes'||art?.image&&pick))patch.source={title:article.title,href:article.href};
@@ -666,6 +695,10 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     // A good photograph takes the place of a form that nobody has seen yet.
     if(patch.photo&&step.insured&&step.id>air){patch.form=null;patch.shape=null}
     change(step,patch);
+    // Shown before its author was known: the name follows as soon as the source tells it.
+    if(pick?.p.later&&step.photo?.id===pick.p.id)pictures.credit?.(pick.p,lives.get(step.id)?.signal,step.id).then(p=>{
+      if(p&&step.photo?.id===pick.p.id)change(step,{photo:{...step.photo,author:p.author,license:p.license,...(p.flat?{flat:true}:{})}});
+    }).catch(()=>{});
     if(tour.length){const k=step.work||step.see;walked.delete(k);walked.add(k);if(walked.size>6)walked.delete(walked.values().next().value)}
     await (patch.photo===null?bare(step):shaping);
   }
@@ -685,7 +718,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // A thought about a part of a picture that stands next to it, or stood there a few scenes ago, is no repeat: it is a close view of that part, in the
   // same picture. Eye has pointed at what the sentence speaks of; whoever finds what to show when the viewer zooms in
   // gives the region around it. Code keeps it sharp, and away from what has been looked at closely already.
-  const SHARP=900,SEEN=.5;
+  // A region much smaller than the stop that holds it (under a third of its area) is no repeat of it but a closer look into it.
+  const SHARP=900,SEEN=.5,CLOSER=1/3;
   async function gather(step,p,seen,signal,article){
     const say=text=>{if(debug)console.log('#'+step.id,text)},no=why=>{say('no close view: '+why);return false};
     const part=boxed(seen.part),mark=(Array.isArray(seen.marks)?seen.marks:[]).map(m=>point(m?.at)).find(Boolean),at=part?[part[0]+part[2]/2,part[1]+part[3]/2]:mark;
@@ -704,11 +738,11 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(long(w,h)<SHARP){const k=SHARP/long(w,h);w=Math.min(w*k,most);h=Math.min(h*k,most)}
     if(long(w,h)<SHARP-1)return no('picture too small: '+size.w+'x'+size.h+' gives '+Math.round(long(w,h))+' px');
     const place=(c,n)=>Math.min(Math.max(c-n/2,0),1-n),crop=[place(box[0]+box[2]/2,w),place(box[1]+box[3]/2,h),w,h];
-    const stops=steps.filter(s=>s!==step&&s.photo?.id===p.id).flatMap(s=>[...(s.photo.crop?[s.photo.crop]:[]),...(s.photo.tour||[]).map(t=>t.part)]),shared=Math.max(0,...stops.map(b=>overlap(b,crop)/(w*h)));
+    const stops=steps.filter(s=>s!==step&&s.photo?.id===p.id).flatMap(s=>[...(s.photo.crop?[s.photo.crop]:[]),...(s.photo.tour||[]).map(t=>t.part)]),shared=Math.max(0,...stops.filter(b=>w*h>=b[2]*b[3]*CLOSER).map(b=>overlap(b,crop)/(w*h)));
     if(shared>SEEN)return no('part already a stop: '+Math.round(shared*100)+'% of it');
-    say('becomes a close view, '+Math.round(w*size.w)+'x'+Math.round(h*size.h)+' px, '+Math.round(shared*100)+'% of it seen before');
+    say('becomes a close view, '+Math.round(w*size.w)+'x'+Math.round(h*size.h)+' px, '+Math.round(shared*100)+'% of it seen before as closely');
     const fix=seen.true==='no'&&text(seen.fix,140);
-    change(step,{photo:{...pictures.share(p),crop},...(step.insured&&step.id>air?{form:null,shape:null}:{}),close:true,detail:true,...(fix?{say:fix}:{}),...(article?{source:{title:article.title,href:article.href}}:{})});
+    change(step,{photo:{...pictures.share(step.work&&!p.own?{...p,flat:true}:p),crop},...(step.insured&&step.id>air?{form:null,shape:null}:{}),close:true,detail:true,...(fix?{say:fix}:{}),...(article?{source:{title:article.title,href:article.href}}:{})});
     return true;
   }
   // What a writer says about the viewer's own picture lands on the scene that shows it: the words, the colours, and
@@ -758,14 +792,15 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     return sculpt(step,AbortSignal.any([lives.get(step.id).signal,AbortSignal.timeout(60000)])).catch(()=>change(step,{form:null}));
   }
   async function sculpt(step,signal){
-    let complaint='';
+    let complaint='';const talk={};
     for(let attempt=0;attempt<2;attempt++){
       const quick=step.from==='hand'?' The viewer is waiting: keep every expression under 170 characters.':'';
-      const answer=await sculptor.ask('Subject: '+step.focus+' ('+step.see+'). Sculpt: '+step.form+quick+complaint,{signal,status:status('shape')});
-      let raw;rows({row(v){raw=v}}).write(answer);
+      // An answer that fails is mended once, in the conversation it was written in; a writer that keeps none is told all again.
+      const answer=await sculptor.ask(talk.kept&&complaint?complaint.trim():'Subject: '+step.focus+' ('+step.see+'). Sculpt: '+step.form+quick+complaint,{signal,status:status('shape'),effort:'low',talk});
+      let raw,broken;rows({row(v){raw=v},bad(error){broken=error}}).write(answer);
       if(!step.form)return; // a photograph came first
-      try{change(step,{shape:shape(raw)});return}
-      catch(error){complaint='\nYour previous answer failed: '+error.message+'. Reply again.';if(debug)console.log('shape rejected:',step.focus,error.message)}
+      try{if(!raw&&broken)throw Error('it is not valid JSON ('+broken.message+')');change(step,{shape:shape(raw)});return}
+      catch(error){complaint='\nYour previous answer failed: '+error.message+'. Correct it and reply again with the whole JSON object on one line.';if(debug)console.log('shape rejected:',step.focus,error.message)}
     }
     change(step,{form:null});
   }
@@ -1006,12 +1041,13 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(step.work)return step.early&&step.photo?undefined:without(step);
       if(!step.photo)return bare(step);
     });
-    const picture=sculpted?bare(step):seek(),work=[picture];
+    // bare() gives a step a form of its own and has it sculpted: only one the writer gave is asked for below.
+    const given=!!step.form,picture=sculpted?bare(step):seek(),work=[picture];
     // The second picture of a curtain is found and looked at exactly as the first; nobody waits for it. It joins the
     // scene only if both are there, checked, and not the same; otherwise the scene stays one picture.
     if(step.pair&&!sculpted){
       const twin={id:step.id,era:own,from,see:step.pair.see,wiki:step.pair.wiki,focus:step.focus,say:step.say,made:step.made,host:step,near:true,broad:true};whence(twin,step.pair.from);
-      const second=illustrate(twin,()=>pictures.search(twin.see,signal,step.id).catch(()=>[]),signal).catch(error=>{if(debug&&!signal.aborted)console.log('second picture:',twin.see,error.message)});
+      const second=illustrate(twin,()=>pictures.search(twin.see,signal,step.id,twin.wiki).catch(()=>[]),signal).catch(error=>{if(debug&&!signal.aborted)console.log('second picture:',twin.see,error.message)});
       Promise.all([picture,second]).then(()=>{
         const p=twin.found,first=step.photo;
         const stands=!!(p&&first&&!first.lent&&!first.logo&&!first.own&&p.id!==first.id);
@@ -1029,7 +1065,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       sculpt(step,AbortSignal.any([life.signal,AbortSignal.timeout(60000)])).catch(()=>change(step,{form:null}));
     },awaited(step)?2500:6000).unref?.();
     drawn.set(step.id,picture);if(drawn.size>40)drawn.delete(drawn.keys().next().value);
-    if(step.form)work.push(sculpt(step,signal).catch(error=>{
+    if(given)work.push(sculpt(step,signal).catch(error=>{
       if(debug&&!signal.aborted)console.log('shape:',step.focus,error.message);
       change(step,{form:null});
     }));
@@ -1190,6 +1226,16 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     troubles.push({kind:'no transit lines',what:want.place,detail:'the open map has no '+want.mode.replace('_',' ')+' lines for "'+want.place+'": the step was shown without them. Say plainly that the lines could not be loaded, and show the city itself with "map" or a real photograph of its metro. Never stand in for the scheme with a form, a graph, routes or any drawn lines: an invented scheme is a false one.'});
     if(troubles.length>5)troubles.shift();feed({viewer:'asked for a network of lines that could not be drawn'});
   }
+  // No picture source can be reached (library.js tells it once, and once more when one answers again): said once in the
+  // terminal, on the status line and to the writers, who then choose what stands without a photograph.
+  pictures.outage?.(out=>{
+    if(closed)return;
+    publish('pulse',{role:'pictures',phase:out?'retry':'idle',bytes:0});
+    if(!out){for(let i=troubles.length-1;i>=0;i--)if(troubles[i].kind==='no pictures')troubles.splice(i,1);return}
+    console.warn('Pictures cannot be reached; scenes are drawn as forms until they can.');
+    troubles.push({kind:'no pictures',what:'photographs',detail:'No picture source can be reached now: until one answers, photographs do not come and scenes are drawn as forms. Prefer steps that stand without one.'});
+    if(troubles.length>5)troubles.shift();
+  });
   const broken=kind=>/^(dead press|repeated presses)$/.test(kind);
   // The viewer's screen as the page last measured it, and their pace over the last scenes: facts for the writers to
   // fit the stream to, never kept with what was seen.
@@ -1316,7 +1362,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
           if(twin)withdraw(twin,'Hand says it');
         }
         // The search lives as long as its scene does: one for a scene that was let go must not stand in the line before the new ones.
-        const step=add(raw,search||((signal,order)=>pictures.search(text(raw.see,80)||'',signal,order).catch(()=>[])),own,who);
+        const step=add(raw,search||((signal,order)=>pictures.search(text(raw.see,80)||'',signal,order,text(raw.wiki,110)).catch(()=>[])),own,who);
         search=undefined;
         if(step&&ground&&raw.fromSource===true&&!step.source)change(step,{source:ground});
         // After a forecast every step of this answer rests on it, said or not.

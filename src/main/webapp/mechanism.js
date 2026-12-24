@@ -101,6 +101,8 @@ void main(){
   if(WEAVE>0.&&!cap&&kind!=2){
     float u=lpos.y*.95+.55*sin(lpos.x*.42+WAVE*.55)+.45*sin(lpos.z*.5-WAVE*.4)+.3*sin(lpos.y*.23+WAVE*.3);
     float wd=fwidth(u),thread=(1.-smoothstep(.55*PX,1.35*PX,abs(fract(u)-.5)/max(wd,1e-4)))*(1.-smoothstep(.24,.5,wd));
+    // On a flat face the threads thin out to a quarter: they gather where the form turns.
+    thread*=mix(.25,1.,smoothstep(.0008,.004,length(fwidth(n))*PX));
     float run=pow(.5+.5*sin(lpos.x*.35+lpos.z*.3-WAVE*1.9+floor(u)*1.9),5.);
     float tide=.5+.5*sin(lpos.y*.13-WAVE*.5+1.8*sin(lpos.x*.11)+1.8*sin(lpos.z*.13));
     float crest=smoothstep(.55,.95,tide),round1=smoothstep(.0,.02,fwidth(dot(n,V))),fray=WEAVE*round1*smoothstep(.34,.06,NV)*(.5+.5*crest)*(1.-.6*FOCUS);

@@ -9,7 +9,10 @@ function makeLine(canvas,doing,ahead,words){
     if(last?.at===at)last[kind]=(last[kind]||0)+bytes;else bars.push({at,[kind]:bytes});
     if(bars.length>slots+4)bars.shift();
   }
+  // An outage of the picture sources is told once, for twelve seconds, and never laid at the model's door.
+  let outage=0;
   function pulse({role,phase,bytes}){
+    if(role==='pictures'){if(phase!=='retry')outage=0;else outage||=performance.now();return}
     if(bytes)mark('mind',bytes);
     if(phase==='idle')roles.delete(role);else roles.set(role,{phase,at:performance.now()});
   }
@@ -33,10 +36,10 @@ function makeLine(canvas,doing,ahead,words){
     const order=['noted','web','source','hand','mind','eye','shape'],busy=order.find(k=>roles.has(k));
     // Work starts and stops many times a second. Words and colour must not.
     const trouble=!link||!!busy&&roles.get(busy).phase==='retry';
-    const text=!link?words.lost:held?words.held:trouble?words.retry:busy?words[busy]:words.flow;
+    const text=!link?words.lost:held?words.held:outage&&now-outage<12000?words.unpictured:trouble?words.retry:busy?words[busy]:words.flow;
     if(text!==shown&&(now-since>1200||!link||held)){
       doing.textContent=shown=text;since=now;
-      doing.parentElement.toggleAttribute('data-trouble',trouble);
+      doing.parentElement.toggleAttribute('data-trouble',trouble&&text!==words.unpictured);
     }
     const n=reserve.filter(Boolean).length,label=reserve.length?words.ahead(n,reserve.length-n):'';
     if(ahead.textContent!==label)ahead.textContent=label;

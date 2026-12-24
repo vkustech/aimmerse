@@ -128,7 +128,7 @@ test('when the library rests, the encyclopedia shows its articles',()=>fetching(
   try{const list=await g.search('snow crystal',AbortSignal.timeout(9000),1);assert.deepEqual(list.map(p=>p.title),['Snowflake: Snowflake (lumehelves)']);assert.ok(seen.filter(([u])=>/wiki/.test(u)).every(([,o])=>/example\.org\/flow/.test(o.headers['User-Agent'])),'the contact is named when the owner gave one');assert.ok(seen.filter(([u])=>!/wiki/.test(u)).every(([,o])=>!/example\.org/.test(o.headers['User-Agent']||'')),'and only to Wikimedia')}finally{g.close()}
 }));
 test('photographs found before are remembered by their titles',()=>{
-  const p=(id,title)=>({id,title,url:'https://x.example/'+id}),book=new Map([['search6:a',[p('1','Sand dunes at dusk'),p('2','A harbour')]],['article3:b',{title:'dune'}]]);
+  const p=(id,title)=>({id,title,url:'https://x.example/'+id}),book=new Map([['search7:a',[p('1','Sand dunes at dusk'),p('2','A harbour')]],['article3:b',{title:'dune'}]]);
   assert.deepEqual(shelf(book,'sand dune').map(x=>x.id),['1']);assert.deepEqual(shelf(book,'camel'),[]);
 });
 test('titles wanted together travel in one question',()=>fetching(u=>{
@@ -181,4 +181,11 @@ test('A close look is cut from the largest copy the archive makes, and falls bac
 },async()=>{
   const g=gallery({book:'/dev/null/never.json',count:false}),of=n=>g.adopt({id:'sharp'+n,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/'+n+'.jpg/1920px-'+n+'.jpg'});
   try{assert.deepEqual(await g.sharp(of('Big'+process.pid)),{w:3840,h:2580});assert.deepEqual(await g.sharp(of('Small'+process.pid)),{w:1920,h:1290});assert.equal(await g.sharp('unknown1'),null)}finally{g.close()}
+}));
+test('of a NASA picture the copy that is really there is fetched, and one that is too small is left out',()=>fetching(()=>{
+  const of=(id,...copies)=>({data:[{title:id,nasa_id:id,center:'JPL'}],links:copies.map(([kind,w,h,size=9e5])=>({href:'https://images-assets.nasa.gov/image/'+id+'/'+id+'~'+kind+'.jpg',rel:kind==='thumb'?'preview':'canonical',width:w,height:h,size}))});
+  return answer({collection:{items:[of('Rings',['thumb',640,400],['orig',2800,1700]),of('Small',['thumb',451,447],['orig',451,447]),of('Vast',['thumb',640,400],['large',1920,1200],['orig',12000,8000,4e7]),{data:[{title:'Old',nasa_id:'Old'}],links:[{rel:'preview',href:'https://images-assets.nasa.gov/image/Old/Old~thumb.jpg'}]}]}});
+},async()=>{
+  const g=gallery({book:'/dev/null/never.json',count:false});
+  try{assert.deepEqual((await g.house('nasa','rings')).map(p=>p.url.split('/').at(-1)),['Rings~orig.jpg','Vast~large.jpg','Old~large.jpg'])}finally{g.close()}
 }));

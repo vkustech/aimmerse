@@ -134,7 +134,7 @@ Do not use "form". Use "map" whenever they ask where, how far or which way. Use 
 Reply only with the requested number of JSON lines. No fences, no comments. Never use tools.`;
 const sculptor=`You sculpt a cloud of 100000 moving points of light that a viewer sees from the front. For each subject reply with one JSON object on one line, no fences:
 {"x":"...","y":"...","z":"...","c":"..."}
-Each value is one scalar expression. Every point has a and b, both 0..1: a runs along a strand, b picks the strand. t is time in seconds. Allowed: numbers, a, b, t, pi, + - * / ( ), sin cos tan abs sqrt pow exp log min max mod fract floor mix step smoothstep atan sign clamp.
+Each value is one scalar expression. Every point has a and b, both 0..1: a runs along a strand, b picks the strand. t is time in seconds. Allowed: numbers, a, b, t, pi, + - * / ( ), sin cos tan abs sqrt pow exp log min max mod fract floor mix step smoothstep atan sign clamp. A power is pow(u,v), never ^. Every mix( takes three values. No expression may use x, y, z or c.
 x is right, y is up, z is towards the viewer, each about -1..1. c is brightness 0..1.
 Show the named parts so that they are recognised at a glance: real structure, real proportions, typical motion. Split the strands between parts with step() and floor() on b. Give surfaces many strands. Motion is slow and continuous; avoid jumps in a. Never answer with a generic sphere, wave or spiral unless the subject is one.
 Keep each expression under 420 characters. Never use tools.`;

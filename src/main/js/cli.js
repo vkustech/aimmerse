@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // aimmerse: starts the channel on this computer and opens it in the browser.
+import './core/node.js'; // first: it stops a Node.js that is too old
 import fs from 'node:fs';
 import net from 'node:net';
 import {parseArgs} from 'node:util';
-import {spawn,spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {start} from './core/server.js';
-import {anthropic,api} from './extensions/writers/index.js';
+import {anthropic,api,codex} from './extensions/writers/index.js';
 const {models:claude,chosen}=anthropic,{models:router}=api;
 import {split} from './core/args.js';
 import {dirname,resolve} from 'node:path';
@@ -104,19 +105,27 @@ function browse(url){
   const child=spawn(cmd,args,{stdio:'ignore',detached:true});
   child.on('error',()=>console.log('Open it in a browser: '+url));child.unref();
 }
+// Why a configuration cannot be read, in plain words. What stands in it is never repeated: it may hold keys.
+function unread(file,error,source){
+  if(error.code==='ENOENT')return 'There is no configuration at '+file+'. Check the path given with --config.';
+  if(error.code==='EISDIR')return 'The configuration '+file+' is a folder. Give the JSON file in it with --config.';
+  if(error.code)return 'The configuration '+file+' cannot be read ('+error.code+'). Check its permissions.';
+  const near=/\.{3}"([^]{20})"\.{3} is not valid JSON$/.exec(error.message),at=+(/at position (\d+)/.exec(error.message)?.[1]??(near?source.indexOf(near[1])+10:NaN)),before=source.slice(0,at).split('\n');
+  return 'The configuration '+file+' is not valid JSON'+(Number.isNaN(at)?'':': the fault is at line '+before.length+', column '+(before.at(-1).length+1))+'. Correct it and start again.';
+}
 async function main(argv=process.argv.slice(2)){
   let values;
   const options={llm:{type:'string',default:'codex'},model:{type:'string'},'eye-model':{type:'string'},port:{type:'string'},config:{type:'string'},data:{type:'string'},downloads:{type:'string'},fresh:{type:'boolean'},quiet:{type:'boolean'},depth:{type:'boolean',default:true},api:{type:'string'},'web-model':{type:'string'},open:{type:'boolean',default:true},debug:{type:'boolean'},sources:{type:'boolean'},version:{type:'boolean',short:'v'},help:{type:'boolean',short:'h'}};
   // Options come first; what follows them is the first thing said to the channel.
   const {head,prompt}=split(argv,options);
   try{({values}=parseArgs({args:head,allowNegative:true,options}))}
-  catch(error){console.error(error.message+'\n\n'+usage);return 2}
+  catch(error){console.error(error.message.split(/\n|\. /)[0].replace(/\.$/,'')+'. aimmerse --help lists the options; a prompt that begins with a dash goes after --');return 2}
   if(values.help){console.log(usage);return 0}
   if(values.version){console.log(JSON.parse(fs.readFileSync(new URL('../../../package.json',import.meta.url),'utf8')).version);return 0}
   const wanted=values.port===undefined?4319:Number(values.port);
   if(!Number.isInteger(wanted)||wanted<0||wanted>65535){console.error('--port must be a number from 0 to 65535');return 2}
   let config={};
-  if(values.config)try{config=JSON.parse(fs.readFileSync(values.config,'utf8'))}catch(error){console.error('Cannot read the configuration '+values.config+': '+error.message);return 2}
+  if(values.config){let source;try{source=fs.readFileSync(values.config,'utf8');config=JSON.parse(source)}catch(error){console.error(unread(values.config,error,source));return 2}}
   if(!config||typeof config!=='object'||Array.isArray(config)){console.error('The configuration '+values.config+' must be a JSON object: {...}');return 2}
   // The outside services, with the owner's changes: made once here, refused at once if anything is wrong.
   // The owner's drivers of code load first: one that is wrong is refused with its reason, and the rest go on.
@@ -137,7 +146,8 @@ async function main(argv=process.argv.slice(2)){
   if(values['eye-model']){if(!id(values['eye-model'])){console.error('--eye-model needs a model id');return 2}names.eye=values['eye-model']}
   // Without a writer nothing can be written: check it before going on air.
   let models;
-  if(values.llm==='codex'&&spawnSync('codex',['--version'],{stdio:'ignore'}).error){console.error('The Codex CLI was not found. Install it and sign in (codex login), then start again.');return 1}
+  const refused=error=>{console.error(error.message);models.close();return 1};
+  if(values.llm==='codex'){models=codex.models({debug:log});try{await models.check()}catch(error){return refused(error)}}
   if(values.llm==='api'){
     const api=config.api&&typeof config.api==='object'?config.api:{},url=values.api||api.url||process.env.AIMMERSE_API_URL;
     if(!url){console.error('--llm api needs the address of the endpoint: --api <url>, or AIMMERSE_API_URL');return 2}
@@ -145,14 +155,12 @@ async function main(argv=process.argv.slice(2)){
     names.mind??=names.hand;names.hand??=names.mind;names.eye??=names.mind;
     const web=values['web-model']||api.web;if(web&&!id(web)){console.error('--web-model needs a model id');return 2}
     models=router({url,key:process.env.AIMMERSE_API_KEY||api.key,writer:names.mind,eye:names.eye,web,headers:api.headers&&typeof api.headers==='object'?api.headers:{},effort:api.effort===true,debug:log});
-    try{await models.check()}
-    catch(error){console.error(error.message+'\nCheck --api and AIMMERSE_API_KEY.');return 1}
+    try{await models.check()}catch(error){return refused(error)}
     if(log)console.log('The endpoint is '+new URL(url).host+(web?'; searches with '+web:'; no model searches the web'));
   }
   if(values.llm==='claude'){
     models=claude({debug:log});
-    try{await models.check()}
-    catch(error){console.error('Claude cannot be reached: '+error.message+'\nSign in with: ant auth login   (or set ANTHROPIC_API_KEY)');return 1}
+    try{await models.check()}catch(error){return refused(error)}
   }
   const port=wanted&&!await free(wanted)?0:wanted;
   if(port!==wanted)console.log('Port '+wanted+' is taken; using another one.');
@@ -163,7 +171,7 @@ async function main(argv=process.argv.slice(2)){
   if(values.open)browse(app.url);
   for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{app.close();process.exit(0)});
   // One failed request must never take the channel off air.
-  process.on('unhandledRejection',error=>console.error('Unexpected: '+(error?.stack||error)));
+  process.on('unhandledRejection',error=>console.error('Unexpected: '+(values.debug&&error?.stack||error?.message||error)));
   return null;
 }
 main().then(code=>{if(code!==null)process.exitCode=code},error=>{console.error(error.message);process.exitCode=1});

@@ -16,6 +16,15 @@ const content=input=>typeof input==='string'?input:input.map(part=>part.type==='
 const kept=message=>typeof message.content==='string'?message:{...message,content:message.content.map(p=>p.type==='image_url'?{type:'text',text:'(a picture was attached here)'}:p)};
 const plain=(text,most=300)=>String(text??'').replace(/\s+/g,' ').trim().slice(0,most);
 
+// Why an endpoint cannot be reached, and what to do about it. A name with two addresses fails with a list of errors.
+function unreachable(error){
+  const cause=error.cause||error,code=cause.code||cause.errors?.[0]?.code;
+  if(error.name==='TimeoutError')return 'no answer in 10 seconds. Check the address and that the server is up, then start again.';
+  if(code==='ECONNREFUSED')return 'nothing listens there. Start the server, or correct the address (--api), then start again.';
+  if(code==='ENOTFOUND'||code==='EAI_AGAIN')return 'there is no such host, or no network. Check the address (--api) and the connection, then start again.';
+  return plain(cause.message||code||error.message)+'. Check the address (--api), then start again.';
+}
+
 // url: the endpoint, up to and without "/chat/completions". key: sent as a bearer token, if there is one.
 // writer, eye: the models for the voices that write and build, and for the quick eyes. web: a model of the endpoint
 // that searches the web by itself, if it has one; without it nothing is searched here. headers: more of the
@@ -31,14 +40,15 @@ function models({url,key,writer,eye,web,headers={},effort=false,debug=false,fetc
     // The owner's choice for this part, as the endpoint names it; a name from another service means "the usual one".
     const usual=writers.has(name)?writer:eye||writer,which=()=>{const v=typeof named==='function'?named():named;return searches?web:v&&v!==undefined&&!/^(gpt-6\.\d-(sol|terra)|claude-)/.test(v)?v:usual};
     let history=[],used=0;
-    async function ask(input,{signal,text=()=>{},status=()=>{},effort:now=wanted}={}){
+    // `talk`: an object of the caller's that holds one short conversation, so that an answer is mended where it was written.
+    async function ask(input,{signal,text=()=>{},status=()=>{},effort:now=wanted,talk}={}){
       if(closed)throw Error('Channel closed');
       signal?.throwIfAborted();
       const id=which(),started=performance.now();
       // Searching is an ability of a model, not of this protocol: without such a model nothing is made up.
       if(!id)throw Error(searches?'No model that searches the web is set for '+host:'No model is set for '+host);
       if(!lasting||used>=limit){history=[];used=0}
-      const asked={role:'user',content:content(input)},messages=[...(system?[{role:'system',content:system}]:[]),...history,asked];
+      const asked={role:'user',content:content(input)},messages=[...(system?[{role:'system',content:system}]:[]),...(talk?.history||history),asked];
       let out='',first,usage;
       status('asked',0);
       try{
@@ -62,6 +72,7 @@ function models({url,key,writer,eye,web,headers={},effort=false,debug=false,fetc
           let cut;while((cut=rest.indexOf('\n'))>=0){take(rest.slice(0,cut).trimEnd());rest=rest.slice(cut+1)}
         }
         take(rest.trim());
+        if(talk){talk.history=[...(talk.history||history),kept(asked),{role:'assistant',content:out}];talk.kept=true}
         if(lasting){history=[...history,kept(asked),{role:'assistant',content:out}];used++}
         return out;
       }catch(error){
@@ -77,9 +88,9 @@ function models({url,key,writer,eye,web,headers={},effort=false,debug=false,fetc
   // Reachable, and the key taken: its list of models is asked for, which costs nothing. An endpoint without such a
   // list is taken at its word.
   async function check(){
-    if(!/^https?:\/\//.test(base))throw Error('The address must begin with http:// or https://');
-    let res;try{res=await fetcher(base+'/models',{headers:head(),signal:AbortSignal.timeout(10000)})}catch(error){throw Error(host+' cannot be reached: '+plain(error.cause?.message||error.message))}
-    if(res.status===401||res.status===403)throw Error(host+' refused the key ('+res.status+')');
+    if(!/^https?:\/\//.test(base))throw Error('The address of the endpoint must begin with http:// or https://. Correct --api (--help has examples) and start again.');
+    let res;try{res=await fetcher(base+'/models',{headers:head(),signal:AbortSignal.timeout(10000)})}catch(error){throw Error(host+' cannot be reached: '+unreachable(error))}
+    if(res.status===401||res.status===403)throw Error(host+(key?' refused the key ('+res.status+'). Check AIMMERSE_API_KEY':' wants a key ('+res.status+'). Set AIMMERSE_API_KEY')+' and start again.');
     try{await res.arrayBuffer()}catch{}
   }
   return {role,check,boot:async()=>{},usage:()=>structuredClone(spent),close(){closed=true}};

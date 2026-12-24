@@ -43,7 +43,9 @@ const transit=(()=>{
 const known=new Set(),brought=new Map();
 // Searches and forms that wait until a check lets them go: a scene whose picture is long in coming.
 let letGo=()=>{},held=Promise.resolve();const hold=()=>{held=new Promise(r=>{letGo=r})};
-const pictures={bring:({type,data})=>{const id='own'+String(brought.size+1).padStart(4,'0');brought.set(id,{type,data});known.add(id);return id},search:async q=>/^kept back/.test(q)?held.then(()=>[]):q==='late one'?held.then(()=>[{id:Buffer.from(lateUrl).toString('hex').slice(-24),url:lateUrl,title:'The square now, late',author:'A',license:'CC0'}]):q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:q==='square then'?[{id:Buffer.from(thenUrl).toString('hex').slice(-24),url:thenUrl,title:'The square then',author:'A',license:'CC0'}]:q==='square now'?[{id:Buffer.from(nowUrl).toString('hex').slice(-24),url:nowUrl,title:'The square now',author:'B',license:'CC BY'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
+// The page is told when no picture source answers, and when one does again; an author may become known late.
+let outage=()=>{},author=()=>{};
+const pictures={outage:fn=>{outage=fn},credit:p=>new Promise(r=>{author=name=>r({...p,author:name,license:p.license})}),bring:({type,data})=>{const id='own'+String(brought.size+1).padStart(4,'0');brought.set(id,{type,data});known.add(id);return id},search:async q=>/^kept back/.test(q)?held.then(()=>[]):q==='unsigned'?[{id:Buffer.from(nowUrl.replace('now','now3')).toString('hex').slice(-24),url:nowUrl.replace('now','now3'),title:'The square now, unsigned',author:'',license:'CC BY-SA 4.0',href:'https://commons.wikimedia.org/wiki/File:Square.jpg',later:true}]:q==='flat sheet'?[{id:Buffer.from(nowUrl.replace('now','now2')).toString('hex').slice(-24),url:nowUrl.replace('now','now2'),title:'The square now, a print',author:'P',license:'CC0',flat:true}]:q==='late one'||q==='late two'?held.then(()=>[{id:Buffer.from(lateUrl).toString('hex').slice(-24),url:lateUrl,title:'The square now, late',author:'A',license:'CC0'}]):q==='dome'?[{id:Buffer.from(domeUrl).toString('hex').slice(-24),url:domeUrl,title:'A dome of tiles',author:'A',license:'CC0'}]:q==='square then'?[{id:Buffer.from(thenUrl).toString('hex').slice(-24),url:thenUrl,title:'The square then',author:'A',license:'CC0'}]:q==='square now'?[{id:Buffer.from(nowUrl).toString('hex').slice(-24),url:nowUrl,title:'The square now',author:'B',license:'CC BY'}]:[],file:async()=>'/nowhere.png',share:({url,...rest})=>rest,
   article:async()=>null,close(){},trust(){},name:u=>Buffer.from(u).toString('hex').slice(-24),adopt:p=>{known.add(p.id);return p.id},address:id=>brought.has(id)?{id,own:true}:known.has(id)?{}:null,get:async id=>brought.get(id)||(isDome(id)?tiles:isPair(id,'then')?then:isPair(id,'now')?now:Buffer.from(id,'hex').includes('fish')?fish:picture),mask:async id=>isDome(id)?null:mask};
 let n=0;const heard=[],ordered=[],attached=[];
 const thought=()=>({see:'rye',focus:'Step '+ ++n,say:'A made-up sentence number '+n+' for this check.',color:'#b06a30',door:'x',fig:{kind:'bars',unit:'g',items:[['One',n%7+2],['Two',5]]}});
@@ -76,10 +78,10 @@ const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}=
   const r=(name==='hand'||name==='mind')&&words[0]==='{'?JSON.parse(words):{};heard.push([name,r]);
   // A list keeps no chart beside it: its picture is a sculpted cloud.
   if(name==='shape'&&/kept back head|late one/.test(String(input)))await held;
-  if(name==='shape'&&/A long list|Pancakes|kept back/.test(String(input)))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
+  if(name==='shape'&&/A long list|Pancakes|kept back|late two/.test(String(input)))return '{"x":"2*a-1","y":"0.3*sin(6*pi*a+t)","z":"b-0.5","c":"0.8"}';
   if(name==='build')return '{"loop":8,"bodies":[["o","O",0.23,"#e5484d",[0,0,0]],["a","H",0.17,"#f4f4f4",[[0,-1.2,0,0],[3,-0.4,0.2,0]]],["b","H",0.17,"#f4f4f4",[[0,1.2,0,0],[3,0.4,0.2,0]]]],"links":[["o","a",1,3],["o","b",1,3]],"flashes":[[3,"o"]],"beats":[[0,"They meet."],[3,"They join."]]}';
   const list=name==='hand'&&r.viewerSet?[{inPlace:true,focus:'Pancakes',say:'For '+r.viewerSet.value+' people: '+r.viewerSet.value+' eggs.',list:{rows:[['Eggs',String(r.viewerSet.value)],['Flour',r.viewerSet.value/2+' cups']]}}]
-    :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='a blue square'?[{see:'square now',focus:'Blue',say:'A blue square.',color:'#6080c0'}]:r.viewerSays==='a picture that is late'?[{see:'late one',focus:'Late',say:'The sentence comes first, its picture a little later.',color:'#c07040'}]:r.viewerSays==='one that waits'?[{see:'square now',focus:'Before',say:'A square.',color:'#6080c0'},{see:'kept back head',focus:'Head',say:'This one waits for its picture.',color:'#6080a0'},{see:'kept back second',focus:'Second',say:'This one has its form already.',color:'#6080a0',form:'a wave, kept back second'}]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows&&r.viewerSays==='make it 3D'?[{focus:'Rebuilt',say:'The drawing, given its volume.',color:'#e0a070',marks:[{at:[392,378],text:'eye'},{at:[40,40],text:'paper'}],solid:{build:'the drawn face: head, ears, neck, collar',of:'picture'}}]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='the lines of the city'?[{focus:'Lines',say:'Three lines cross the city and meet at Gamma.',color:'#4060a0',transit:{place:'Testville',stress:['1'],names:['Gamma']}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='build a chair'?[{focus:'Chair',say:'An oak chair, seen from all sides.',color:'#a06040',solid:'oak chair: four legs, a seat, a curved back'}]:r.viewerSays==='build a broken thing'?[{focus:'Mended',say:'A thing that had to be mended once.',color:'#a06040',solid:'broken: a thing'}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
+    :r.viewerSays==='the weather'?[rain]:r.viewerSays==='calm again'?[calmAgain]:r.viewerSays==='the day ahead'?[day]:r.viewerSays==='play the data'?[played]:r.viewerSays==='a curtain'?[curtain]:r.viewerSays==='whose is it'?[{see:'unsigned',focus:'Unsigned',say:'A picture whose author is not known yet.',color:'#6080c0'}]:r.viewerSays==='a flat print'?[{see:'flat sheet',focus:'Sheet',say:'A print hangs whole.',color:'#6080c0'}]:r.viewerSays==='a plate'?[{see:'square now',focus:'Plate',say:'Numbers, and the picture beside them.',color:'#6080c0',fig:{kind:'bars',unit:'g',items:[['One',3],['Two',5]]}}]:r.viewerSays==='a stand-in'?[{see:'late two',focus:'Stand-in',say:'A form stands in until the photograph is here.',color:'#c07040'},{see:'rye',focus:'After it',say:'The next one.',color:'#c07040',fig:{kind:'bars',unit:'g',items:[['One',3],['Two',5]]}}]:r.viewerSays==='in planes'?[{look:{manner:'blocks'}}]:r.viewerSays==='in woodcut'?[{look:{manner:'carved',mannerAmount:.7}}]:r.viewerSays==='a blue square'?[{see:'square now',focus:'Blue',say:'A blue square.',color:'#6080c0'}]:r.viewerSays==='a picture that is late'?[{see:'late one',focus:'Late',say:'The sentence comes first, its picture a little later.',color:'#c07040'}]:r.viewerSays==='one that waits'?[{see:'square now',focus:'Before',say:'A square.',color:'#6080c0'},{see:'kept back head',focus:'Head',say:'This one waits for its picture.',color:'#6080a0'},{see:'kept back second',focus:'Second',say:'This one has its form already.',color:'#6080a0',form:'a wave, kept back second'}]:r.viewerSays==='a dial'?[dial]:name==='hand'&&r.viewerShows&&r.viewerSays==='make it 3D'?[{focus:'Rebuilt',say:'The drawing, given its volume.',color:'#e0a070',marks:[{at:[392,378],text:'eye'},{at:[40,40],text:'paper'}],solid:{build:'the drawn face: head, ears, neck, collar',of:'picture'}}]:name==='hand'&&r.viewerShows?[{focus:'Your picture',say:'A red field with a blue window, as asked: '+(r.viewerSays||'nothing')+'.',color:'#c04020',tour:[{part:[250,250,500,500],say:'The blue window in the middle.'}]},thought()]:r.viewerSays==='a dome'?[{see:'dome',focus:'Dome',say:'A dome rises out of the picture.',color:'#8060a0'}]:r.viewerSays==='a graph of eight'?[eight]:r.viewerSays==='a long list'?[long]:r.viewerSays==='in black and white'?[{look:{image:{saturation:0}}}]:r.viewerSays==='more contrast'?[{look:{image:{contrast:2}}}]:r.viewerSays==='make a grey shop'?[{...shop,say:'Everything in grey.',look:{image:{saturation:0,tint:'#3355ff',tintAmount:1}}}]:r.viewerSays==='strictly their colours'?[{look:{brandWeight:1}}]:r.viewerSays==='more from the photos'?[{look:{brandWeight:0}}]:r.viewerSays==='black on white'?[{look:{theme:'light'}}]:r.viewerSays==='as it was'?[{look:'default'}]:r.viewerSays==='make a shop'?[shop]:r.viewerSays==='make a board'?[{focus:'Extras',say:'What can be added.',color:'#8a7a4a',place:{tool:'find',args:{q:'plain'},basket:true,currency:'EUR',per:'night'}}]:r.viewerSays==='the lines of the city'?[{focus:'Lines',say:'Three lines cross the city and meet at Gamma.',color:'#4060a0',transit:{place:'Testville',stress:['1'],names:['Gamma']}}]:r.viewerSays==='where is it'?[{focus:'Here',say:'It is here.',map:{at:[50,10],span:400,places:[['Here',50,10]]}}]:r.viewerSays==='build a chair'?[{focus:'Chair',say:'An oak chair, seen from all sides.',color:'#a06040',solid:'oak chair: four legs, a seat, a curved back'}]:r.viewerSays==='build a broken thing'?[{focus:'Mended',say:'A thing that had to be mended once.',color:'#a06040',solid:'broken: a thing'}]:r.viewerSays==='burn it'?[{focus:'Burning',say:'Two become one.',see:'x',color:'#4080c0',model:'water molecule'}]:r.fillCardFirst?[{card:{say:r.viewerOpened?'Known about it: '+JSON.parse(r.fullRecord).secret+'.':'These make a soup.',facts:r.viewerOpened?[['Weight','90 g']]:[],actions:[['Similar','Build a place of similar things']]}},thought()]:r.viewerPressed&&/^Show /.test(r.youMeantByIt)?[{...thought(),focus:'Closer: '+r.youMeantByIt.slice(5)}]:r.viewerPressed?[{...shop,focus:'Similar things',say:'Near to it.'}]:name==='mind'&&r.viewerMarked?[{offer:{label:'Into '+r.viewerMarked[0].what,means:'Show '+r.viewerMarked[0].what}},...Array.from({length:r.writeNext},thought)]:name==='hand'||name==='mind'?Array.from({length:r.writeNext},thought):[];
   for(const row of list){await new Promise(x=>setTimeout(x,60));text(JSON.stringify(row)+'\n')}
   return '';
 }})};
@@ -134,6 +136,8 @@ async function stirred(page,clip,gap=120){
 }
 const green=c=>c.g>c.r*1.3&&c.g>c.b*1.15,rgb=s=>{const [r,g,b]=s.match(/[\d.]+/g).map(Number);return {r,g,b}};
 const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:{current:100+i,currency:'EUR'},images:['https://i.example.com/'+q+i+'.png']}));
+// A computer that falls asleep during the run lets every wait expire at its wake: such a failure says nothing about the page.
+let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)slept+=t-beat;beat=t},1000).unref();
 (async()=>{
   // A live source of its own, given to the server instead of the real one.
   const connect=()=>({pictured:()=>true,url:'https://mcp.example.com/mcp',open:async()=>({host:'mcp.example.com',orders:true,tools:[{name:'find',description:'',input:{properties:{q:{},sort:{},page:{}}}},{name:'item_details',input:{properties:{id:{type:'string'}},required:['id']}}]}),
@@ -153,6 +157,12 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       });
       const gaps=await page.evaluate(()=>flowLog.gaps);
       assert.ok(gaps.every(g=>g<16000) /* a figure is read for 11 s, and the way to it takes up to 4 */,'a step stayed too long: '+gaps);ok(name+': the flow goes on by itself, '+gaps[0]+' ms between steps');
+      // A computer that draws slowly shows fewer frames, not slower scenes: with each frame held up, a scene still rests in real seconds.
+      {
+        await page.waitForFunction(()=>!flowStage.busy&&flowStage.rest>.3,null,{timeout:20000});
+        const slow=await page.evaluate(()=>new Promise(done=>{const t0=performance.now(),r0=flowStage.rest;const f=()=>{const t=performance.now();while(performance.now()-t<120);if(performance.now()-t0<2500)requestAnimationFrame(f);else done([(performance.now()-t0)/1000,flowStage.rest-r0])};requestAnimationFrame(f)}));
+        assert.ok(slow[1]>slow[0]*.75,'slow frames slow the scenes down: '+slow.map(v=>v.toFixed(2)));ok(name+': with frames of 120 ms a scene still lasts its real seconds ('+slow.map(v=>v.toFixed(1)).join(' s of the clock, ')+' s of the scene)');
+      }
       // Stay here: the scene is not replaced until the mark is pressed again; the view still answers the hand.
       await page.waitForFunction(()=>!flowStage.busy);await page.locator('#pause').click();
       const stayed=await page.evaluate(()=>({n:flowLog.steps.length,zoom:flowStage.zoom}));
@@ -303,6 +313,14 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       assert.equal(ordered.length,++asked);assert.match(await page.locator('.order a').getAttribute('href'),/^https:\/\/shop\.example\.com\/b\//);ok(name+': the basket opens, and a press gives an order code');
       const inside=await page.locator('.sheet:not(.gone)').evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&b.top>=0&&b.bottom<=innerHeight});assert.ok(inside,'the sheet leaves the screen');
       if(process.env.FLOW_SHOT){await page.waitForTimeout(1500);await page.screenshot({path:process.env.FLOW_SHOT+name+'.png'})}
+      // The sheet is written anew while a button of it is held down (an answer or a link arrives just then): the press still counts.
+      {
+        await page.waitForTimeout(600);const b=await page.locator('.sheet:not(.gone) .back').boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
+        await page.evaluate(()=>{const steps=document.querySelectorAll('.sheet:not(.gone) .step');steps[1].click()});await page.waitForTimeout(60);await page.mouse.up();
+        await page.waitForFunction(()=>document.querySelector('.board.on')&&!document.querySelector('.sheet:not(.gone)')&&document.querySelector('.thing.on'),null,{timeout:8000}).catch(()=>{throw Error('a press is lost when the sheet changes under it')});
+        await page.waitForFunction(()=>!flowStage.busy);await page.locator('#basket').click();await page.waitForFunction(()=>document.querySelector('.sheet:not(.gone) .held li')&&!flowStage.busy,null,{timeout:12000});
+        await page.locator('.sheet:not(.gone) .held li').first().locator('.step').first().click();await page.waitForFunction(()=>/4 · /.test(document.getElementById('basket').textContent));
+      }
       // Closing returns to the very place, and opening again loses nothing.
       for(const [how,close] of [['the button',()=>page.locator('.sheet:not(.gone) .back').click()],['Esc',()=>page.keyboard.press('Escape')],['a click on the river',()=>page.mouse.click(width/2,12)]]){
         await page.waitForFunction(()=>!flowStage.busy);await close();
@@ -629,7 +647,9 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         const n=await page.evaluate(()=>flowLog.steps.length);await page.mouse.move(2,2);await page.fill('#line','a dome');await page.keyboard.press('Enter');
         await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='Dome'&&flowStage.thing.kind==='photo'&&!flowStage.busy&&flowLog.state().relief===true,n,{timeout:25000})
           .catch(async()=>{throw Error('the photograph did not come with its depth: '+JSON.stringify(await page.evaluate(()=>({last:flowLog.steps.at(-1)?.focus,kind:flowStage.thing.kind,busy:flowStage.busy,travel:flowStage.travel,relief:flowLog.state().relief})))+' page errors '+broken)});
-        assert.deepEqual(broken,[]);await page.locator('#pause').click();await page.waitForTimeout(3200);
+        assert.deepEqual(broken,[]);await page.locator('#pause').click();
+        // The picture's own slow sway would be measured too: with less motion asked, only the swing by hand is left.
+        await page.emulateMedia({reducedMotion:'reduce'});await page.waitForTimeout(3200);
         const box=await page.evaluate(()=>{const a=flowStage.onPhoto([.3,.3],true),b=flowStage.onPhoto([.7,.7],true);return a&&b&&{x:a[0],y:a[1],width:b[0]-a[0],height:b[1]-a[1]}});
         // How much the colours under the middle of the picture change: brightness is left out, as the light on a relief wanders.
         const differ=(a,b)=>page.evaluate(async([a,b])=>{
@@ -639,10 +659,13 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         const apart=async dx=>{await swing(dx);await page.waitForTimeout(1200);const a=await shot();await swing(-2*dx);await page.waitForTimeout(1200);const b=await shot();await swing(dx);await page.waitForTimeout(1200);return differ(a,b)};
         const deep=await apart(.35),still=await apart(0);
         // The same picture without its relief: it is held back from rising, then let rise again.
-        await page.evaluate(()=>{flowStage.thing.reliefAt=1e9});const flat=await apart(.35);await page.evaluate(()=>{flowStage.thing.reliefAt=-1e3});
+        await page.evaluate(()=>{flowStage.thing.reliefAt=1e9});const flat=await apart(.35);await page.evaluate(()=>{flowStage.thing.reliefAt=-1e3});await page.emulateMedia({reducedMotion:'no-preference'});
         // Two shots of a scene at rest already differ a little (the river moves). What counts is what the swing adds
-        // beyond that: with its relief the picture must change at least twice as much as without it, and clearly more than the rest noise.
-        assert.ok(deep>flat*1.5&&deep-still>(flat-still)*2&&deep>still*2,'the relief does not bend as the view swings: '+JSON.stringify({deep,flat,still}));
+        // beyond that: with its relief the picture must change a third more than without it, and many times more than at rest.
+        // The relief is kept low enough to tear nothing: its depth never climbs faster than 3.4 of its range per height of the picture.
+        const steepest=await page.evaluate(()=>{const g=flowStage.thing.heights;let most=0;for(let y=1;y<g.h;y++)for(let x=0;x<g.w;x++)most=Math.max(most,Math.abs(g.data[y*g.w+x]-g.data[(y-1)*g.w+x])*g.h/255);return most});
+        assert.ok(steepest<4,'the relief is steep enough to tear: '+steepest);
+        assert.ok(deep-still>(flat-still)*1.3&&deep>still*8,'the relief does not bend as the view swings: '+JSON.stringify({deep,flat,still}));
         assert.deepEqual(broken,[]);await page.locator('#pause').click();assert.equal(await page.evaluate(()=>flowLog.state().paused),false);
         ok(name+': a photograph whose depth came with it stands as a relief from the start and bends as the view swings ('+deep.toFixed(3)+' against '+flat.toFixed(3)+' flat, '+still.toFixed(3)+' still)');
       }
@@ -699,7 +722,7 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
         const [res]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/journey'),{timeout:30000}),page.locator('#setup .keep button').click()]);
         const saved=await res.json(),open=page.locator('#setup .keep a:not(.down)');await open.waitFor({timeout:5000});
         const row=await page.locator('#setup .keep').innerText(),href=await open.getAttribute('href');
-        assert.ok(saved.scenes>=2&&row.includes(String(saved.scenes))&&/\d\s*(kB|MB|B)\b/.test(row),'the saved row does not say what was kept: '+row);
+        assert.ok(saved.scenes>=2&&row.includes(String(saved.scenes))&&/\d\s*(kB|KB|MB|B)\b/.test(row),'the saved row does not say what was kept: '+row);
         assert.match(href,/^journey\/[\p{L}\p{N}-]+\.html$/u);assert.equal(href,'journey/'+saved.name);
         assert.ok(fs.existsSync(join(process.env.AIMMERSE_HOME,'journeys',saved.name)),'the journey is not in the data folder');
         // Download puts the very bytes that were saved into the downloads folder, from the server: the browser downloads
@@ -888,6 +911,53 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
       assert.ok(stood.focus==='Late'&&stood.frame>=1&&Math.abs(stood.x-waiting.x)<12&&Math.abs(stood.y-waiting.y)<60&&moved<.5,'the scene jumped when its picture came: '+JSON.stringify({waiting,stood,moved}));
       await page.waitForTimeout(2500);assert.equal((await stands()).focus,'Late','the picture was not given its time');
       ok(name+': the first sentence of an answer is on air '+spokenIn+' ms after it is written, a frame is held open, and the picture comes into it with the view still ('+moved.toFixed(2)+')');
+      {
+      // A flat sheet stands whole: nothing is lifted out of it, it has no relief, and it reaches all its four corners.
+      const says=async(text,focus)=>{await page.mouse.move(2,2);await page.fill('#line',text);await page.keyboard.press('Enter');await page.waitForFunction(f=>flowLog.steps.at(-1)?.focus===f&&!flowStage.busy&&flowStage.rest>1.5&&!flowStage.thing.open,focus,{timeout:25000}).catch(async()=>{throw Error('no scene '+focus+': '+JSON.stringify(await page.evaluate(()=>[flowLog.steps.at(-1),flowStage.thing.kind])))})};
+      const blueAt=async points=>{const out=[];for(const q of points){const p=await page.evaluate(q=>flowStage.onPhoto(q,true),q);if(!p||p[0]<8||p[1]<8||p[0]>width-8||p[1]>height-8){out.push(null);continue}const c=await pixels(page,{x:p[0]-4,y:p[1]-4,width:8,height:8});out.push(c.b>c.r*1.5&&c.b>.2)}return out};
+      await says('a flat print','Sheet');
+      const sheet=await page.evaluate(()=>{const m=flowStage.thing;return {kind:m.kind,part:!!m.part,mask:!!m.mask,relief:!!m.depths,frame:m.frameGrown}}),corners=await blueAt([[.05,.05],[.95,.05],[.95,.95],[.05,.95]]);
+      assert.deepEqual({...sheet,frame:sheet.frame>=1},{kind:'photo',part:false,mask:false,relief:false,frame:true},'a print is cut or bent');assert.ok(corners.slice(0,3).every(Boolean),'a print does not reach its corners: '+corners);
+      ok(name+': a flat print stands whole in its frame, out to its corners');
+      // A picture without a known author is credited with its licence and where it was found; a name that comes later takes that
+      // line, and neither the sentence nor the names move.
+      await says('whose is it','Unsigned');
+      const whose=()=>page.evaluate(()=>({credit:document.querySelector('.leaf:not(.gone) .source')?.textContent,y:Math.round(document.querySelector('.leaf:not(.gone) .w').getBoundingClientRect().top)}));
+      const nobody=await whose();assert.equal(nobody.credit,'CC BY-SA 4.0, via Wikimedia Commons');
+      author('Ada Pine');await page.waitForFunction(()=>/Ada Pine/.test(document.querySelector('.leaf:not(.gone) .source')?.textContent),null,{timeout:5000});
+      const somebody=await whose();assert.equal(somebody.credit,'Photo: Ada Pine, CC BY-SA 4.0');assert.ok(Math.abs(somebody.y-nobody.y)<8,'the sentence moved when the author came: '+[nobody.y,somebody.y]);
+      ok(name+': a picture without an author names its licence and its place, and the author comes into that line');
+      // When no source of pictures answers, the status line says that, once, and does not blame the model.
+      const told=()=>page.evaluate(()=>document.getElementById('doing').textContent);
+      outage(true);await page.waitForFunction(()=>/^Pictures cannot be reached/.test(document.getElementById('doing').textContent),null,{timeout:5000}).catch(async()=>{throw Error('an outage of the pictures is not told: '+await told())});
+      assert.equal(await page.evaluate(()=>document.getElementById('state').hasAttribute('data-trouble')),false);
+      outage(false);await page.waitForFunction(()=>!/^Pictures cannot/.test(document.getElementById('doing').textContent),null,{timeout:5000}).catch(()=>{throw Error('the outage is still told when it is over')});
+      ok(name+': an outage of the pictures is told on the status line and taken back');
+      // Beside numbers its picture is a small plate, whole and sharp; on an upright screen there is none, and no haze and no credit either.
+      await says('a plate','Plate');
+      const plate=await page.evaluate(()=>({pictured:flowStage.pictured,credit:document.querySelector('.leaf:not(.gone) .source')?.textContent||''}));
+      if(width>height){const c=await blueAt([[.06,.06],[.94,.06],[.94,.94],[.06,.94],[.5,.5]]);assert.ok(c.every(Boolean)&&plate.pictured&&/B/.test(plate.credit),'the plate is not whole: '+JSON.stringify([c,plate]))}
+      else assert.ok(!plate.pictured&&!plate.credit.includes('Photo'),'a picture that is not shown is credited');
+      ok(name+': a picture beside numbers is '+(width>height?'a whole plate':'left out, with its credit'));
+      // A form that stands in for a photograph gives it the front when it comes; until then nothing speaks of a photograph,
+      // and its line is kept free, so the sentence stays where it is. The way on has one place and an arrow.
+      hold();await says('a stand-in','Stand-in');
+      const before9=await page.evaluate(()=>({kind:flowStage.thing.kind,credit:document.querySelector('.leaf:not(.gone) .source')?.textContent,y:document.querySelector('.leaf:not(.gone) .w').getBoundingClientRect().top}));
+      assert.ok(before9.kind==='form'&&before9.credit==='','before the photograph: '+JSON.stringify(before9));
+      letGo();await page.waitForFunction(()=>flowStage.thing.kind==='photo'&&!flowStage.busy&&flowStage.rest>1.5&&/Photo/.test(document.querySelector('.leaf:not(.gone) .source')?.textContent),null,{timeout:20000}).catch(async()=>{throw Error('the photograph did not take the front: '+JSON.stringify(await page.evaluate(()=>[flowStage.thing.kind,flowLog.steps.at(-1)])))});
+      const after9=await page.evaluate(()=>document.querySelector('.leaf:not(.gone) .w').getBoundingClientRect().top);assert.ok(Math.abs(after9-before9.y)<10,'the sentence jumped by '+(after9-before9.y)+' when its credit came');
+      ok(name+': a photograph takes the front of the form that stood in for it, its credit comes with it, and the sentence stays');
+      const wayOn=()=>page.waitForFunction(()=>document.querySelector('.mark.door.on'),null,{timeout:12000}).then(()=>page.evaluate(()=>{const d=document.querySelector('.mark.door.on'),b=d.querySelector('b').getBoundingClientRect();return {x:Math.round(flowStage.door[0]/innerWidth*100),y:Math.round(flowStage.door[1]/innerHeight*100),arrow:getComputedStyle(d.querySelector('b'),'::before').content,inside:b.left>=0&&b.right<=innerWidth}}));
+      const on=await wayOn().catch(()=>null);if(on){assert.ok(/→/.test(on.arrow)&&on.inside&&(width>height?(on.x>84||on.x<16)&&on.y>75:on.x>70),'the way on is not in its place: '+JSON.stringify(on));ok(name+': the way on stands in its corner with an arrow')}else assert.fail('no way on was shown');
+      // No look patterns the letters or puts words into boxes.
+      if(name==='desktop')for(const look of ['in planes','in woodcut']){
+        const was=await page.evaluate(()=>flowLog.steps.length);await page.fill('#line',look);await page.keyboard.press('Enter');
+        await page.waitForFunction(m=>document.documentElement.dataset.manner===m,look==='in planes'?'blocks':'carved',{timeout:15000});await page.waitForTimeout(3500);
+        const odd=await page.evaluate(()=>[document.querySelector('.leaf:not(.gone)'),...document.querySelectorAll('.leaf:not(.gone) .w,.mark b,#doing')].filter(Boolean).filter(n=>{const c=getComputedStyle(n);return c.backgroundColor!=='rgba(0, 0, 0, 0)'||c.boxShadow!=='none'||c.borderLeftWidth!=='0px'||/url/.test(c.filter)}).map(n=>n.className||n.id));
+        assert.deepEqual(odd,[],'a look draws on the words');
+      }
+      if(name==='desktop'){await page.fill('#line','as it was');await page.keyboard.press('Enter');await page.waitForFunction(()=>document.documentElement.dataset.manner==='none',null,{timeout:15000});ok(name+': neither planes nor a woodcut draw boxes, bars or stripes on words')}
+      }
       // A scene with nothing to show yet holds nobody up: the next one, its form ready and its photograph still sought,
       // goes on air a few seconds later, and the one that was passed follows as soon as it has something to show.
       hold();await page.fill('#line','one that waits');await page.keyboard.press('Enter');
@@ -910,4 +980,4 @@ const items=q=>Array.from({length:10},(_,i)=>({id:q+i,name:q+' number '+i,price:
     }
   }finally{await browser.close()}
   process.exit(0);
-})().catch(error=>{console.error('FAILED',error.message);process.exit(1)});
+})().catch(error=>{if(Date.now()-beat>20000)slept+=Date.now()-beat;console.error('FAILED',error.message+(slept?'\nThe computer slept for '+Math.round(slept/1000)+' s during this run: run it again.':''));process.exit(1)});

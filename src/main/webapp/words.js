@@ -125,7 +125,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     if(step.arrive)leaf.dataset.arrive=step.arrive;
     step.say.split(/\s+/).forEach((word,i,all)=>{
       const start=step.say.indexOf(word,from);from=start+word.length;
-      const key=at>=0&&start<end&&from>at,w=node('span','w'+(key?' k':''),word+(i<all.length-1?' ':''));w.style.setProperty('--i',key?all.length+2+keys++:i);leaf.append(w);
+      const key=at>=0&&start<end&&from>at,w=node('span','w'+(key?' k':''),word);w.style.setProperty('--i',key?all.length+2+keys++:i);leaf.append(w);if(i<all.length-1)leaf.append(document.createTextNode(' ')); // the space is outside the word: lines set to the right share one edge
     });
     // Names with a word about each, under the sentence that sums them up.
     if(step.list){
@@ -169,24 +169,39 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   }
   // Credits, names and numbers belong to the picture and come with it. They
   // are redrawn if the picture becomes a better one.
+  // Whose a picture is, as far as it is known: its author and licence; without an author the licence and where it was
+  // found. A place is never named as the author, and no label stands alone.
+  const homes={'commons.wikimedia.org':'Wikimedia Commons','upload.wikimedia.org':'Wikimedia Commons','wikimedia.org':'Wikimedia Commons','wikipedia.org':'Wikipedia','openverse.org':'Openverse','flickr.com':'Flickr'};
+  function creditOf(p,step){
+    let at='';try{const h=new URL(p.href).hostname.replace(/^www\./,'');at=homes[h]||homes[h.split('.').slice(-2).join('.')]||h}catch{}
+    const said=p.author?(p.guest||p.work?p.author:'Photo: '+[p.author,p.license].filter(Boolean).join(', ')):[p.license,at&&'via '+at].filter(Boolean).join(', ');
+    return said&&said+(step&&edited(step)?', '+say.edited:'');
+  }
+  function credited(p,step){const said=creditOf(p,step);if(!said)return null;const n=p.href?link(said,p.href):node('span','',said);n.classList.add('whose');return n}
   function annotate(step){
     if(!leaf||leaf.step!==step)return;
     if(card)return card.draw();
-    const sign=JSON.stringify([step.chart?.sign,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.solidScene,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length,stage.curtain!==null&&step.versus?.photo?.id]);
-    if(leaf.sign===sign)return;
+    const sign=JSON.stringify([stage.pictured,step.photo===null,step.chart?.sign,step.mechanism?!!step.image:!!step.image?.scene&&stage.opened!==null,edited(step),step.photo?.id,step.photo?.marks,step.source?.title,!!step.shape,!!step.model,!!step.solidScene,!!step.mechanism,!!step.atlas,!!step.fig,step.view,step.things?.length,stage.curtain!==null&&step.versus?.photo?.id]);
+    if(leaf.sign===sign){
+      // An author may become known a moment after the picture: the name comes into the line kept for it, nothing else moves.
+      const whose=step.photo&&stage.pictured&&!(step.photo.own&&!step.photo.author)?creditOf(step.photo,step):'',line=leaf.querySelector('.source'),had=line?.querySelector('.whose');
+      if(line&&whose&&had?.textContent!==whose){const n=credited(step.photo,step);n.classList.add('late');if(had)had.replaceWith(n);else line.prepend(n)}
+      return;
+    }
     leaf.sign=sign;
     leaf.querySelector('.source')?.remove();leaf.querySelector('.sides')?.remove();leaf.querySelector('.way')?.remove();figTags=[];if(sheetOf&&step.chart?.form!=='table'){sheetOf.remove();sheetOf=null}
     pins=pins.filter(p=>{if(p.door)return true;p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700);return false});
     const from=node('p','source');
     // A picture the viewer brought is theirs: there is nobody to credit.
-    if(step.photo&&!(step.photo.own&&!step.photo.author)){const credit=(step.photo.guest?step.photo.author:step.photo.work?step.photo.author:'Photo: '+[step.photo.author,step.photo.license].filter(Boolean).join(', '))+(edited(step)?', '+say.edited:'');from.append(step.photo.href?link(credit,step.photo.href):node('span','',credit))}
+    // The credit comes with the picture, never before it.
+    if(step.photo&&stage.pictured&&!(step.photo.own&&!step.photo.author)){const n=credited(step.photo,step);if(n)from.append(n)}
     if(step.atlas){
       const {span,raise,credit,globe}=step.atlas,w=span>=10?Math.round(span).toLocaleString(document.documentElement.lang):span.toFixed(1);
       from.append(node('span','',(globe?say.globe:say.width(w))+(raise?' · '+say.raised(raise):'')));from.append(link(credit,'https://www.openstreetmap.org/copyright'));
     }
     // A picture whose credit is its own host names that host once; the copy with a link stays.
     // The second picture of a curtain is credited in the same line as the first.
-    const v=stage.curtain!==null&&step.versus?.photo;if(v){const credit='Photo: '+[v.author,v.license].filter(Boolean).join(', ');from.append(v.href?link(credit,v.href):node('span','',credit))}
+    const v=stage.curtain!==null&&step.versus?.photo;if(v){const n=credited(v);if(n){n.classList.remove('whose');from.append(n)}}
     // A map's own credit already names the open map: a scene drawn from it (a city's lines) is not credited twice.
     if(step.source&&!(step.atlas&&step.source.href==='https://www.openstreetmap.org/copyright')){const name=(step.source.live?'':'Wikipedia: ')+step.source.title,same=step.photo&&from.firstChild?.textContent===name?from.firstChild:null,shown=step.source.href?link(name,step.source.href):node('span','',name);if(!same)from.append(shown);else if(same.tagName!=='A'&&step.source.href)same.replaceWith(shown)}
     if(step.chart){
@@ -214,7 +229,9 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
         const b=node('button','',name);b.type='button';b.onclick=e=>{e.stopPropagation();onOpen(step,v);show()};sides.append(b);return [b,v]});
       const show=()=>both.forEach(([b,v])=>{b.ariaPressed=String((step.mechanism?!step.bare:stage.opened??true)===v)});show();leaf.append(sides);
     }
-    if(from.childElementCount)leaf.append(from);
+    // While a picture is still to come, the line of its credit is kept free, so that the sentence stays where it is.
+    if(step.photo!==null&&!step.photo?.own&&!step.place)leaf.credited=true;
+    if(from.childElementCount||leaf.credited)leaf.append(from);
     offers(step);fit(leaf);
     if(step.place)controls(step);
     if(step.things&&step.spots&&!step.card)step.things.forEach((t,i)=>{
@@ -304,15 +321,13 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     for(const w of leaf.querySelectorAll('.w')){
       const s=stem(w.textContent);if(s.length<4)continue;
       if(!keys.some(k=>{let n=0;while(n<k.length&&n<s.length&&k[n]===s[n])n++;return n>=Math.max(4,Math.min(k.length,s.length)-2)}))continue;
-      // The thread lies under the word only, not under the space after it.
-      if(!w.classList.contains('k')&&/\s$/.test(w.textContent)){w.textContent=w.textContent.replace(/\s+$/,'');w.after(document.createTextNode(' '))}
       w.classList.add('lead');w.onclick=e=>{e.stopPropagation();onDoor()};
     }
   }
   function door(next){
     lead(next);
     if(pins.some(p=>p.door))return;
-    const n=node('button','mark door '+(leaf?.step?.photo?.door?over(leaf.step,leaf.step.photo.door):''));n.type='button';n.append(node('b','',next.focus));if(next.move)n.dataset.move=next.move;
+    const n=node('button','mark door');n.type='button';n.append(node('b','',next.focus));if(next.move)n.dataset.move=next.move;
     n.onclick=e=>{e.stopPropagation();onDoor()};
     stage.call();pin(n,()=>place(stage.door),900);pins.at(-1).door=true;
   }
@@ -328,8 +343,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   let pointer=null;addEventListener('pointermove',e=>{pointer=[e.clientX,e.clientY]},{passive:true});
   function follow(){
     const now=performance.now(),taken=[];
-    // Beside a solid the way on has its own calm place: a name that comes within 48 pixels of it gives way.
-    const way=stage.thing.kind==='solid'&&pins.find(p=>p.door),clear=way&&(q=>q&&{left:q[0]-60,right:q[0]+way.node.lastChild.offsetWidth+48,top:q[1]-56,bottom:q[1]+98})(stage.door);
+    // The way on has its own calm place: a name that comes within 48 pixels of it gives way.
+    const way=!stage.thing.place&&!stage.thing.card&&pins.find(p=>p.door),clear=way&&(q=>q&&{left:q[0]-60,right:q[0]+way.node.lastChild.offsetWidth+48,top:q[1]-56,bottom:q[1]+98})(stage.door);
     // The curtain's thread lies across the pane at its middle: the bead stands on the line the picture draws.
     if(curtain){const a=stage.onPane([0,.5]),b=stage.onPane([1,.5]),n=curtain.node;
       const at=stage.curtain!==null&&stage.onPane([stage.curtain,.5]);
@@ -389,6 +404,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
           // Never over the sentence or another name. A town's name stands beside its dot: its box is its own text.
           const h=town?p.node.lastChild.offsetHeight:0,box=town?(p.node.classList.contains('left')?{left:x-w-12,right:x+3,top:y-h*.62-2,bottom:y+h*.4+2}:{left:x-3,right:x+w+12,top:y-h*.62-2,bottom:y+h*.4+2})
             :{left:x-(p.node.classList.contains('left')?w:4),right:x+(p.node.classList.contains('left')?4:w),top:y-8,bottom:y+50};
+          const text=[x-(p.node.classList.contains('left')?w:0),x+(p.node.classList.contains('left')?0:w)];if(!town&&(text[0]<4||text[1]>innerWidth-4||y>innerHeight-40))ok=false;
           if(hits(box,taken)||y<14||clear&&!p.door&&hits(box,[clear]))ok=false;
           else if(ok)taken.push(box);
         }
@@ -401,7 +417,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   // Where small coloured words stand, as shares of the page, for the picture to calm behind them.
   function spots(){
     const w=innerWidth,h=innerHeight,out=[];
-    for(const n of host.querySelectorAll('.tag.thing.on .buy,.mark.door.on b')){const b=n.getBoundingClientRect();if(b.width)out.push([(b.left+b.width/2)/w,1-(b.top+b.height/2)/h,b.width/2/w,b.height/2/h])}
+    for(const n of host.querySelectorAll('.tag.thing.on .buy')){const b=n.getBoundingClientRect();if(b.width)out.push([(b.left+b.width/2)/w,1-(b.top+b.height/2)/h,b.width/2/w,b.height/2/h])}
     return out;
   }
   // What is under the pointer, said exactly: the number first, then its name.
@@ -421,7 +437,13 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     if(!row){row=node('p','offers');leaf.append(row)}
     row.replaceChildren(...step.offers.map((o,i)=>{const b=node('button','',o.label);b.type='button';b.onclick=e=>{e.stopPropagation();b.disabled=true;onOffer(step,i)};return b}));
   }
-  return {offer:offers,tip,spots,refigure,redraw:()=>{onTake.draw();card?.draw()},marks(){for(const p of pins)p.node.mark?.();card?.draw()},speak,annotate,leave,door,follow,get step(){return leaf?.step},
+  // Where words stand, as shares of the page: no grain of the stage lies there.
+  function kept(){
+    const w=innerWidth,h=innerHeight,out=[];
+    for(const n of [leaf,...host.querySelectorAll('.mark.on b,.tag.on')]){if(!n||n.classList.contains('gone'))continue;const b=n.getBoundingClientRect();if(b.width)out.push([(b.left+b.width/2)/w,1-(b.top+b.height/2)/h,(b.width/2+5)/w,(b.height/2+3)/h])}
+    return out;
+  }
+  return {offer:offers,tip,spots,kept,refigure,redraw:()=>{onTake.draw();card?.draw()},marks(){for(const p of pins)p.node.mark?.();card?.draw()},speak,annotate,leave,door,follow,get step(){return leaf?.step},
     ring(x,y){const n=node('i','ring');n.style.left=x+'px';n.style.top=y+'px';host.append(n);setTimeout(()=>n.remove(),1500)},
     box(){
       if(!leaf||leaf.classList.contains('gone'))return [0,0,0,0];

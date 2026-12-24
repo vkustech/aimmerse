@@ -53,10 +53,10 @@ html .leaf.listed.fit-2:not(.sheet,.quiet){max-width:min(36em,62vw)}
 .leaf .w{display:inline-block;white-space:pre;opacity:0;transform:translateY(.42em) scale(.97);filter:blur(9px);
   animation:arrive .78s cubic-bezier(.16,.8,.3,1) forwards;animation-delay:calc(var(--i)*52ms + 60ms)}
 @keyframes arrive{to{opacity:1;transform:none;filter:blur(0)}}
-.source{display:flex;flex-wrap:wrap;gap:2px 1.3em;margin:.95em 0 0;font:400 13px/1.45 var(--text);
+.source{min-height:1.45em;display:flex;flex-wrap:wrap;gap:2px 1.3em;margin:.95em 0 0;font:400 13px/1.45 var(--text);
   letter-spacing:.002em;color:var(--dim);opacity:0;animation:show 1s 1.5s forwards;pointer-events:auto}
 .source a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--rule)}
-.source a:hover{color:var(--ink)}
+.source a:hover{color:var(--ink)}@keyframes come{from{opacity:0}}.source .late{animation:come .8s both}
 @keyframes show{to{opacity:1}}
 /* Two views of one picture. */
 .sides{display:flex;gap:22px;margin:.7em 0 0;font:500 16px/1.2 var(--text);letter-spacing:0;opacity:0;animation:show 1s 1.2s forwards;pointer-events:auto}
@@ -85,6 +85,7 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 .mark.on.door{pointer-events:auto}
 .door:before{background:none;border:1.5px solid var(--accent);width:12px;height:12px;left:-6px;top:-6px;box-shadow:none;animation:call 2.6s ease-in-out infinite}
 .door:after{background:var(--accent);top:7px;height:20px}
+.door b:before{content:"→ "}
 .door b{color:var(--accent-text,var(--accent));padding:0 14px 14px 0}
 @keyframes call{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 16%,transparent)}}
 /* The sign of the way onward says how it will lead: inward, outward, around, or by fading. */
@@ -361,7 +362,7 @@ html[data-place=center] .leaf:not(.sheet,.quiet){left:50%;translate:calc(-50% + 
 html[data-place=right] .leaf:not(.sheet,.quiet){left:auto;right:var(--side);text-align:right;transform-origin:70% 0}
 html[data-place=top] .leaf:not(.sheet,.quiet){bottom:auto;top:max(3.2vh,env(safe-area-inset-top));max-width:min(20em,calc(100vw - 40px))}
 html:is([data-place=center],[data-place=right]) .leaf:not(.sheet,.quiet) .source{justify-content:center}
-html[data-place=right] .leaf:not(.sheet,.quiet) .source{justify-content:flex-end}
+html[data-place=right] .leaf:not(.sheet,.quiet) :is(.source,.sides,.way,.offers){justify-content:flex-end}html[data-place=right] .leaf:not(.sheet,.quiet) .beat{margin-left:auto}
 #state{transition:opacity .8s}html[data-status=off] #state{opacity:0}
 .buy b,.door b,.tag.thing .take:not(.some),.board button[aria-pressed=true]{text-shadow:0 0 2px var(--halo),0 0 6px var(--halo),0 0 14px var(--halo),0 0 26px color-mix(in srgb,var(--halo) 80%,transparent)}
 .tag.thing .take:not(.some){color:var(--accent-text,var(--accent));border-color:var(--accent-text,var(--accent));background:color-mix(in srgb,var(--halo) 55%,transparent)}
@@ -417,14 +418,6 @@ html[data-place=right] .leaf:not(.sheet,.quiet) .source{justify-content:flex-end
 .numbers th{position:sticky;top:0;background:var(--ground);text-align:right;font-weight:500;color:var(--dim);padding:6px 0 6px 20px}.numbers td{text-align:right;padding:7px 0 7px 20px;border-top:1px solid var(--rule)}.numbers :is(th,td):first-child{text-align:left;padding-left:0;overflow-wrap:anywhere}
 @media (min-aspect-ratio:5/4){.numbers{left:52vw;top:10vh;max-height:72vh}}
 
-/* Planes and bars, as in De Stijl, Suprematism or the Bauhaus: no curve, no shade. */
-html[data-manner=blocks] .leaf:not(.sheet){border-left:calc(var(--line,3px)*3) solid var(--ink);padding-left:.5em}
-html[data-manner=blocks] .leaf .w:nth-of-type(5n+2){background:var(--accent);color:var(--onaccent)}
-html[data-manner=blocks] .leaf .w:nth-of-type(7n+5){box-shadow:inset 0 -.16em 0 var(--ink)}
-html[data-manner=blocks] #basket{border-top:calc(var(--line,3px)*2) solid var(--ink);padding:6px 0 0}
-html[data-manner=blocks] form:after{height:calc(var(--line,3px)*2);background:var(--ink)}
-html[data-manner=blocks] .mark b{background:var(--ink);color:var(--ground)!important;padding:3px 8px;text-shadow:none}
-html[data-manner=blocks] .sides button[aria-pressed=true]{text-decoration:none;background:var(--accent);color:var(--onaccent);padding-inline:8px}
 /* Nothing on a card or a figure jumps: the tip glides to its new place, the price
    row keeps its height whether it holds a button or a count, the basket fades in. */
 .tip.on{transition:transform .22s cubic-bezier(.2,.7,.3,1),opacity .2s}

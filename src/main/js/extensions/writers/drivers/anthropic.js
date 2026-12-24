@@ -24,12 +24,13 @@ function models({debug=false}={}){
   function role({name,model:named,effort='low',system,lasting=false,limit=14,web=false}){
     const which=()=>chosen(name,typeof named==='function'?named():named);
     let history=[],used=0;
-    async function ask(input,{signal,text=()=>{},status=()=>{},effort:wanted=effort}={}){
+    // `talk`: an object of the caller's that holds one short conversation, so that an answer is mended where it was written.
+    async function ask(input,{signal,text=()=>{},status=()=>{},effort:wanted=effort,talk}={}){
       if(closed)throw Error('Channel closed');
       signal?.throwIfAborted();
       const api=await connect(),started=performance.now(),id=which(),opus=/^claude-opus-/.test(id);
       if(!lasting||used>=limit){history=[];used=0}
-      const messages=[...history,{role:'user',content:content(input)}];
+      const messages=[...(talk?.history||history),{role:'user',content:content(input)}];
       let out='',first,usage,container;
       status('asked',0);
       try{
@@ -55,6 +56,7 @@ function models({debug=false}={}){
           messages.push({role:'assistant',content:message.content});
           if(message.stop_reason!=='pause_turn')break;
         }
+        if(talk){talk.history=messages;talk.kept=true}
         if(lasting){history=messages;used++}
         return out;
       }catch(error){
@@ -69,7 +71,17 @@ function models({debug=false}={}){
     return {ask,warm(){},forget(){history=[];used=0},retune(){history=[];used=0},get fresh(){return !lasting||!history.length||used>=limit},get thread(){return history.length?which():null}};
   }
   // Signed in or not: one free question to the API before anything is written.
-  async function check(){await (await connect()).models.retrieve('claude-opus-5-5',{timeout:10000,maxRetries:0})}
+  async function check(){
+    try{await (await connect()).models.retrieve('claude-opus-5-5',{timeout:10000,maxRetries:0})}
+    catch(error){
+      const sign='Sign in with: ant auth login   (or set ANTHROPIC_API_KEY), then start again.';
+      if(/authentication method/i.test(error.message))throw Error('Claude has no sign-in and no key on this computer. '+sign);
+      if(error.status===401||error.status===403)throw Error('Anthropic refused the sign-in or the key ('+error.status+'). '+sign);
+      if(error.status)throw Error('Anthropic answered '+error.status+' when asked for the model. Try again later'+(process.env.ANTHROPIC_BASE_URL?', or check ANTHROPIC_BASE_URL':'')+'.');
+      if(/^APIConnection/.test(error.constructor.name))throw Error('Claude cannot be reached. Check the connection'+(process.env.ANTHROPIC_BASE_URL?' and ANTHROPIC_BASE_URL':'')+', then start again.');
+      throw Error('Claude cannot be asked: '+String(error.message).split('\n')[0].slice(0,200)+' '+sign);
+    }
+  }
   return {role,check,boot:connect,usage:()=>structuredClone(spent),close(){closed=true}};
 }
 export {models,chosen};

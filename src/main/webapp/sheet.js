@@ -30,7 +30,7 @@ function makeSheet(step,{say,money,number,basket,press,back,order}){
       parts.push(node('h2','',say.basket));
       const list=node('ul','held');
       for(const i of items){
-        const row=node('li'),name=button('name',i.name,()=>press.open(step,i));
+        const row=node('li');row.dataset.id=i.id;const name=button('name',i.name,()=>press.open(step,i));
         row.append(name,amount(i),node('b','',i.price!==undefined?money(i.price*i.count,i.currency)+(i.unit&&i.plain?' / '+i.unit:''):''));list.append(row);
       }
       parts.push(items.length?list:node('p','says',say.emptied));
@@ -62,7 +62,12 @@ function makeSheet(step,{say,money,number,basket,press,back,order}){
     }
     if(card.actions.length&&items.length){const r=node('div','actions');card.actions.forEach((a,i)=>r.append(button('',a.label,()=>press(step,i))));parts.push(r)}
     if(step.source){const p=node('p','from',step.source.title);parts.push(p)}
-    box.replaceChildren(...parts);
+    // What stays the same stays the same node: a button replaced between the press and the release would lose the click.
+    // (The ways on that a writer offers under the sheet are not the sheet's own and are left alone.)
+    const had=[...box.children].filter(n=>!n.classList.contains('offers'));let at=box.firstElementChild;
+    const kept=parts.map(p=>{const i=had.findIndex(n=>n.isEqualNode(p));return i<0?p:had.splice(i,1)[0]});
+    for(const n of had){if(n===at)at=n.nextElementSibling;n.remove()}
+    for(const p of kept)if(p===at)at=at.nextElementSibling;else box.insertBefore(p,at);
   }
   draw();
   return {box,draw};
