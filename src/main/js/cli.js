@@ -168,7 +168,7 @@ async function main(argv=process.argv.slice(2)){
     if(!names.mind&&!names.hand){console.error('--llm api needs --model: the writing model, as the endpoint names it');return 2}
     names.mind??=names.hand;names.hand??=names.mind;names.eye??=names.mind;
     const web=values['web-model']||api.web;if(web&&!id(web)){console.error('--web-model needs a model id');return 2}
-    models=router({url,key:process.env.AIMMERSE_API_KEY||api.key,writer:names.mind,eye:names.eye,web,headers:api.headers&&typeof api.headers==='object'?api.headers:{},effort:api.effort===true,debug:log});
+    models=router({url,key:process.env.AIMMERSE_API_KEY||api.key,writer:names.mind,eye:names.eye,web,headers:api.headers&&typeof api.headers==='object'?api.headers:{},effort:api.effort===true,insecure:api.insecure===true,debug:log});
     try{await models.check()}catch(error){return refused(error)}
     if(log)console.log('The endpoint is '+new URL(url).host+(web?'; searches with '+web:'; no model searches the web'));
   }

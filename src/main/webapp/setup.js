@@ -7,7 +7,7 @@
 function makeSetup(dots,panel,{say,language,choose=()=>{},onShown=()=>{},tiles=()=>({})}){
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
   const button=(cls,text,press)=>{const b=node('button',cls,text);b.type='button';b.onclick=e=>{e.stopPropagation();press(b)};return b};
-  let state=null,timer=null,asking=null,saved=null,saving=false,failed=false;
+  let state=null,timer=null,asking=null,all=false,saved=null,saving=false,failed=false;
   const send=body=>fetch('setup',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined).then(r=>r.ok?r.json():Promise.reject(Error(r.status))).then(s=>{state=s;draw();return s}).catch(()=>{});
   const many=n=>new Intl.NumberFormat(language(),{notation:'compact',maximumFractionDigits:1}).format(n);
   // A number and its unit never part at the end of a line.
@@ -58,6 +58,26 @@ function makeSetup(dots,panel,{say,language,choose=()=>{},onShown=()=>{},tiles=(
       return [row,meter(c.bytes/most)];
     };
     group(w.kept,...kept(w.picturesKept,'pictures',state.cache.pictures),...kept(w.mapsKept,'maps',state.cache.maps));
+    // What the stream remembers of the viewer: its subjects, the strongest first, each with a thin line as long as the
+    // interest is strong. Any of them can be forgotten, and the remembering itself can be turned off; what is there then
+    // stays, dimmed, and is not used.
+    if(state.interests?.allowed){
+      const {on,subjects:known=[]}=state.interests,FEW=8,shown=all?known:known.slice(0,known.length>FEW+1?FEW:FEW+1),choice=node('p','row remember'),pick=node('span','pick');pick.setAttribute('role','group');pick.ariaLabel=w.remembering;
+      for(const v of [true,false]){const b=button('',v?w.on:w.off,()=>{if(v!==on)send({remember:v})});b.ariaPressed=String(v===on);pick.append(b)}
+      choice.append(node('span','',w.remembering),pick);
+      const list=node('ul','subjects'+(on?'':' resting'));
+      for(const s of shown){
+        const row=node('li',''),line=meter({strong:1,some:.55,faint:.2}[s.strength]??.2);line.setAttribute('role','img');line.ariaLabel=({strong:w.strong,some:w.some})[s.strength]||w.faint;line.title=line.ariaLabel;
+        const drop=button('empty',w.forget,()=>send({forget:s.subject}));drop.ariaLabel=w.labelled(w.forget,s.subject);
+        const name=node('span','',s.subject);name.dir='auto';row.append(name,line,drop);list.append(row);
+      }
+      const foot=node('p','row');if(shown.length<known.length)foot.append(button('rest',w.interestsMore(known.length-shown.length),()=>{all=true;draw()}));
+      if(known.length)foot.append(button('empty every',w.forgetAll,b=>{
+        if(asking!=='interests'){asking='interests';b.textContent=w.sure;b.classList.add('sure');setTimeout(()=>{if(asking==='interests'){asking=null;draw()}},4000);return}
+        asking=null;send({clear:'interests'});
+      }));
+      group(w.interests,node('p','fact dim',w.interestsAbout),choice,on?null:node('p','fact dim off',w.interestsOff),known.length?list:node('p','fact dim',w.interestsNone),known.length?foot:null);
+    }
     // What has been seen in this run can be kept as a page that plays by itself, to send to someone.
     {
       const row=node('p','row keep');
@@ -81,7 +101,7 @@ function makeSetup(dots,panel,{say,language,choose=()=>{},onShown=()=>{},tiles=(
     if(stood>=0)stops()[stood]?.focus({preventScroll:true,focusVisible:keyed});
   }
   function open(){
-    panel.hidden=false;dots.ariaExpanded='true';document.body.classList.add('setting');saved=null;failed=false;
+    panel.hidden=false;dots.ariaExpanded='true';document.body.classList.add('setting');saved=null;failed=false;all=false;
     // Its parts arrive once, when it opens; what is refreshed later simply stands.
     panel.classList.add('fresh');clearTimeout(open.settled);open.settled=setTimeout(()=>panel.classList.remove('fresh'),1600);send();onShown(true);
     clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)send()},5000);

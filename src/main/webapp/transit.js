@@ -35,9 +35,9 @@ function makeTransit(host,stage,{onStation=()=>{}}={}){
     const ends=lines.map(l=>[...new Set(l.runs.flatMap(r=>[r[0],r.at(-1)]))]),hubs=new Map();
     stations.forEach((s,i)=>{if(s[3]){if(!hubs.has(s[3]))hubs.set(s[3],[]);hubs.get(s[3]).push(i)}});
     const stressed=lines.some(l=>l.stress),said=new Set(t.names||[]);
-    // The order in which names are given while there is room: those the sentence names, the ends of the lines it is
-    // about, interchanges (the largest first), the ends of the other lines, then every other station.
-    const rank=stations.map((s,i)=>said.has(i)?0:of[i].some(l=>lines[l].stress)&&ends.some((e,l)=>lines[l].stress&&e.includes(i))?1:s[3]?2+1/Math.max(1,of[i].length):ends.some(e=>e.includes(i))?4:5);
+    // The order in which names are given while there is room: those the sentence names, interchanges (the largest
+    // first), the ends of the lines it is about, the ends of the other lines, then every other station.
+    const rank=stations.map((s,i)=>said.has(i)?0:s[3]?1+1/Math.max(2,of[i].length+1):of[i].some(l=>lines[l].stress)&&ends.some((e,l)=>lines[l].stress&&e.includes(i))?2:ends.some(e=>e.includes(i))?4:5);
     // Two stations far apart on the network tell how many pixels a kilometre takes now.
     let far=[0,0,0];stations.forEach((s,i)=>{const d=Math.hypot(s[1]-stations[0][1],(s[2]-stations[0][2])*Math.cos(s[1]*Math.PI/180));if(d>far[2])far=[0,i,d]});
     return {t,of,ends,hubs:[...hubs.values()],stressed,said,rank,far:[far[0],far[1],far[2]*111.2],tones:null,paper:null};
@@ -116,13 +116,18 @@ function makeTransit(host,stage,{onStation=()=>{}}={}){
     const shownNow=i=>labels.get(i)?.on?0:1;
     rest.sort((x,y)=>Math.floor(data.rank[x])-Math.floor(data.rank[y])||shownNow(x)-shownNow(y)||data.rank[x]-data.rank[y]||Math.hypot(st[x*3]-cx,st[x*3+1]-cy)-Math.hypot(st[y*3]-cx,st[y*3+1]-cy));
     const want=[...first.filter(i=>st[i*3+2]),...rest],on=new Set();
+    // A name is read as belonging to the ring it stands nearest to. So it is placed only where that is its own; and close
+    // to an interchange that found no room for its name, no lesser station is named, or it would pass for that one's.
+    const off=(b,j)=>Math.hypot(Math.max(b.l-st[j*3],0,st[j*3]-b.r),Math.max(b.t-st[j*3+1],0,st[j*3+1]-b.b)),hubOf=new Map(data.hubs.flatMap(h=>h.map(i=>[i,h])));
+    const own=(b,i)=>{const d=off(b,i);return !rings.some(o=>o.i!==i&&hubOf.get(o.i)!==(hubOf.get(i)||0)&&data.t.stations[o.i][0]!==data.t.stations[i][0]&&off(b,o.i)<d+(on.has(o.i)?0:3))};
+    const shadowed=(b,i)=>!hubOf.has(i)&&data.hubs.some(h=>!h.some(j=>on.has(j))&&h.some(j=>st[j*3+2]&&off(b,j)<ring+26));
     for(const i of want){
       if(placed.length>=most&&!first.includes(i))break;
       const l=label(i),x=st[i*3],y=st[i*3+1],g=ring+4,w=l.w,h=l.h;
       const sides={right:[x+g,y-h/2],left:[x-g-w,y-h/2],above:[x-w/2,y-g-h+2],below:[x-w/2,y+g-2],upright:[x+g*.7,y-g*.7-h],downright:[x+g*.7,y+g*.7],upleft:[x-g*.7-w,y-g*.7-h],downleft:[x-g*.7-w,y+g*.7]};
       const box=([bx,by])=>({l:bx-2,r:bx+w+2,t:by,b:by+h});
       // A name the sentence or the hand asks for may lie over other rings (never over names or the sentence); the rest keep them clear.
-      const wanted=first.includes(i)||data.said.has(i),free=s=>{const [bx,by]=sides[s],b=box(sides[s]);return bx>=8&&by>=8&&bx+w<=W-8&&by+h<=H-8&&!hits(b,taken)&&!hits(b,placed)&&(wanted||!hits(b,rings.filter(o=>o.i!==i)))};
+      const wanted=first.includes(i)||data.said.has(i),free=s=>{const [bx,by]=sides[s],b=box(sides[s]);return bx>=8&&by>=8&&bx+w<=W-8&&by+h<=H-8&&!hits(b,taken)&&!hits(b,placed)&&(first.includes(i)||own(b,i)&&!shadowed(b,i))&&(wanted||!hits(b,rings.filter(o=>o.i!==i)))};
       const side=[l.side,'right','left','above','below','upright','downright','upleft','downleft'].find(s=>s&&free(s));
       if(!side)continue;
       l.side=side;placed.push(box(sides[side]));on.add(i);

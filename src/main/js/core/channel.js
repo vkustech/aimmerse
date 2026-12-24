@@ -6,7 +6,7 @@ import {dirname} from 'node:path';
 import {createHash} from 'node:crypto';
 import {rows} from './rows.js';
 import {shape} from '../extensions/builders/drivers/shape.js';
-import {model} from '../extensions/builders/drivers/bodies.js';
+import {model,symbol} from '../extensions/builders/drivers/bodies.js';
 import {solidOf,refusal,builderPrompt as solidPrompt,mendPrompt} from '../extensions/builders/drivers/solids.js';
 import {mapOf} from '../extensions/maps/index.js';
 import * as voices from './voices.js';
@@ -14,7 +14,7 @@ import * as sources from '../extensions/live/index.js';
 import {things,named} from '../extensions/live/index.js';
 import {digest} from './digest.js';
 import * as entrypoints from './entrypoints.js';
-import {extensionsOf} from './extensions.js';
+import {extensionsOf,searchWords} from './extensions.js';
 import {register as serving} from './contract.js';
 import * as looks from './look.js';
 import * as study from '../extensions/builders/drivers/mechanisms.js';
@@ -23,6 +23,8 @@ import * as languages from './languages.js';
 import {home} from './home.js';
 import kit from '../extensions/builders/drivers/mechanism.cjs';
 import {questionOf} from './journey.js';
+import {stands} from './interests.js';
+import {table as scaleWords} from '../extensions/data/scales.js';
 import {forecast} from '../extensions/weather/index.js';
 import {locate} from '../extensions/places/index.js';
 import {guard} from './net.js';
@@ -196,14 +198,16 @@ function cardOf(raw){
   return {facts,actions};
 }
 // What a writer asks to be built as bodies: only atoms, molecules, crystals and planets are; a device is a mechanism.
-const science=/\b(atoms?|molecules?|molecular|reactions?|bonds?|crystals?|ions?|electrons?|protons?|neutrons?|nucle\w*|orbits?|planets?|moons?|stars?|galax\w*|solar system|comets?|asteroids?|chemical|isotopes?)\b/i,
+const science=/\b(atoms?|molecules?|molecular|reactions?|bonds?|crystals?|ions?|electrons?|protons?|neutrons?|nucle\w*|orbits?|planets?|moons?|stars?|galax\w*|sun|solar|jupiter|saturn|uranus|neptune|lattices?|comets?|asteroids?|chemical|isotopes?)\b/i,
   device=/\b(gears?|grinders?|burrs?|engines?|pistons?|locks?|keys?|bearings?|escapement|cranks?|shafts?|valves?|pumps?|motors?|machines?|clocks?|watch|levers?|springs?|turbines?|mechanism|tools?|bicycles?|cams?)\b/i;
 // A sentence that speaks of what is built and what it does on the screen ("the model turns", "the cutaway shows"): true only
 // where such a thing stands. A model may show something without being on the screen (the climate model), so of the plain
-// word only its turning counts.
+// word only its turning counts, and only of "the model" itself: a business model turns waste into profit, a fashion model
+// turns at the end of the runway.
 const TURNS='turns?|turning|rotat\\p{L}*|spins?|spinning|dreht|tourne|gira|ruota|draait|obraca|вращ\\p{L}*|поворач\\p{L}*|крут\\p{L}*|оберта\\p{L}*',
+  THE='(?:^|[.!?:;,–—]\\s*|(?<![\\p{L}\\p{N}])(?:the|this|our|das|dieses|unser|le|ce|notre|el|este|nuestro|o|nosso|il|questo|het|dit|ten|nasz|эта|наша|ця)\\s+)',
   SHOWS='shows?|reveals?|zeigt|montre|muestra|mostra|toont|pokazuje|показыва\\p{L}*|показує';
-const claim=new RegExp('(?<![\\p{L}\\p{N}])(?:(?:models?|modell|modèle|modelo|modello|модель|3d[- ](?:model|view))(?:\\s+\\p{L}+){0,2}\\s+(?:'+TURNS+')|(?:animations?|animazione|animación|animação|animacja|анимация|анімація|cutaway|3d[- ](?:model|view)|3d-модель)(?:\\s+\\p{L}+){0,2}\\s+(?:'+TURNS+'|'+SHOWS+'))(?!\\p{L})|(?:模型|モデル|모형|모델)[^，。、,.]{0,8}(?:旋转|转动|回転|回る|회전|돌아)','iu');
+const claim=new RegExp('(?:'+THE+'(?:models?|modell|modèle|modelo|modello|модель)|(?<![\\p{L}\\p{N}])3d[- ](?:model|view))(?:\\s+\\p{L}+){0,2}\\s+(?:'+TURNS+')(?!\\p{L}|[^.,;]{0,40}\\sinto\\s)|(?<![\\p{L}\\p{N}])(?:(?:animations?|animazione|animación|animação|animacja|анимация|анімація|cutaway|3d[- ](?:model|view)|3d-модель)(?:\\s+\\p{L}+){0,2}\\s+(?:'+TURNS+'|'+SHOWS+'))(?!\\p{L})|(?:模型|モデル|모형|모델)[^，。、,.]{0,8}(?:旋转|转动|回転|回る|회전|돌아)','iu');
 const holding=s=>!!(s.mech||s.mechanism||s.build||s.model||s.solid||s.solidScene||s.form||s.shape);
 // How parts hang together: named parts and what leads from one to another, set
 // out in space by itself, in the order the links give. Light runs along it from
@@ -263,7 +267,7 @@ function listOf(raw){
 }
 // How long a scene's photograph may take to be found, in ms. The question for a film has the same time (filmsFor).
 const PATIENCE=60000;
-function channel({models,pictures,publish,source,info,debug=false,reserve=5,batch=5,patience=6000,filmWait=PATIENCE,lineWait=8000,names={},look:saved,references,brands=looks.brandOf,openSource=sources.source,register=(words,signal,reach)=>sources.register(words,signal,reach,{get:webTools.get,address:webTools.address}),fetcher=fetch,transit:networks,data:statistics,reach=entrypoints.defaults(),extensions=extensionsOf(reach)}){
+function channel({models,pictures,publish,source,info,interests=null,debug=false,reserve=5,batch=5,patience=6000,filmWait=PATIENCE,lineWait=8000,names={},look:saved,references,brands=looks.brandOf,openSource=sources.source,register=(words,signal,reach)=>sources.register(words,signal,reach,{get:webTools.get,address:webTools.address}),fetcher=fetch,transit:networks,data:statistics,reach=entrypoints.defaults(),extensions=extensionsOf(reach)}){
   const openIt='Open this source for them. If it lists things to look through, choose among or gather (goods, rooms, options, services, with or without pictures), build a place from it first. If it holds documents, knowledge or numbers, ask it now for what they want with a need line and answer from what it says.';
   // Everyone who works here, so that all can be given another model at once.
   const seen=[],heardIn=new Map();let showing=null;
@@ -308,11 +312,16 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // only at the viewer's own word (sending the owner's token to GitHub). A link on a page they typed is not typed.
   const wasTyped=raw=>{try{return typed.has(sameAddress(raw))}catch{return false}};
   // The addresses in a line of the viewer's: https is taken where they wrote none, and a bare name counts only when it looks like a site.
+  // Where an address ends in a sentence: the marks after it are the sentence's, and so is a closing bracket that nothing in
+  // the address opens: "(see .../Mercury_(planet))."
+  function ended(a){while(a&&(/[.,;:!?]$/.test(a)||[['(',')'],['[',']']].some(([open,shut])=>a.endsWith(shut)&&a.split(shut).length>a.split(open).length)))a=a.slice(0,-1);return a}
   function addressesIn(line){
-    const all=[...String(line).matchAll(/(?:https?:\/\/)?(?:[\p{L}\d-]+\.)+\p{L}{2,}(?:\/[^\s"'<>]*)?/gu)].map(([found])=>(/^https?:/.test(found)?found.replace(/^http:/,'https:'):/\/|\.(com|org|net|io|dev|ru|app|ai)$/.test(found)?'https://'+found:undefined)?.replace(/[.,;:!?)]+$/,''));
+    const all=[...String(line).matchAll(/(?:https?:\/\/)?(?:[\p{L}\d-]+\.)+\p{L}{2,}(?:\/[^\s"'<>]*)?/gu)].map(([found])=>(/^https?:/.test(found)?found.replace(/^http:/,'https:'):/\/|\.(com|org|net|io|dev|ru|app|ai)$/.test(found)?'https://'+found:undefined)).map(ended);
     for(const a of all)if(a)remember(typed,a,60);
     return all;
   }
+  // Where a page's picture was found is no author: its credit says the place, by its address, and names nobody.
+  const siteOf=href=>{try{return new URL(href).hostname.replace(/^www\./,'')}catch{return ''}};
   const net=webTools.web({reach,extensions,typed:wasTyped}),numbers=new Map(),media=new Map(),offered=new WeakMap();let ids=0;
   // Sources the public register has named in this run. Only these may be joined on a writer's word, and only when the viewer asked or pressed.
   const findable=new Set();let wanted=null;
@@ -323,31 +332,68 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const host=new URL(p.url).hostname.replace(/^www\./,''),source={title:host==='github.com'?p.title:host,href:p.url,live:true};
     const sets=(p.numbers||[]).map(n=>{const items=nodes(n.items);if(items.length<2)return;const all=items.reduce((s,i)=>s+i.v,0);
       return {data:keepId(numbers,'d',{...n,items,source,base:/^files/.test(n.title)?p.base:undefined}),what:n.title,unit:n.unit,total:Math.round(all*100)/100,...(n.files?{files:n.files}:{}),largest:[...items].sort((a,b)=>b.v-a.v).slice(0,9).map(i=>i.n+(i.c?'/':'')+' '+Math.round(i.v*100)/100)}}).filter(Boolean);
-    const pics=(p.pictures||[]).map(([alt,url,opens,own])=>{if(opens)sight(opens);return {picture:keepId(media,'m',{id:pictures.name(url),url,title:alt||p.title,author:host,license:'',href:p.url,guest:true,...(own?{own:true}:{}),opens:opens!==p.url?opens:undefined}),shows:alt||'(no description)',...(opens&&opens!==p.url?{itsPage:opens}:{})}});
+    const pics=(p.pictures||[]).map(([alt,url,opens,own])=>{if(opens)sight(opens);return {picture:keepId(media,'m',{id:pictures.name(url),url,title:alt||p.title,author:'',license:'',href:p.url,guest:true,...(own?{own:true}:{}),opens:opens!==p.url?opens:undefined}),shows:alt||'(no description)',...(opens&&opens!==p.url?{itsPage:opens}:{})}});
     // Goods a page lists for programs are real things here: they can be shown, opened and gathered.
     for(const t of p.things||[])shelf.set(t.id,{...t,from:'web'});
     const out={page:p.url,title:p.title,...(p.about?{about:p.about}:{}),...(p.things?.length?{goods:{count:p.things.length,first:p.things.slice(0,8).map(t=>t.name+(t.price!==undefined?' '+t.price+' '+t.currency:'')+' (id '+t.id+')'),note:'This page lists real goods with pictures. Show them as a place the viewer can look through: {"place":{"pages":[["label","'+p.url+'"]],"basket":true}}; further pages of the same shop that this page links to may be further tabs. Single ones go into a step as "items":["id"].'}}:{}),text:p.text,...(sets.length?{numbers:sets}:{}),...(pics.length?{pictures:pics}:{}),...(p.links?.length?{links:p.links.slice(0,24).map(([n,u])=>n+' '+u)}:{})};
     offered.set(p,out);out.source=undefined;Object.defineProperty(out,'ground',{value:source,enumerable:false});
     return out;
   }
-  // Where a writer may go: exactly where the viewer, or something fetched in this session, has pointed, or to the bare
-  // front page of a site. An address a writer made up could carry what it knows to a host that a hostile page named.
+  // Whether the viewer typed, or something fetched linked to, any address of this site.
+  const met=origin=>[...typed,...links].some(k=>k===origin||k.startsWith(origin+'/'));
+  // The bare name of a site, as somebody registers it: two labels (museum.org), or three where the last is a country of two
+  // letters and the one before it a usual second level (museum.co.uk), with or without "www."; each label of at most 30
+  // characters and none of digits only. No list of public suffixes is asked, so the rule is strict. Every further label
+  // could be words of the writer's own, which the name server of a hostile host would be asked for.
+  function bareName(host){
+    const l=host.replace(/^www\./,'').split('.');
+    return (l.length===2||l.length===3&&/^[a-z]{2}$/.test(l[2])&&/^(co|com|org|net|ac|gov|edu)$/.test(l[1]))&&l.every(x=>/^[a-z0-9-]{1,30}$/.test(x)&&!/^\d+$/.test(x));
+  }
+  // What a source answers may repeat what it was asked. An address does not become seen by that: not if its site and the
+  // rest of it both stand in what the writer sent (args), nor if it only goes on from an address there that nothing had
+  // pointed to, nor if its site is a long name that stands there and nothing else has named.
+  const spelt=v=>String(v).replace(/(?:%[\da-f]{2})+/gi,m=>{try{return decodeURIComponent(m)}catch{return m}}).toLowerCase().replace(/[\s+]+/g,' ');
+  const textsOf=v=>v&&typeof v==='object'?Object.entries(v).flatMap(([k,x])=>[k,...textsOf(x)]):[String(v)];
+  function echoOf(args){
+    const said=textsOf(args).map(spelt),has=t=>said.some(s=>s.includes(t)),bare=s=>s.slice(s.indexOf('://')<0?0:s.indexOf('://')+3).replace(/^www\./,'').replace(/\/$/,'');
+    const known=new Set([...typed,...links].map(k=>bare(spelt(k))));
+    const own=said.flatMap(s=>s.split(/[\s"'<>]+/)).map(bare).filter(s=>s.indexOf('.')>0&&s.indexOf('/')>s.indexOf('.')&&!known.has(s));
+    return raw=>{
+      let u;try{u=new URL(raw)}catch{return true}
+      // The name as the source wrote it counts as well: one in other letters than ours is told differently by URL.
+      const hosts=[u.hostname,spelt(/^https:\/\/([^/?#]*)/i.exec(raw)?.[1]??'')].map(h=>h.replace(/^www\./,'')),rest=spelt(u.pathname+u.search).replace(/^\/|\/$/g,'');
+      return hosts.some(has)&&(has(rest)||own.some(a=>hosts.some(h=>(h+'/'+rest).startsWith(a)))||!bareName(u.hostname)&&!met(u.origin));
+    };
+  }
+  // Where a writer may go: exactly where the viewer, or something fetched in this session, has pointed, or to the front
+  // page of a site under its bare name or one already pointed to. An address a writer made up could carry what it knows to
+  // a host that a hostile page named.
   function allowed(raw){
     const u=webTools.address(raw),key=sameAddress(u.href);
     // An address made from a page of the open web the owner added (entrypoints) counts as given by the owner.
-    if(typed.has(key)||links.has(key)||u.pathname==='/'&&!u.search||steer.fits(u.href)||steer.own.some(s=>made(s.entry,u.href)))return u.href;
+    if(typed.has(key)||links.has(key)||u.pathname==='/'&&!u.search&&(bareName(u.hostname)||met(u.origin))||steer.fits(u.href))return u.href;
+    // One made from a page the writer added is counted, and its host is told to the owner (extensions.js visit).
+    if(steer.own.some(s=>made(s.entry,u.href))){extensions.visit(u.href);return u.href}
     turnedAway(u.hostname);
-    throw Error('Only an address the viewer typed, one linked from something read or found here, or the front page of a site is read. Search for it, or start from the front page and follow its links');
+    throw Error('Only an address the viewer typed, one linked from something read or found here, or the front page of a site under its bare name (name.org) is read. Search for it, or start from the front page and follow its links');
   }
-  // Whether an address is this template with search words, and nothing but words, in its places.
+  // Whether an address is this template with search words, and nothing but words, in its places: the same words in each, as
+  // when a driver's address is filled. Each place ends where the fixed text behind it first stands again, so nothing is
+  // tried twice, whatever the address; places with nothing between them have no such end, and that is no template.
   function made(template,address,plain=true){
-    const parts=template.split(/\{\w+\}/),m=new RegExp('^'+parts.map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('([^#&/?]{0,240})')+'$').exec(address);if(!m)return false;
-    return !plain||m.slice(1).every(v=>{try{const said=decodeURIComponent(v.replace(/\+/g,' ')).trim();return asWords(said,80)===said}catch{return false}});
+    const [first,...parts]=template.split(/\{\w+\}/),last=parts.pop(),filled=[];
+    if(last===undefined)return template===address;
+    if(address.length>4000||parts.includes('')||!address.startsWith(first)||!address.endsWith(last))return false;
+    let at=first.length;const end=address.length-last.length;
+    for(const part of parts){const next=address.indexOf(part,at);if(next<0)return false;filled.push(address.slice(at,next));at=next+part.length}
+    if(at>end)return false;filled.push(address.slice(at,end));
+    if(filled.some(v=>v.length>240||/[#&/?]/.test(v)))return false;
+    return !plain||filled.every(v=>{try{const said=decodeURIComponent(v.replace(/\+/g,' ')).trim();return v===filled[0]&&searchWords(said)===said}catch{return false}});
   }
   // A page a writer adds for the session must have the form of an address already pointed to: what is fixed in it is
   // sent with every question, so it may not be the writer's own words.
   function pointedTo(source){
-    const entry=String(source?.entry||'');if([...typed,...links].some(a=>made(entry,a,false)))return;
+    const entry=String(source?.entry||'');extensions.page(entry);if([...typed,...links].some(a=>made(entry,a,false)))return;
     let host='';try{host=webTools.address(entry.replace(/\{\w+\}/g,'x')).hostname}catch{}
     turnedAway(host);throw Error('its form is that of no address the viewer typed or something read here linked to');
   }
@@ -363,13 +409,13 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // kept at hand for its steps: nobody has to be asked for them again.
   let nearby=[];
   function keepNear(p){for(const x of (offer(p).pictures||[]).slice(0,4)){const m=media.get(x.picture);if(m&&!nearby.some(o=>o.id===m.id))nearby.push({...m,opens:undefined})}nearby=nearby.slice(-12)}
-  // The weather of a place, kept ten minutes by its name: a second question about it answers at once and asks nobody.
+  // The weather of a place, kept ten minutes by its name and the language it is told in: a second question about it answers at once and asks nobody.
   // Its credit is live data, not an encyclopedia ("live" keeps the page from calling it Wikipedia).
   // Open-Meteo is asked only through a fetch that knows no other host.
   const meteo=guard(reach,['open-meteo'],fetcher);
   const skies=new Map(),openMeteo={...reach.creditOf('open-meteo'),live:true};
   async function weatherAt(place,signal){
-    const key=place.toLowerCase(),had=skies.get(key);
+    const key=place.toLowerCase()+'|'+(/^[a-z]{2}$/.test(language)?language:'en'),had=skies.get(key);
     if(had&&Date.now()-had.at<extensions.value('weather','keep')*60000)return had.facts;
     const facts=await forecast(place,{fetcher:meteo,signal,language,reach,locate:(q,o)=>locate(q,{...o,fetcher:meteo,reach})});
     skies.delete(key);skies.set(key,{at:Date.now(),facts});if(skies.size>40)skies.delete(skies.keys().next().value);
@@ -383,6 +429,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // that rests on them is held to them before the page gets it (proved), and then their credit is its credit.
   statistics??={find:(words,o)=>realNumbers.find(words,{...o,fetcher,reach,order:extensions.order('data'),keep:extensions.value('data','keep')})};
   const tables=new Map(),proofs=new WeakMap(),views=new WeakMap(),viewed=new WeakMap(),backed=new WeakSet(),spokenCode=()=>languages.streamed(language,pageLanguage);
+  // The language of a sentence written for the stream, undefined where neither the stream nor the sentence tells it.
+  const writtenIn=say=>languages.known(language)?language:languages.written(say,spokenCode())??spokenCode();
   // What was measured (a forecast, fetched statistics) outranks what an encyclopedia says in general.
   const measuredBy=source=>!!source&&(source===openMeteo||backed.has(source));
   // Whose answer it is, as the answer itself says (a title, or a title with its address): an owner's driver of code may
@@ -397,8 +445,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // among: the scenes it may not repeat (views: of a figure on its way; viewed: of the scene that shows it).
   function proved(raw,mine,among=[]){
     const f=raw.fig;if(!f||typeof f!=='object'||numbers.has(f.data))return {raw};
-    const on=!tables.has(f.data)?mine:f.kind==='scatter'?[...tables.values()]:[tables.get(f.data)];if(!on.length)return {raw};
-    const h=realNumbers.held(f,on,spokenCode());if(h.refused)return h;
+    const on=!tables.has(f.data)?mine:f.kind==='scatter'?[...tables.values()]:[tables.get(f.data)];if(!on.length)return ownFigure(raw,f,among);
+    const h=realNumbers.held(f,on,writtenIn([raw.say,f.title].filter(x=>typeof x==='string').join(' ')));if(h.refused)return h;
     if(!chart(h.fig,numbers))return {refused:'such a figure needs at least two amounts above zero, or lines of three points; a single number is said in the sentence'};
     // Another kind of view, other names or other years of the same rows is a new figure; the same again is not.
     const shown=among.find(s=>s.fig&&viewed.get(s)?.key===h.view.key);
@@ -410,6 +458,15 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(debug&&h.fixes.length)console.log('figure put right:',h.fixes.slice(0,8).map(x=>x.join(' -> ')).join(', '));
     return {raw:{...raw,fig:h.fig,say:right(raw.say),key:right(raw.key)}};
   }
+  // A figure of the writer's own numbers (a forecast's, a page's) is one figure while the same names have the same amounts, as
+  // near as an eye tells them apart; shown again under another sentence it is a repeat like any other.
+  function ownFigure(raw,f,among){
+    const c=chart(f,numbers);if(!c)return {raw};
+    const near=v=>typeof v==='number'&&v?Number(v.toPrecision(2)):v,key='own '+JSON.stringify([c.kind,c.form,c.unit,c.items,c.series,c.points,c.links,c.frames?.map(({at,items,points})=>[at,items,points])],(k,v)=>near(v));
+    const shown=among.find(s=>s.fig&&viewed.get(s)?.key===key);
+    if(shown)return {repeat:true,refused:'the scene "'+shown.focus+'" has just shown this very figure: the same amounts in the same kind of view'};
+    views.set(f,{key});return {raw};
+  }
   async function look4(need,signal){
     status('web')('asked',0);
     try{
@@ -417,10 +474,12 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         const place=asWords(need.transit,80);if(!place)throw Error('No place named');
         const mode=transitData.modes.includes(need.mode)?need.mode:extensions.value('transit','mode');
         // The open map may take a minute. After lineWait whoever asked goes on without it, and hears when the lines are here.
-        const coming=networks.network(place,{mode,signal,language});let net;
+        // It is asked without the signal of whoever asks: the word below is owed also when they have long finished.
+        const coming=networks.network(place,{mode,language});let net;
         try{net=await Promise.race([coming,new Promise(r=>setTimeout(r,lineWait,'later').unref?.())])}catch(error){return {transitFor:place,mode,found:false,note:'The open map could not answer now ('+error.message+'). Do not draw this network or say its numbers; show the city another way and offer to try later.'}}
         if(net==='later'){
-          coming.then(n=>n&&!closed&&tell({kind:'a network came late',what:place,detail:'The lines of "'+place+'" are here now: {"need":{"transit":"'+place+'"}} gives their facts at once, and a step with "transit" shows them at once.'}),()=>{});
+          const failed=()=>{if(!closed)tell({kind:'a network did not come',what:place,detail:'The open map gave no lines of "'+place+'". Do not wait for them, and draw or count none; show the city another way.'})};
+          coming.then(n=>!n?failed():!closed&&tell({kind:'a network came late',what:place,detail:'The lines of "'+place+'" are here now: {"need":{"transit":"'+place+'"}} gives their facts at once, and a step with "transit" shows them at once.'}),failed);
           return {transitFor:place,mode,loading:true,note:'The lines are still loading. A step that carries "transit" for this place gets them by itself. One step with it is enough; go on now with steps that stand without them (the city, its stations as places, how it was built, who rides), name and count no lines yet, and do not ask again before you are told that they are here.'};
         }
         if(!net)return {transitFor:place,mode,found:false,note:'No '+mode.replace('_',' ')+' lines are known around this place on the open map. Never draw or invent them: ask which city they mean, or show it another way.'};
@@ -476,6 +535,43 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   let answering=null;
   // earlier: what was told at the end of the last run, in words, for the writers only. hourly: scenes written for the hour of an opening.
   let earlier=[],last=[];const hourly=new Set();
+  // ---- What the viewer cares about (interests.js) is learned here, from what they do. asking: the acts whose subject the
+  // answering writer names, by era, with the scenes that have come for them. veiled: eras that began with something of the
+  // viewer's own (a picture, an address, a live source) or drew on it: nothing of them is remembered. weathered: scenes that
+  // rest on the weather of the hour. doneAt: when a scene was ready, to tell one that was held from one that had to wait.
+  const asking=new Map(),veiled=new Set(),weathered=new Set(),doneAt=new WeakMap();
+  const theirs=s=>!!s&&!!(s.place||s.card||s.brief||s.things||s.fig?.base||s.photo?.own||s.versus?.photo?.own||s.source&&[...joined.values()].some(j=>hostOf(j.info)===s.source.title));
+  const veil=s=>!!s&&(veiled.has(s.era)||theirs(s));
+  // A name that stands on something of theirs is not learned from another scene either.
+  const ofTheirs=name=>{const n=' '+plainFocus(name)+' ';return [...seen,...steps].filter(theirs).some(s=>[s.focus,...(s.things||[]).map(t=>t.name)].map(plainFocus).some(f=>f.length>2&&(n.includes(' '+f+' ')||n.length>4&&(' '+f+' ').includes(n))))};
+  // name: what of the scene it was, when the page said it in words; the scene's own subject otherwise. A close view is
+  // named by its detail ("a boat"), so there only the work it belongs to is a subject.
+  function heed(step,kind,name){
+    if(!interests||!step||veil(step)||hourly.has(step.id)||weathered.has(step.id))return;
+    const own=step.detail?step.work:step.focus,passive=kind==='lingered'||kind==='hurried';
+    for(const subject of [name,own])if(subject&&!ofTheirs(subject)&&interests.feed(subject,kind,passive?step.say:''))return;
+  }
+  // The answer to a line or a press is there. Its writer named the subject of the whole question beside "wants"; where
+  // not, its first scene names what was asked for. Never the line itself.
+  function weigh(of){
+    const one=asking.get(of);if(!one||!one.steps.length)return;
+    asking.delete(of);heed(one.steps.find(s=>!veil(s)&&!weathered.has(s.id)),one.kind,one.subject);
+  }
+  // For the writers: the strongest, without what the last scenes are about already.
+  // served: while the viewer has asked for nothing, the scenes written since the writers were told. After STAY of them the
+  // stream has been near what they like for long enough: Mind hears that instead of the list, until AWAY more are written. The
+  // fact says what follows from it, as pictureAlreadyWalked does: told as a bare number, it was passed over.
+  const STAY=3,AWAY=12;let served=null;
+  function caring(who){
+    const list=interests?.told(steps.slice(-14).map(s=>s.focus));
+    if(asked.length||served?.stayed&&served.written-served.stayed>=AWAY)served=null;
+    if(!asked.length&&served?.written>=STAY){if(!served.stayed){served.stayed=served.written;served.about=served.names.join(', ')}return who==='mind'&&interests.told()?{interestsServed:'the stream has just stayed with what they like for '+served.stayed+' steps ('+served.about+'). Nobody asked for it, so nothing there is left to finish: your next step is about something else altogether, in another field, and none of the steps you write now goes on with it.'}:{}}
+    if(!list)return {};
+    if(!asked.length)served??={written:0,names:[]};
+    return {viewerInterests:list};
+  }
+  // How many scenes Mind is asked for: no more than still belong near what they like, so that the next ask comes in time.
+  const portion=()=>served&&!served.stayed?Math.max(1,Math.min(batch,STAY-served.written)):batch;
   let steps=[],serial=0,air=-1,era=0,writing=null,online=false,language='en',untold=[],misses=0,retry;
   // The page's own language: the default of the stream until the viewer writes a line, and what the product itself says.
   let pageLanguage='en';const paged=to=>{if(!languages.known(to=to?.slice(0,2)))return;pageLanguage=to;if(!language.startsWith('the one'))language=to};
@@ -626,21 +722,32 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // Two scenes in a row never show the same picture: drawn again, it looks like a stall.
   // One about the same work that is still being looked at will be a close view of it, or nothing: the one beyond it counts.
   const unsure=(step,s)=>step.work&&s.photo===undefined&&sameFocus(s.work,step.work);
-  const taken=(step,id)=>!!id&&[steps.findLast(s=>s.id<step.id&&!unsure(step,s)),steps.find(s=>s.id>step.id&&!unsure(step,s))].some(s=>s?.photo?.id===id||s?.versus?.photo.id===id);
-  // The same picture whole among the five scenes before this one, or after it: how many scenes of something else stand
+  // unshown: scenes whose photograph came when they had already left the screen. Nobody saw it there, so it is free for the
+  // scenes to come; counted as seen, it was kept from the very scenes that waited for it, and they stood as forms.
+  // The second picture of a curtain goes before a later scene that has the same one: that scene looks for another (parted).
+  const unshown=new WeakSet(),shares=(s,id)=>!!s&&!unshown.has(s)&&(s.photo?.id===id||s.versus?.photo.id===id);
+  const taken=(step,id)=>!!id&&[steps.findLast(s=>s.id<step.id&&!unsure(step,s)),steps.find(s=>s.id>step.id&&!unsure(step,s)&&!(step.host&&!aired.has(s.id)))].some(s=>shares(s,id));
+  // The same picture whole among the twelve scenes before this one, or after it: how many scenes of something else stand
   // between, or null. A work still being looked for may yet be left out, so it does not count as one.
+  const LATELY=12;
+  function around(step){
+    const all=[...seen.filter(s=>!steps.some(x=>x.id===s.id)),...steps].filter(s=>s!==step&&s!==step.host&&!unsure(step,s));
+    return [all.filter(s=>s.id<step.id).slice(-LATELY).reverse(),all.filter(s=>s.id>step.id).slice(0,LATELY)];
+  }
+  const whole1=(s,id)=>shares(s,id)&&!(s.photo?.id===id&&s.photo.crop);
   function wholeNear(step,id){
-    const sure=steps.filter(s=>s!==step&&!unsure(step,s)),others=list=>{const n=list.findIndex(s=>s.photo?.id===id&&!s.photo.crop);return n<0?Infinity:list.slice(0,n).filter(s=>s.photo?.id!==id&&!(s.work&&!s.photo)).length};
-    const n=Math.min(others(sure.filter(s=>s.id<step.id).slice(-5).reverse()),others(sure.filter(s=>s.id>step.id).slice(0,5)));
+    const others=list=>{const n=list.findIndex(s=>whole1(s,id));return n<0?Infinity:list.slice(0,n).filter(s=>!shares(s,id)&&!(s.work&&!s.photo)).length};
+    const n=Math.min(...around(step).map(others));
     return n===Infinity?null:n;
   }
+  const lateIds=step=>new Set(around(step).flat().filter(s=>!unshown.has(s)).flatMap(s=>[s.photo?.id,s.versus?.photo.id]).filter(Boolean));
   // Only the first step of a reply is what the viewer sits waiting for; the rest have time to look further.
   const awaited=step=>step.from==='hand'&&!steps.some(s=>s!==step&&s.era===step.era&&s.from==='hand'&&s.id<step.id);
   const refused=new Map(); // subject -> pictures that did not serve it
   // No good picture of the thing itself: then of what it belongs to, which the writer has named.
   async function broader(step,signal){
     if(!step.near&&nearby.length){
-      step.near=true;const lately=new Set(steps.filter(s=>s!==step&&s.id>step.id-9).map(s=>s.photo?.id)),no=refused.get(step.see?.toLowerCase()),list=nearby.filter(p=>!lately.has(p.id)&&!no?.has(p.id)).reverse().slice(0,4);
+      step.near=true;const lately=lateIds(step),no=refused.get(step.see?.toLowerCase()),list=nearby.filter(p=>!lately.has(p.id)&&!no?.has(p.id)).reverse().slice(0,4);
       if(list.length){step.offered=list;return true}
     }
     if(!step.or||step.broad)return false;
@@ -669,7 +776,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   const stilled=({film,...photo})=>photo;
   // The film of a scene on the screen, or of the next two, is fetched before the page asks for it. Its file takes a place in
   // Wikimedia's minute as if for the screen, so one for a scene further on waits until that is true. One that cannot be had
-  // leaves its still.
+  // leaves its still. One whose host only asked for a pause is tried again when that is over, as long as nobody has seen the
+  // scene: the still stands meanwhile, and the film comes back to it.
   const fetchedFor=new WeakMap();
   function roll(){
     for(const step of near()){
@@ -677,7 +785,9 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       fetchedFor.set(step,id);
       Promise.resolve().then(()=>pictures.film(id)).then(got=>{if(debug)console.log('#'+step.id,'film is here:',got?.bytes,'bytes')},error=>{
         if(debug)console.log('#'+step.id,'no film, its still stays:',error.message);
-        if(step.photo?.id===id&&step.photo.film)change(step,{photo:stilled(step.photo)});
+        const film=step.photo?.id===id&&step.photo.film;if(film)change(step,{photo:stilled(step.photo)});
+        const waits=()=>!closed&&lives.has(step.id)&&step.id>air&&step.photo?.id===id&&!step.photo.film;
+        if(film&&error.status===503&&waits())setTimeout(()=>{if(waits())pictures.film(id).then(()=>{if(waits())change(step,{photo:{...step.photo,film}})},()=>{})},(error.seconds||5)*1000).unref?.();
       });
     }
   }
@@ -692,7 +802,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     let invited=step.guest&&media.get(step.guest);
     // A thumbnail stands for a page of its own, where the picture is in full.
     if(invited?.opens){const p=await net.read(invited.opens,AbortSignal.any([signal,AbortSignal.timeout(7000)])).catch(()=>null),full=p?.pictures?.[0];if(full)invited={...invited,opens:undefined,id:pictures.name(full[1]),url:full[1],title:p.title||invited.title,href:p.url}}
-    const lately=new Set(steps.filter(s=>s!==step&&s.id>step.id-9).map(s=>s.photo?.id).filter(Boolean)),fresh=l=>{const f=l.filter(p=>!lately.has(p.id));return f.length?f:l};
+    const lately=lateIds(step),fresh=l=>{const f=l.filter(p=>!lately.has(p.id));return f.length?f:l};
     // First whoever knows the subject best, then the encyclopedia's own pictures
     // of it, and only then the general library, which answers a limited number a day.
     let list=[];
@@ -809,7 +919,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(!usable.length&&found.length&&!step.work&&!invited&&await another())return illustrate(step,search,signal);
     if(debug&&!usable.length)console.log('no picture for',step.see);
     const shaping=usable.length?null:bare(step);
-    const answer=await eye.ask([{type:'text',text:JSON.stringify({subject:step.see,...(step.broad?{orAtLeast:step.or}:{}),sentence:step.say,door:step.door,titles:usable.map((x,i)=>(i+1)+': '+x.p.title+(x.p.author?' - '+x.p.author:'')+(x.p.film?' [film, '+x.p.film.seconds+' s]':'')+(x.size?' ('+x.size.w+'x'+x.size.h+' px)':'')),...(step.work?{artwork:step.work+(step.artist?' by '+step.artist:''),pictureFrom:art?art.title+', '+art.what:found[0]?.guest?'pages on the web':'a photo library'}:{}),...(step.close?{close:true}:{}),...(usable.some(x=>x.p.film)?{moving:true}:{}),...(loose?{loose:true}:{}),...(curtain?{state:curtain}:{}),...(invited?{fromPage:invited.title+' - '+invited.author}:{}),
+    const answer=await eye.ask([{type:'text',text:JSON.stringify({subject:step.see,...(step.broad?{orAtLeast:step.or}:{}),sentence:step.say,door:step.door,titles:usable.map((x,i)=>(i+1)+': '+x.p.title+(x.p.author?' - '+x.p.author:'')+(x.p.film?' [film, '+x.p.film.seconds+' s]':'')+(x.size?' ('+x.size.w+'x'+x.size.h+' px)':'')),...(step.work?{artwork:step.work+(step.artist?' by '+step.artist:''),pictureFrom:art?art.title+', '+art.what:found[0]?.guest?'pages on the web':'a photo library'}:{}),...(step.close?{close:true}:{}),...(usable.some(x=>x.p.film)?{moving:true}:{}),...(loose?{loose:true}:{}),...(curtain?{state:curtain}:{}),...(invited?{fromPage:invited.title+' - '+(invited.author||siteOf(invited.href))}:{}),
       article:article?.text||'(no article)'})},...usable.map(x=>({type:'localImage',path:x.file}))],{signal,status:status('eye')});
     let seen;rows({row(v){seen=v}}).write(answer);
     // No answer that can be read is no answer: the scene goes the way of one that Eye could not be asked about (add).
@@ -824,18 +934,26 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(!step.work&&!step.dodged&&other.length){step.dodged=true;step.offered=other;return illustrate(step,()=>other,signal)}
       if(!curtain&&!invited&&await gather(step,pick.p,seen,signal,article))return;
       if(step.work)return without(step);
+      if(await another())return illustrate(step,search,signal);
       change(step,{photo:null});return bare(step);
     }
     // Refused by Eye: it leaves a scene nobody has seen yet, and the article's picture is not brought again.
     if(step.work&&!pick&&art?.image){step.denied=true;if(step.early&&step.id>air)change(step,{photo:null,source:null});step.early=false}
     if(step.work&&!pick){if(!step.webbed){const other=await web(step,signal);if(other.length){step.offered=other;return illustrate(step,()=>other,signal)}}return without(step)}
     // Two steps prepared at the same moment may choose the same photograph.
-    if(pick&&!step.work&&!invited&&!step.retried&&steps.some(s=>s!==step&&s.id<step.id&&s.id>step.id-9&&s.photo?.id===pick.p.id)){step.retried=true;return illustrate(step,search,signal)}
-    // Seen whole a few scenes ago: now a part of it, closely. Without one it comes whole again only after two other scenes.
-    if(pick&&!step.early&&!curtain&&!invited&&!pick.p.logo&&wholeNear(step,pick.p.id)!==null&&!await gather(step,pick.p,seen,signal,article)){
-      const between=taken(step,pick.p.id)?0:wholeNear(step,pick.p.id)??2;
-      if(debug)console.log('#'+step.id,between>=2?'the picture is shown whole again':'the same picture stood here just before',between,'scenes between');
-      if(between<2){if(step.work)return without(step);change(step,{photo:null});return bare(step)}
+    if(pick&&!step.work&&!invited&&!step.retried&&!curtain&&wholeNear(step,pick.p.id)!==null){step.retried=true;return illustrate(step,search,signal)}
+    // Seen whole among the last twelve scenes: now a part of it, closely, or another picture; never the same one whole again.
+    // Only the very work that opens an answer comes back after two other scenes: they have just asked for it. And the
+    // picture whose address they gave is theirs to see as often as they like.
+    if(pick&&!step.early&&!curtain&&!invited?.own&&!pick.p.logo&&wholeNear(step,pick.p.id)!==null&&!await gather(step,pick.p,seen,signal,article)){
+      const between=taken(step,pick.p.id)?0:wholeNear(step,pick.p.id)??LATELY,again=between>=LATELY||step.work&&awaited(step)&&between>=2;
+      if(debug)console.log('#'+step.id,again?'the picture is shown whole again':'the same picture was seen here lately',between,'scenes between');
+      if(!again){
+        if(step.work)return without(step);
+        if(invited){delete step.guest;return illustrate(step,()=>pictures.search(step.see||step.focus,signal,step.id,step.wiki).catch(()=>[]),signal)}
+        if(await another())return illustrate(step,search,signal);
+        change(step,{photo:null});return bare(step);
+      }
     }else if(step.photo?.crop)return;
     // The page's own picture did not serve: look for another in the usual way.
     if(invited&&!pick){delete step.guest;return illustrate(step,()=>pictures.search(step.see||step.focus,signal,step.id,step.wiki).catch(()=>[]),signal)}
@@ -856,21 +974,37 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     }
     // The second picture of a curtain is only kept: its scene takes it when the first is there too.
     if(step.host){if(patch.photo)step.found=Object.fromEntries(Object.entries(patch.photo).filter(([k,v])=>v!==undefined&&!['marks','tour','part','door','plain'].includes(k)));return}
-    // A good photograph takes the place of a form that nobody has seen yet.
-    if(patch.photo&&step.insured&&step.id>air){patch.form=null;patch.shape=null}
+    // A good photograph takes the place of a form that only stood in for it, on the screen too: the scene was about the thing.
+    if(patch.photo&&step.insured){patch.form=null;patch.shape=null}
+    // Both pictures of a curtain go to the page together: shown one after the other, the first had often left before the
+    // second came, and nothing was compared. The first waits a little for the second, not for ever.
+    const other=patch.photo&&step.pair&&joining.get(step);
+    if(other){step.held=true;await Promise.race([other.second,new Promise(r=>setTimeout(r,JOIN).unref?.())]);step.held=false;signal.throwIfAborted();
+      if(apart(patch.photo,other.twin.found)){Object.assign(patch,{versus:{photo:other.twin.found,labels:step.pair.labels},photo:{...patch.photo,tour:undefined}},step.insured?{form:null,shape:null}:{})}}
     change(step,patch);
     // Shown before its author was known: the name follows as soon as the source tells it.
     if(pick?.p.later&&step.photo?.id===pick.p.id)pictures.credit?.(pick.p,lives.get(step.id)?.signal,step.id).then(p=>{
-      if(p&&step.photo?.id===pick.p.id)change(step,{photo:{...step.photo,author:p.author,license:p.license,...(p.flat?{flat:true}:{})}});
+      if(p&&step.photo?.id===pick.p.id)change(step,{photo:{...step.photo,guest:undefined,author:p.author,license:p.license,...(p.flat?{flat:true}:{})}});
     }).catch(()=>{});
-    if(tour.length){const k=step.work||step.see;walked.delete(k);walked.add(k);if(walked.size>6)walked.delete(walked.values().next().value)}
+    if(tour.length&&!patch.versus){const k=step.work||step.see;walked.delete(k);walked.add(k);if(walked.size>6)walked.delete(walked.values().next().value)}
     await (patch.photo===null?bare(step):shaping);
+  }
+  // joining: the second picture of a curtain on its way, by scene. JOIN: how long the first waits for it, in ms.
+  const joining=new WeakMap(),JOIN=12000,apart=(first,p)=>!!(p&&first&&!first.lent&&!first.logo&&!first.own&&p.id!==first.id);
+  // A curtain has taken the picture of a scene still to come: that one looks for another.
+  function parted(step){
+    for(const s of steps.filter(s=>s.id>step.id&&!aired.has(s.id)&&!s.work&&!s.versus&&s.photo&&!s.photo.lent&&!s.photo.crop&&shares(step,s.photo.id)).slice(0,3)){
+      if(debug)console.log('#'+s.id,'gives its picture to the comparison in #'+step.id);
+      s.photo=undefined;s.retried=s.second=s.dodged=false;const signal=AbortSignal.any([lives.get(s.id).signal,AbortSignal.timeout(PATIENCE)]);
+      illustrate(s,()=>pictures.search(s.see,signal,s.id,s.wiki).catch(()=>[]),signal).catch(()=>{if(!s.photo&&lives.has(s.id))return bare(s)}).then(()=>change(s,{done:true}));
+    }
   }
   // What is built stands before a real picture. If none is found for it, the
   // picture that led here stays behind it.
   const alike=(a,b)=>{const {unhex,oklab}=looks.colours,[,p,q]=oklab(unhex(a)),[,r,t]=oklab(unhex(b));return Math.hypot(p-r,q-t)<.10};
   function lend(step){
-    if(step.photo||!(step.fig||step.list||step.code||step.mech||step.form||step.build||step.solid||step.mechanism||step.shape))return;
+    // Not behind a form alone: there the picture just seen came back beside a shape that stood in for one, and was seen again.
+    if(step.photo||!(step.fig||step.list||step.code||step.mech||step.build||step.solid||step.mechanism))return;
     // Only a step's own picture is lent, and to two steps at most: the same photograph
     // behind a whole row of sentences is a stopped screen, not a flow.
     const from=steps.findLast(s=>s.id<step.id&&s.id>step.id-4&&s.era===step.era&&s.photo&&!s.photo.lent);
@@ -910,7 +1044,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(view&&view.long<SHARP-1)return no('picture too small: the source gave '+view.long+' px');
     say('becomes a close view, '+Math.round(w*size.w)+'x'+Math.round(h*size.h)+' px, '+Math.round(shared*100)+'% of it seen before as closely');
     const fix=seen.true==='no'&&text(seen.fix,140);
-    change(step,{photo:{...pictures.share(step.work&&!p.own?{...p,flat:true}:p),crop},...(step.insured&&step.id>air?{form:null,shape:null}:{}),close:true,detail:true,...(fix?{say:fix}:{}),...(article?{source:{title:article.title,href:article.href}}:{})});
+    change(step,{photo:{...pictures.share(step.work&&!p.own?{...p,flat:true}:p),crop},...(step.insured?{form:null,shape:null}:{}),close:true,detail:true,...(fix?{say:fix}:{}),...(article?{source:{title:article.title,href:article.href}}:{})});
     return true;
   }
   // What a writer says about the viewer's own picture lands on the scene that shows it: the words, the colours, and
@@ -952,12 +1086,26 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // No photograph shows it: Hand sculpts the subject itself.
   function bare(step){
     if(step.host)return Promise.resolve();
-    change(step,{photo:null});
+    change(step,{photo:null});if(unlined.has(step))return Promise.resolve();
     if(step.see&&!step.abstract&&!unseen.includes(step.see)){unseen.push(step.see);if(unseen.length>12)unseen.shift()}
     if(step.form||step.build||step.mech||step.solid||step.fig||!lives.has(step.id)){lend(step);return Promise.resolve()}
+    if(unshaped(step))return Promise.resolve();
     step.form=step.abstract?step.focus+'. It illustrates: '+step.say:step.see+(step.door?', with '+step.door:'');
     publish('patch',{id:step.id,patch:{form:step.form}});lend(step);
     return sculpt(step,AbortSignal.any([lives.get(step.id).signal,AbortSignal.timeout(60000)])).catch(()=>change(step,{form:null}));
+  }
+  // Scenes for which no form is made: the sculptor has declined, or the subject is an amount, which only a figure shows
+  // truly (a sculpted "population" was bars of invented height), or the writer asked for a form of what must be exact. Such
+  // a scene stands on its photograph, or on its sentence alone (finished).
+  const AMOUNT=new RegExp('\\d[\\d.,\\u00a0\\u202f ]*(?:[%‰٪]|('+[...new Set(Object.values(scaleWords).flatMap(l=>Object.values(l)).flatMap(w=>w.split(' ')).filter(w=>w!=='miles'&&w!=='bin'&&(w.length>2||/[^\u0000-\u024f]/.test(w))))].sort((a,b)=>b.length-a.length).join('|')+')(?![\\p{Script=Latin}\\p{Script=Cyrillic}])|(?:percent|per cent|prozent|процент)\\p{L}*)','iu');
+  const EXACT=/\b(?:(?:bar|pie|line|column|area)[ -]?(?:chart|graph|plot)s?|charts?|histograms?|infographics?|digits?|numerals?|lettering|inscriptions?|flags?|maps?)\b/i;
+  function unshaped(step){
+    if(step.declined)return true;
+    const amount=measuredBy(step.source)&&/\d/.test(step.say||'')||AMOUNT.test(step.say||''),exact=!amount&&step.form&&!step.insured&&EXACT.test(step.form);
+    if(!amount&&!exact)return false;
+    step.declined=true;if(debug)console.log('#'+step.id,step.focus,amount?'speaks of an amount, no form is made':'asks for a form of a chart, letters, a map or a flag: none is made');
+    tell({kind:'no form of an amount',what:step.focus,detail:(amount?'Its sentence is about an amount, and no photograph shows that':'A chart, numbers, letters, a map or a flag must be exact')+', so no form was sculpted and the sentence stands alone. Show the amounts of named places or things once, together, in one "fig" whose numbers you fetched with {"need":{"data":...}}, not one number a scene; a place goes on "map".'});
+    return true;
   }
   async function sculpt(step,signal){
     let complaint='';const talk={};
@@ -967,8 +1115,10 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       const answer=await sculptor.ask(talk.kept&&complaint?complaint.trim():'Subject: '+step.focus+' ('+step.see+'). Sculpt: '+step.form+quick+complaint,{signal,status:status('shape'),effort:'low',talk});
       let raw,broken;rows({row(v){raw=v},bad(error){broken=error}}).write(answer);
       if(!step.form)return; // a photograph came first
+      const none=text(raw?.none,120);
+      if(none&&raw.x===undefined){if(debug)console.log('#'+step.id,'the sculptor declines',step.focus+':',none);step.declined=true;change(step,{form:null});return meanwhile(step)}
       try{if(!raw&&broken)throw Error('it is not valid JSON ('+broken.message+')');change(step,{shape:shape(raw)});return}
-      catch(error){complaint='\nYour previous answer failed: '+error.message+'. Correct it and reply again with the whole JSON object on one line.';if(debug)console.log('shape rejected:',step.focus,error.message)}
+      catch(error){complaint='\nYour previous answer failed: '+error.message+'. Correct it and reply again with the whole JSON object on one line.';if(error.chart&&attempt)step.declined=true;if(debug)console.log('shape rejected:',step.focus,error.message)}
     }
     change(step,{form:null});
   }
@@ -980,8 +1130,10 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const lines=text.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean),words=new Set();
     const walk=(v,f)=>{if(Array.isArray(v)){if(v.length>=2&&Number.isFinite(v[0])&&typeof v[1]==='string')v[1]=f(v[1]);v.forEach(x=>walk(x,f))}else if(v&&typeof v==='object')for(const k of Object.keys(v))if(k==='label'&&typeof v[k]==='string')v[k]=f(v[k]);else walk(v[k],f)};
     walk(lines,w=>{if(w.trim())words.add(w);return w});
-    // built: the language it was made in, if that was kept; otherwise its script tells.
-    const into=languages.streamed(language,pageLanguage),list=[...words].slice(0,40),foreign=(languages.known(built)?built:languages.tongue(list.join(' '),'en'))!==into;
+    // built: the language it was made in, if that was kept; otherwise its words tell. Where they do not, only another script
+    // is foreign for certain; and into a language that nobody knows nothing is translated.
+    const into=spokenCode();if(!into)return text;
+    const list=[...words].slice(0,40),said=list.join(' '),from=languages.known(built)?built:languages.written(said),foreign=from?from!==into:languages.tongue(said,into)!==into;
     if(!foreign||!list.length)return text;
     const key=into+':'+createHash('sha1').update(text).digest('hex');
     if(!spoken.has(key)){
@@ -1001,6 +1153,38 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     for(const l of source.split('\n')){let p;try{p=JSON.parse(l)}catch{continue}if(!p.id)continue;const have=words(p.label+' '+p.id),v=want.filter(w=>have.includes(w)).length+(have.includes(want.at(-1))?.5:0)+(p.label?.1:0);if(v>=1&&v>score){score=v;best=p.id}}
     return best;
   }
+  // ---- Machines still to be built. It takes minutes: a scene that waited for its own stood at the head of the queue, its
+  // name promised by every scene that passed it, until the page gave it up and the build was stopped with it. So the scene
+  // that asks goes on air with its photograph, and the machine, built for the conversation and not for that scene, comes as
+  // a scene of its own. Two are built at a time; a scene that asks for one under way, or for a third, is an ordinary scene.
+  // topic: what the viewer has typed; a new line lets go of the machines that its answer does not ask for (letGo).
+  const builds=[],failed=[];let topic=0;const MOST=2;
+  const underway=()=>builds.map(b=>b.name);
+  function commission(step,want,part){
+    const had=builds.find(b=>workshop.same(b.want,want));
+    if(had){had.topic=topic;had.step=step;return}
+    if(builds.length>=MOST||failed.some(w=>workshop.same(w,want)))return;
+    const one={want,name:want.split(':')[0].trim().slice(0,60),part,step,topic,life:new AbortController()};builds.push(one);
+    if(debug)console.log('#'+step.id,'a machine is built for a scene of its own:',one.name);
+    const over=()=>{const i=builds.indexOf(one);if(i>=0)builds.splice(i,1)};
+    workshop.make(want,{language,...(step.from==='hand'?{order:step.id}:{}),signal:AbortSignal.any([one.life.signal,AbortSignal.timeout(420000)]),onStage:()=>status('shape')('writing',1)}).then(async r=>{
+      if(closed||one.life.signal.aborted)return over();
+      if(!r.approved){over();failed.push(want);if(debug)console.log('machine lost:',one.name,'|',r.note);return tell({kind:'a machine could not be built',what:one.name,detail:'It will not come. Tell how it works with real photographs of its parts, one a step.'})}
+      const ready=await dressed(r,AbortSignal.any([one.life.signal,AbortSignal.timeout(12000)]),part);over();
+      if(closed||one.life.signal.aborted||one.topic!==topic)return;
+      if(steps.some(s=>(s.id>air||s.id===showing||!aired.has(s.id))&&s.machine===r.subject))return;
+      const {spec,mechanism}=ready,told=[...spec.beats.filter(b=>b[2]===mechanism.lead),...spec.beats],say=(told.find(b=>!/\banimat|\bshown\b/i.test(b[1])&&!claim.test(b[1]))||told[0])?.[1];if(!say)return;
+      if(debug)console.log('the machine is here:',one.name);
+      insert({from:'mind',focus:one.name.length<=48?one.name:one.step.focus,say,color:one.step.color,river:one.step.river,...(one.step.world?{world:one.step.world}:{}),mechanism,machine:r.subject,lead:mechanism.lead,source:{title:mechanism.credit,live:true}});
+    },error=>{over();if(!one.life.signal.aborted&&debug)console.log('mechanism:',one.name,error.message)}).catch(error=>{over();if(debug)console.log('mechanism:',one.name,error.message)});
+  }
+  // The answer to a line is written: machines it did not ask for again are let go, unless it was only a wish about the screen.
+  function letGo(wish){for(const b of [...builds])if(wish)b.topic=topic;else if(b.topic!==topic){if(debug)console.log('no longer wanted:',b.name);b.life.abort(Error('The viewer asked for something else'));builds.splice(builds.indexOf(b),1)}}
+  // A built machine as the page gets it: in the viewer's language, with the part the sentence speaks of.
+  async function dressed(r,signal,part){
+    const lead=partOf(r.text,part),own=await localised(r.text,signal,r.language).catch(()=>r.text);let spec;try{spec=kit.read(own);r.text=own}catch{spec=kit.read(r.text)}
+    return {spec,mechanism:{text:r.text,beats:spec.beats,loop:spec.loop,credit:languages.credit(r.credit,pageLanguage),status:r.status,lead}};
+  }
   async function machine(step){
     const life=lives.get(step.id);if(!life)return;
     const r=await workshop.make(step.mech,{language,...(step.from==='hand'?{order:step.id}:{}),signal:AbortSignal.any([life.signal,AbortSignal.timeout(420000)]),onStage:()=>status('shape')('writing',1)});
@@ -1009,9 +1193,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(steps.some(s=>s!==step&&s.machine===r.subject&&Math.abs(s.id-step.id)<(s.lead!==partOf(r.text,step.part)?2:6)))return change(step,{mech:null});
     step.lead=partOf(r.text,step.part);
     step.machine=r.subject;
-    const own=await localised(r.text,AbortSignal.any([life.signal,AbortSignal.timeout(12000)]),r.language).catch(()=>r.text);
-    let spec;try{spec=kit.read(own);r.text=own}catch{spec=kit.read(r.text)}
-    const mechanism={text:r.text,beats:spec.beats,loop:spec.loop,credit:languages.credit(r.credit,pageLanguage),status:r.status,lead:step.lead};
+    const {spec,mechanism}=await dressed(r,AbortSignal.any([life.signal,AbortSignal.timeout(12000)]),step.part);
     // A machine that took longer than its turn comes back as a step of its own: once, and not where a scene still to come has it.
     if(step.id<air&&step.era===era){
       if(steps.some(s=>s!==step&&s.id>air&&(s.machine===r.subject||s.mech&&workshop.same(s.mech,step.mech))))return;
@@ -1028,11 +1210,10 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       const answer=await builder.ask('Build: '+step.build+'\nIt illustrates: '+step.say+'\nLanguage of labels and beats: '+language+complaint,{signal,status:status('shape')});
       let raw;rows({row(v){raw=v}}).write(answer);
       try{
-        const m=model(raw);
-        // Balls on sticks are for atoms and planets only; a machine is built from parts. Planets drawn on paths of their own
-        // (seen from above, then edge-on) have names and no orbits, and are planets all the same.
-        if(!science.test(step.build)&&!m.bodies.some(b=>b.orbit)&&!m.bodies.every(b=>/^[A-Z][a-z]?\d*[+-]?$/.test(b.label||''))){change(step,{build:null,mech:step.build});return machine(step)}
-        change(step,{model:m});return}
+        // Balls on sticks are for atoms and planets only; a machine is built from parts, and is not judged as planets first.
+        const told=(Array.isArray(raw?.bodies)?raw.bodies:[]).filter(Array.isArray);
+        if(told.length&&!science.test(step.build)&&!told.some(b=>b[4]?.around)&&!told.every(b=>symbol(b[1]))){const want=step.build;if(workshop.cached(want)){change(step,{build:null,mech:want});return machine(step)}commission(step,want);return change(step,{build:null})}
+        change(step,{model:model(raw,step.build)});return}
       catch(error){complaint='\nYour previous answer failed: '+error.message+'. Correct it and reply again.';if(debug)console.log('model rejected:',step.focus,'|',error.message)}
     }
     change(step,{build:null});
@@ -1092,7 +1273,9 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   }
   function change(step,patch){
     if(step.host||!lives.has(step.id))return;
-    Object.assign(step,patch);
+    if(patch.photo?.id&&patch.photo.id!==step.photo?.id)unshown[aired.has(step.id)&&step.id!==showing?'add':'delete'](step);
+    if(patch.photo&&step.alone)patch={...patch,alone:null};
+    Object.assign(step,patch);if(patch.done&&!doneAt.has(step))doneAt.set(step,Date.now());
     publish('patch',{id:step.id,patch});if(patch.photo?.film)roll();
     // What the sentence speaks of could not be built: the scene goes before anybody sees it.
     if(['mech','build','solid'].some(k=>patch[k]===null)&&!holding(step)&&claim.test(step.say||'')&&step.id>air&&!aired.has(step.id)&&step.from!=='viewer'&&!awaited(step))return leftOut(step,'its sentence speaks of a model that could not be built');
@@ -1101,10 +1284,23 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // What the page can put on air of a scene. The page leaves out a finished one that has none of it, so it is no scene
   // in reserve either: it is taken back and told, and another is written. Two stay: the one that opens an answer, as its
   // sentence is the answer, and one that has been on the screen.
-  const shows=s=>!!(s.photo||s.shape||s.fig||s.list||s.code||s.model||s.map||s.mechanism||s.solidScene||s.things||s.card||s.place);
+  const shows=s=>!!(s.alone||s.photo||s.shape||s.fig||s.list||s.code||s.model||s.map||s.mechanism||s.solidScene||s.things||s.card||s.place);
+  // No form will come, and the photograph is still being looked for: one of the next two scenes, when it has waited some
+  // seconds more, may go on air with its sentence, and the picture grows into it. An empty screen says less than a sentence.
+  const ALONE=8000;
+  function meanwhile(step){
+    setTimeout(()=>{if(closed||!lives.has(step.id)||step.photo!==undefined||step.held||step.host||shows(step)||aired.has(step.id)||!near().includes(step)||crowded(step))return;
+      if(debug)console.log('#'+step.id,step.focus,'may go on air with its sentence, the photograph is still looked for');change(step,{alone:true})},ALONE).unref?.();
+  }
+  // Whether one of the four scenes before this one is such a sentence too.
+  const crowded=step=>steps.filter(s=>s.id<step.id).slice(-4).some(s=>s.alone);
   let barren=0,rested=0,refilling;
   function finished(step){
     if(shows(step)){barren=0;return}
+    // No photograph, and no form that would be true: it stands on its sentence alone, and the page is told so. At
+    // most one in five scenes, as more would be a page of text.
+    if(step.declined&&!step.form&&step.from!=='viewer'&&(awaited(step)||!crowded(step))){if(debug)console.log('#'+step.id,step.focus,'stands on its sentence alone');change(step,{alone:true});
+      for(const s of steps.filter(s=>s.id>step.id).slice(0,4))if(s.alone&&!aired.has(s.id)&&!awaited(s))leftOut(s,'too many sentences with nothing to show');return}
     if(step.form||step.from==='viewer'||aired.has(step.id)||awaited(step))return;
     leftOut(step,'nothing to show with it: no picture was found and nothing could be made in its place');
   }
@@ -1120,13 +1316,16 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const now=Date.now();if(now-(heard.get(line.kind)??0)<60000)return;heard.set(line.kind,now);
     troubles.push(line);if(troubles.length>5)troubles.shift();
   }
-  const lining=new Set(),linesOf=want=>want.place.toLowerCase()+'|'+want.mode;
+  // lining: cities whose lines a scene waits for. unlined: those scenes; nothing is sculpted for them meanwhile (bare).
+  const unlined=new WeakSet(),lining=new Set(),linesOf=want=>want.place.toLowerCase()+'|'+want.mode;
   // instead: a scene that this one takes the place of, so it is no repeat of it.
   function add(raw,search,own,from,instead){
     const step={id:++serial,era:own,from,see:asWords(raw.see,80),focus:text(raw.focus,48),say:text(raw.say,180),door:text(raw.door,80),
       // A title only: what it is and whose comes separately.
       work:asWords(String(raw.work||'').replace(/\s+[-–—]\s+(?=.*\b(\d{4}|painting|print|drawing|sculpture|by)\b).*$/i,''),110),artist:raw.work?asWords(raw.by,80):undefined,wiki:asWords(raw.wiki,110),color:colourOf(raw.color),river:['silk','vortex','waves','lattice','rings','storm'].includes(raw.river)?raw.river:undefined,build:text(raw.model,600),map:mapOf(raw.map),form:text(raw.form,400),fig:chart(raw.fig,numbers),list:listOf(raw.list),code:codeOf(raw.code),or:asWords(raw.or,60),made:Date.now()};
     step.wiki||=step.work;
+    // It keeps its language: a saved journey and the next start (reserve.js) go by it.
+    const speech=writtenIn(step.say);if(speech)step.language=speech;
     whence(step,raw.from);
     // A network of lines is drawn from the open map: at once when it is known here, after a look-up when not.
     const lined=!raw.place&&!raw.items&&transitOf(raw.transit);
@@ -1143,8 +1342,6 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(items.length)step.things=shown(items);
     // The same request may rightly bring the same place again. A thought may not repeat.
     if(!step.focus||!step.say||!place&&steps.some(s=>s!==instead&&s.say===step.say)){if(debug)console.log(from,'step left out:',!step.focus||!step.say?'no focus or sentence':'said before','|',JSON.stringify(raw).slice(0,200));return}
-    // A sentence that names nothing to show is never thrown away: the points sculpt what it is about.
-    if(!step.see&&!step.work&&!step.things&&!step.fig&&!step.map&&!step.lining&&!step.list&&!step.code&&!graphOf(raw.graph)){step.see=step.focus;step.abstract=true;if(debug)console.log(from,'names nothing to show, it will be sculpted:',step.focus)}
     const twin=!place&&!step.things&&saidAlready(step.say,[...earlier,...steps].slice(-16).filter(s=>s!==instead));
     if(twin){if(debug)console.log(from,'says it again, left out:',step.say,'=',twin.say);return}
     if(raw.fromSource===true&&info&&!raw.fromWeb)step.source={title:hostOf(speaking||info),href:items.length===1?items[0].href:undefined,live:true};
@@ -1161,21 +1358,27 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     step.mech=text(raw.mechanism,600);if(raw.close===true)step.close=true;if(step.mech)step.part=text(raw.part,60);
     if(step.build&&!step.mech&&(device.test(step.build)||!science.test(step.build))){step.mech=step.build;delete step.build}
     if(step.mech){delete step.form;delete step.fig;delete step.build;delete step.close}
+    // A machine that is not there yet is built aside (commission): this scene is told by a photograph of the thing.
+    const unbuiltYet=step.mech&&!step.map&&!step.lining&&!workshop.cached(step.mech)&&{want:step.mech,part:step.part};
+    if(unbuiltYet){delete step.mech;delete step.part;step.see||=step.focus;step.promised=true}
     if(step.map||step.lining){delete step.form;delete step.fig;delete step.build;delete step.mech}
     if(step.build){delete step.form;delete step.fig}
     if(step.fig)delete step.form;
-    if(step.map||step.lining||step.fig||step.mech)delete step.list;if(step.list){delete step.form;delete step.build}
-    if(step.map||step.lining||step.fig||step.mech||step.list)delete step.code;if(step.code){delete step.form;delete step.build}
+    if(step.map||step.lining||step.fig||step.mech||step.promised)delete step.list;if(step.list){delete step.form;delete step.build}
+    if(step.map||step.lining||step.fig||step.mech||step.promised||step.list)delete step.code;if(step.code){delete step.form;delete step.build}
     // A free solid thing stands alone in its step, after a map, a machine, a model of bodies or a work of art.
     // A solid may rebuild the step's own picture: only a step that will have one (see or work) may ask for that.
     {const wish=wishOf(raw.solid);step.solid=wish?.build;if(wish?.of==='picture'&&(step.see&&!step.abstract||step.work))step.solidOf='picture'}
-    if(step.solid&&(step.map||step.lining||step.mech||step.build||step.work&&!step.solidOf))delete step.solid;
+    if(step.solid&&(step.map||step.lining||step.mech||step.promised||step.build||step.work&&!step.solidOf))delete step.solid;
     if(!step.solid)delete step.solidOf;
     if(step.solid){delete step.form;delete step.fig;delete step.list;delete step.code}
     // A drawing of how parts hang together is built here, at once: nobody is asked for it.
     if(!step.map&&!step.lining&&!step.fig&&!step.mech&&!step.list&&!step.code&&!step.build&&!step.solid&&!step.work){const drawn=graphOf(raw.graph);if(drawn){step.model=drawn;delete step.form}}
     // A work of art is its own model: it is shown, and its layers are opened.
     if(step.work){delete step.form;delete step.build;delete step.fig;step.see||=step.work}
+    // A sentence that names nothing to show is never thrown away: the points sculpt what it is about. Known only here, when
+    // what cannot stand together has been taken out: a figure given beside a machine excuses nothing once it is gone.
+    if(!step.see&&!step.things&&!step.fig&&!step.map&&!step.lining&&!step.list&&!step.code&&!step.model&&!place){step.see=step.focus;step.abstract=true;if(debug)console.log(from,'names nothing to show, it will be sculpted:',step.focus)}
     // A curtain stands between two photographs only, never over something built or a work of art.
     const pair=pairOf(raw.versus),dial=dialOf(raw.dial);
     // Both its pictures must show exactly what was asked, at the moment named: nothing near it, nothing broader, no fallback.
@@ -1184,19 +1387,22 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(pair&&!drawnApart&&step.see&&!step.abstract&&!['work','map','fig','list','code','mech','build','solid','model','form','things'].some(k=>step[k])&&!place){step.pair=pair;step.near=step.broad=true;delete step.or}
     if(dial&&!place)step.dial=dial;
     // Footage takes the place of a photograph and of nothing else. Who asked for less motion would see its still: a photograph is better.
-    if(raw.moving===true&&step.see&&!step.abstract&&!step.close&&!place&&!viewerScreen?.lessMotion&&!['work','guest','map','lining','fig','list','code','mech','build','solid','model','form','things','pair'].some(k=>step[k]))step.moving=true;
+    if(raw.moving===true&&step.see&&!step.abstract&&!step.close&&!place&&!viewerScreen?.lessMotion&&!['work','guest','map','lining','fig','list','code','mech','build','solid','model','form','things','pair','promised'].some(k=>step[k]))step.moving=true;
     // A step may wear a look of its own; it ends with the step unless repeated.
     if(raw.look)step.look=looks.forStep(raw.look,look);
     // Inside a place, Hand's colours also adjust the brand, for this source only.
     if(place){const own=step.look&&Object.fromEntries(Object.entries(step.look).filter(([k])=>looks.branding.includes(k)));if(own&&Object.keys(own).length)brand={...brand,...own,from:brand?.from||'the model'};if(brand)step.brand=brand}
+    if(step.form&&unshaped(step))delete step.form;
     const life=new AbortController();
     lives.set(step.id,life);steps.push(step);placed();
     // A list gathers and what comes after it shows. Three in a row show nothing: the writers hear of it, the scenes stay.
     {const last=steps.slice(-3);if(last.length===3&&last.every(s=>s.list&&s.era===own))tell({kind:'lists only',what:step.focus,detail:'Three lists in a row, and nothing was shown between them. Take the rows one at a time now, each as a picture, a close look or something built.'})}
     if(own===opening&&from==='hand')hourly.add(step.id);
+    asking.get(own)?.steps.push(step);if(served){served.written++;if(!served.stayed)served.names.push(step.focus)}
     // A figure from fetched rows carries their credit, whatever else the writer said it rests on.
-    if(step.fig&&proofs.has(raw.fig)){step.source=proofs.get(raw.fig);viewed.set(step,views.get(raw.fig))}
-    publish('step',step);
+    if(step.fig&&proofs.has(raw.fig))step.source=proofs.get(raw.fig);
+    if(step.fig&&views.has(raw.fig))viewed.set(step,views.get(raw.fig));
+    publish('step',step);if(unbuiltYet)commission(step,unbuiltYet.want,unbuiltYet.part);
     if(step.place){
       // Open at the first direction that works, and forget those that do not.
       (async()=>{
@@ -1216,10 +1422,10 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       // The open map may take a minute to tell a network. Until then the step is an ordinary one, with its sentence and its
       // photograph, on air too if its turn comes; the lines take the photograph's place where it stands. Nothing is sculpted
       // for it meanwhile: a form in the place of a scheme would be taken for one.
-      const want=step.lining,view=new AbortController();delete step.lining;step.see||=step.focus;lining.add(linesOf(want));
+      const want=step.lining,view=new AbortController();delete step.lining;step.see||=step.focus;lining.add(linesOf(want));unlined.add(step);
       const seen=illustrate(step,search,AbortSignal.any([life.signal,view.signal,AbortSignal.timeout(60000)])).catch(()=>{});
       networks.network(want.place,{mode:want.mode,signal:life.signal,language}).catch(()=>null).then(async net=>{
-        lining.delete(linesOf(want));if(!lives.has(step.id))return;
+        lining.delete(linesOf(want));unlined.delete(step);if(!lives.has(step.id))return;
         if(net&&step.id>=air){view.abort();change(step,{map:transitData.scheme(net,want),source:linesBy(net),photo:null,done:true});return}
         // Its turn is over: whoever writes next hears that the lines are here, unless a scene shows them already.
         if(net){if(!steps.some(s=>s.map?.transit?.place===net.place))tell({kind:'a network came late',what:want.place,detail:'The lines of "'+want.place+'" are here now: a step with "transit" shows them at once.'})}
@@ -1263,18 +1469,19 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(step.pair&&!sculpted){
       const twin={id:step.id,era:own,from,see:step.pair.see,wiki:step.pair.wiki,focus:step.focus,say:step.say,made:step.made,host:step,near:true,broad:true};whence(twin,step.pair.from);
       const second=illustrate(twin,()=>pictures.search(twin.see,signal,step.id,twin.wiki).catch(()=>[]),signal).catch(error=>{if(debug&&!signal.aborted)console.log('second picture:',twin.see,error.message)});
+      joining.set(step,{twin,second});
       Promise.all([picture,second]).then(()=>{
-        const p=twin.found,first=step.photo;
-        const stands=!!(p&&first&&!first.lent&&!first.logo&&!first.own&&p.id!==first.id);
+        const p=twin.found,first=step.photo,stands=apart(first,p);
         if(debug)console.log('#'+step.id,'curtain',stands?'stands':'is left out ('+(!first?'no first picture':!p?'no second picture':first.lent?'the first is lent':'the same picture')+')',step.pair.see);
         // Then and now was what the viewer asked for: a form sculpted only so that the scene was not empty gives way to it, on air too.
-        if(stands)change(step,{versus:{photo:p,labels:step.pair.labels},photo:{...first,tour:undefined},...(step.insured?{form:null,shape:null}:{})});
+        if(stands&&!step.versus)change(step,{versus:{photo:p,labels:step.pair.labels},photo:{...first,tour:undefined},...(step.insured?{form:null,shape:null}:{})});
+        if(stands)parted(step);
       });
     }
     // No scene goes on air empty. A photograph depends on others; a form does not.
     // If none has come in a few seconds, one is sculpted meanwhile, and what is ready is shown.
-    const empty=()=>lives.has(step.id)&&!['photo','form','shape','work','fig','map','mech','build','solid','things'].some(k=>step[k]);
-    if(!sculpted)setTimeout(()=>{if(!empty())return;
+    const empty=()=>lives.has(step.id)&&!step.held&&!['photo','form','shape','work','fig','map','mech','build','solid','things'].some(k=>step[k]);
+    if(!sculpted)setTimeout(()=>{if(!empty())return;if(unshaped(step))return meanwhile(step);
       step.insured=true;step.form=(step.see||step.focus)+(step.door?', with '+step.door:'')+'. It illustrates: '+step.say;publish('patch',{id:step.id,patch:{form:step.form}});
       if(debug)console.log('#'+step.id,'no photograph yet, sculpting',step.see);
       sculpt(step,AbortSignal.any([life.signal,AbortSignal.timeout(60000)])).catch(()=>change(step,{form:null}));
@@ -1331,7 +1538,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const colours=['#e9a23b','#4fa3e0','#5cc48a','#d9667b','#9a7bea','#3fc1c9'],host=info.host.replace(/^(www|mcp)\./,'');
     const bodies=[['source',host,.34,'#f1ede2',[0,0,0]],...tools.map((t,i)=>['t'+i,t.name.slice(shared).replace(/[_.-]+/g,' '),.15,colours[i%6],{around:'source',r:.95+.42*(i%3),period:9+3*(i%3),tilt:.25+.35*(i%3),phase:i/tools.length*6.28}])];
     const count=info.tools.length;
-    insert({focus:host,say:languages.say(pageLanguage,'connected',{host,count}),color:'#4fa3e0',river:'rings',brief:true,
+    insert({focus:host,say:languages.say(pageLanguage,'connected',{host,count}),language:pageLanguage,color:'#4fa3e0',river:'rings',brief:true,
       model:{...model({loop:16,bodies,links:tools.map((t,i)=>['source','t'+i,1])}),graph:true},source:{title:host,live:true}});
   }
   // A source named by the viewer joins the channel, and both writers learn it.
@@ -1463,13 +1670,16 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     if(was&&step){
       const seconds=(t-watching.at)/1000,need=expected(was)/(Number(look.pace)>0?Number(look.pace):1);
       if(step.era===was.era&&!(step.made>watching.at+need*1000)&&seconds>=1&&seconds<=300){watched.push({seconds,expected:need,acts:watching.acts});if(watched.length>12)watched.shift()}
+      // Held well beyond the time the page gives it, while the next one was ready and the settings did not lie over it; or left before half of it was read.
+      const long=stands(was)/(Number(look.pace)>0?Number(look.pace):1),ready=step.done&&(doneAt.get(step)??0)<=watching.at+long*1000;
+      if(step.era===was.era&&!watching.covered&&seconds<=300)if(ready&&seconds>long*1.5+4)heed(was,'lingered');else if(seconds>=1&&seconds<need*.5&&!watching.acts)heed(was,'hurried');
     }
     watching=step?{step,at:t,acts:0}:null;
   }
   const doings=()=>({...(did.length?{viewerDidLately:did.slice(-8)}:{}),...(basket.length?{viewerHasGathered:basket.map(i=>i.name+' (id '+i.id+')'+(i.count>1?' x '+i.count:''))}:{})});
   // A step that comes from the viewer's own hand needs no model to appear.
   function insert(base){
-    const step={id:++serial,era,from:'viewer',made:Date.now(),photo:null,done:true,...base};
+    const step={id:++serial,era,from:'viewer',made:Date.now(),photo:null,done:true,...base},spoken=step.language||step.say&&writtenIn(step.say);if(spoken)step.language=spoken;
     lives.set(step.id,new AbortController());steps.push(step);publish('step',step);
     return step;
   }
@@ -1478,8 +1688,8 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     const life=writing=new AbortController();
     try{await write(hand,'hand',{...request,...doings(),...viewing(),language,fillCardFirst:true,writeNext:2},own,AbortSignal.any([life.signal,AbortSignal.timeout(30000)]),step)}
     catch(error){if(debug&&own===era)console.log('card:',error.message)}
-    if(own!==era)return;
-    change(step,{card:{...step.card,ready:true}});
+    // Broken off (the tab was hidden, or they went on): nobody writes on this card any more, and what is on it stands.
+    change(step,{card:{...step.card,ready:true}});if(own!==era)return;
     writing=null;await feed({viewer:'is looking at '+step.focus});
   }
   // The full record, if the source has an operation that reads one by its id.
@@ -1496,15 +1706,16 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   async function open(id,thing){
     const step=steps.find(s=>s.id===id),item=step?.things?.find(t=>t.id===thing)||basket.find(t=>t.id===thing);
     if(!item)return false;
-    const own=turn(),card=insert({focus:item.name,say:item.name,things:[item],card:{of:item.id,item,facts:[],actions:[]},...(brand&&{brand}),source:info&&{title:info.host.replace(/^(www|mcp)\./,''),href:item.href,live:true}});
+    const own=turn();veiled.add(own);const card=insert({focus:item.name,say:item.name,things:[item],card:{of:item.id,item,facts:[],actions:[]},...(brand&&{brand}),source:info&&{title:info.host.replace(/^(www|mcp)\./,''),href:item.href,live:true}});
     note('opened "'+item.name+'"');
     const record=await recordOf(item.id)||shelf.get(String(item.id))?.record;
     if(own===era)enrich(card,own,{viewerOpened:{id:item.id,name:item.name},fullRecord:record?digest(record,7000):'not available'});
+    else change(card,{card:{...card.card,ready:true}});
     return true;
   }
   function openBasket(){
     if(!basket.length)return false;
-    const own=turn(),step=insert({focus:'basket',say:'',things:basket.slice(0,9),card:{basket:true,orders:[...joined.values()].some(j=>j.info.orders)||!!info?.orders,facts:[],actions:[]},...(brand&&{brand})});
+    const own=turn();veiled.add(own);const step=insert({focus:'basket',say:'',things:basket.slice(0,9),card:{basket:true,orders:[...joined.values()].some(j=>j.info.orders)||!!info?.orders,facts:[],actions:[]},...(brand&&{brand})});
     note('opened the basket');
     // Things gathered in an earlier run have lost their pictures. Find them again.
     const lost=step.things.filter(t=>!t.plain&&(!t.picture||!pictures.address(t.picture)));
@@ -1532,7 +1743,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   // brought: the viewer's own picture, already on air (into), and its file for the writer to see (image).
   // dialled: the scene whose dial the viewer has just set; the answer may land on it in place.
   async function write(role,who,request,own,signal,target,brought,dialled,began){
-    let from,search,count=0,need,ground=request.pageRead?.ground,credit,opening=false,mustSpeak=false,put=null;if(who==='hand')wanted=null;
+    let from,search,count=0,sky=false,need,ground=request.pageRead?.ground,credit,opening=false,mustSpeak=false,put=null;if(who==='hand')wanted=null;
     // A scene has come: the viewer's line is answered.
     const landed=()=>{if(unanswered?.era===own)unanswered=null;else if(unanswered?.earlier?.era===own)unanswered.earlier=null};
     // mine: rows fetched for this answer. waiting: a line whose figure was refused, held back until its writer has mended it.
@@ -1566,7 +1777,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         if((raw.sources!==undefined||raw.source!==undefined)&&!raw.focus&&!raw.say){try{if(raw.source!==undefined)pointedTo(raw.source);const did=steer.steer(raw);pictures.steer?.(steer.ranked());if(debug)console.log('sources:',did)}catch(error){if(debug)console.log('sources refused:',error.message)}return}
         if(raw.need){if(source&&typeof raw.need.tool==='string'||['read','search','works','sources','weather','transit','data','facts','places'].some(k=>typeof raw.need[k]==='string')||raw.need.extensions!==undefined){if(mustSpeak&&!count)put=raw.need;else need=raw.need}return}
         // What the viewer wants, put into words once and kept for everybody.
-        if(typeof raw.wants==='string'&&!raw.focus){if(who==='hand'){wants=text(raw.wants,320);if(debug)console.log('understood:',wants);
+        if(typeof raw.wants==='string'&&!raw.focus){if(who==='hand'){wants=text(raw.wants,320);if(asking.has(own))asking.get(own).subject=text(raw.subject,48);if(debug)console.log('understood:',wants);
           // The answer takes a while; its picture need not wait for it.
           const see=asWords(raw.see,80);
           if(see&&pictures.file)pictures.search(see,AbortSignal.any([signal,AbortSignal.timeout(30000)]),-1).then(l=>Promise.all(l.slice(0,3).map(p=>pictures.file(p).then(()=>{if(own===era&&!nearby.some(o=>o.id===p.id))nearby.push(p)})))).catch(()=>{})}return}
@@ -1576,16 +1787,17 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         // shown: its line is held back and the writer is told why, once an answer; if that does not mend it, it goes on bare.
         if(raw.fig&&(raw.focus||raw.say)){
           // What the viewer has just asked for may be shown again; within one flow of thought a figure is not drawn twice in five scenes.
-          const p=proved(raw,mine,steps.slice(-5).filter(s=>s!==dialled?.step&&(who!=='hand'||s.era===own)));
+          // What was measured has a unit: a forecast's figure without one (5.8 of what?) goes back once, like a wrong number.
+          const p=sky&&!mine.length&&typeof raw.fig==='object'&&!numbers.has(raw.fig.data)&&!text(raw.fig.unit,24)?{unit:true,refused:'the figure has no "unit"'}:proved(raw,mine,steps.slice(-5).filter(s=>s!==dialled?.step&&(who!=='hand'||s.era===own)));
           if(p.refused){
             if(debug)console.log('figure refused:',raw.focus||'','|',p.refused);
-            if(!mended){mended=true;waiting={raw,why:p.refused,repeat:p.repeat};return}
+            if(!mended){mended=true;waiting={raw,why:p.refused,repeat:p.repeat,unit:p.unit};return}
             const {fig,...bare}=raw;raw=bare;
           }else raw=p.raw;
         }
         // So with a sentence about a model or a cutaway in a scene that has none: it is held back and its writer told once an
         // answer; one that still says so is left out. The first scene of an answer is let through, as silence is worse.
-        if(raw.focus&&raw.say&&!raw.place&&!raw.items&&claim.test(raw.say)&&!['mechanism','model','solid','form','graph'].some(k=>raw[k])&&!(raw.inPlace===true&&dialled)&&!brought){
+        if(raw.focus&&raw.say&&!raw.place&&!raw.items&&claim.test(raw.say)&&!['model','solid','form','graph'].some(k=>raw[k])&&!(raw.mechanism&&workshop.cached(String(raw.mechanism)))&&!(raw.inPlace===true&&dialled)&&!brought){
           if(debug)console.log('sentence refused:',raw.say);
           if(!mended){mended=true;waiting={raw,claim:true};return}
           if(waiting?.told)waiting=null;
@@ -1608,6 +1820,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         else if(step&&credit&&!step.source)change(step,{source:credit});
         // An answer with a scene in it was no mere wish about the screen: what waited aside is let go now, not when the
         // whole answer is written, so that it asks no more searches and looks for nobody.
+        if(step&&sky)weathered.add(step.id);
         if(step){landed();if(who==='hand'&&!count){release();began?.()}count++;untold.push({by:who,...brief(step)})}
       },
       // One that could be read and still failed here is a fault of this program: the stream goes on, and the writers hear of it.
@@ -1615,10 +1828,10 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     },reader=rows(taken);
     async function mend(){
       if(!waiting||own!==era)return;
-      const {raw:{fig,...bare},why,repeat}=waiting,held=waiting;held.told=true;
-      if(held.claim)try{await role.ask(JSON.stringify({sentenceRefused:{focus:bare.focus,say:bare.say},note:'This step is not on the screen yet: its sentence speaks of a model, a cutaway or an animation, and the step has none. Write this one step again, whole, with a sentence about the thing itself, or with the mechanism, model or solid it speaks of.',language,writeNext:1}),{signal,text:reader.write,status:status(who),...care});reader.end();return}
+      const {raw:{fig,...bare},why,repeat,unit}=waiting,held=waiting;held.told=true;
+      if(held.claim)try{await role.ask(JSON.stringify({sentenceRefused:{focus:bare.focus,say:bare.say},note:'This step is not on the screen yet: its sentence speaks of a model, a cutaway or an animation, and the step has none. Write this one step again, whole, with a sentence about the thing itself, or with the model or solid it speaks of. A mechanism that machinesReady does not list is still to be built and comes later as a scene of its own: with it, too, the sentence is about the thing.',language,writeNext:1}),{signal,text:reader.write,status:status(who),...care});reader.end();return}
       finally{if(waiting===held&&own===era){waiting=null;taken.row(held.raw)}}
-      try{await role.ask(JSON.stringify({figureRefused:{focus:bare.focus,why},note:repeat?'This step is not on the screen yet: its figure repeats one. Write this one step again, whole, with another part of the rows (other names, other years) or another kind of view if that tells something new, or without a figure.':'This step is not on the screen yet: its figure carries a number that was not fetched. Write this one step again, whole, with only numbers of the rows ("data" and no items puts them in for you), or without the figure and without that number.',language,writeNext:1}),{signal,text:reader.write,status:status(who),...care});reader.end()}
+      try{await role.ask(JSON.stringify({figureRefused:{focus:bare.focus,why},note:repeat?'This step is not on the screen yet: its figure repeats one. Write this one step again, whole, with another part of the rows (other names, other years) or another kind of view if that tells something new, or without a figure.':unit?'This step is not on the screen yet: its figure does not say in what its numbers are. Write this one step again, whole, with "unit" in the figure ("m/s", "%", "mm"), and with the amounts its sentence speaks about.':'This step is not on the screen yet: its figure carries a number that was not fetched. Write this one step again, whole, with only numbers of the rows ("data" and no items puts them in for you), or without the figure and without that number.',language,writeNext:1}),{signal,text:reader.write,status:status(who),...care});reader.end()}
       finally{if(waiting===held&&own===era){waiting=null;taken.row(bare)}}
     }
     await role.ask(brought?.image?[{type:'text',text:JSON.stringify(request)},{type:'localImage',path:brought.image}]:JSON.stringify(request),{signal,text:reader.write,status:status(who),...care});
@@ -1631,15 +1844,16 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       try{
         if(asked.tool){
           status('source')('asked',0);
-          const of=offering(asked.tool);if(!of)throw Error('No joined source offers "'+String(asked.tool).slice(0,60)+'"');
+          const of=offering(asked.tool);if(!of)throw Error('No joined source offers "'+String(asked.tool).slice(0,60)+'"');veiled.add(own);
           const result=await of.source.call(asked.tool,asked.args,signal);from=of.info;
           for(const thing of thingsOf(result,of))shelf.set(thing.id,thing);
           while(shelf.size>200)shelf.delete(shelf.keys().next().value);
           answer=digest(result);ground=undefined;
-          // Addresses in a source's answer are links it gave: the writer may have them read.
-          for(const [u] of [...(JSON.stringify(result)||'').matchAll(/https:\/\/[^\s"'<>\\]{4,400}/g)].slice(0,200))sight(u.replace(/[.,;:!?)\]]+$/,''));
+          // Addresses in a source's answer are links it gave: the writer may have them read, but not those it sent itself.
+          const echoed=echoOf(asked.args);
+          for(const u of [...(JSON.stringify(result)||'').matchAll(/https:\/\/[^\s"'<>\\]{4,400}/g)].slice(0,200).map(([u])=>ended(u)).filter(u=>!echoed(u)))sight(u);
           status('source')('writing',answer.length);
-        }else{answer=await look4(asked,signal);if(answer.table)mine.push(answer.table);ground=answer.ground||ground;credit=answer.credit||credit}
+        }else{if(typeof asked.weather==='string')sky=true;answer=await look4(asked,signal);if(answer.table)mine.push(answer.table);ground=answer.ground||ground;credit=answer.credit||credit}
         if(debug)console.log('need',JSON.stringify(asked).slice(0,170),'->',JSON.stringify(answer).length,'characters');
       }catch(error){answer='This did not work: '+error.message+'. Try another way or continue without it.';if(debug)console.log('need',JSON.stringify(asked).slice(0,170),'|',error.message)}
       finally{if(asked.tool)status('source')('idle',0)}
@@ -1652,7 +1866,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       reader.end();await mend();
       if(own===era&&mustSpeak&&!count&&put){
         if(debug)console.log(who,'looked further without a word: asked to speak first');
-        put=null;await role.ask(JSON.stringify({note:'You wrote no step. Write one step now from what you have already read, then put your need line again.',language,writeNext:2}),{signal,text:reader.write,status:status(who),...care});reader.end();
+        put=null;await role.ask(JSON.stringify({note:'You wrote no step. Write one step now from what you have already read, then put your need line again.',language,writeNext:2}),{signal,text:reader.write,status:status(who),...care});reader.end();await mend();
         // Whoever still will not speak is not kept from looking: silence must not last for ever either.
         if(!count&&put)need=put;
       }
@@ -1685,9 +1899,11 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       const artist=steps.slice(-5).findLast(s=>s.artist)?.artist,asked=artist&&oeuvreOf(artist),works=asked?await Promise.race([asked.list,new Promise(r=>setTimeout(r,Math.max(0,asked.at+4000-Date.now()),[]).unref())]):[],had=new Set(steps.map(s=>s.work).filter(Boolean));
       turn.signal.throwIfAborted();
       marks=pointed.splice(0);told=troubles.splice(0);
+      // A mark is the viewer's own word on where to look: it outranks the count.
+      if(marks.length)served=null;const cares=caring('mind');
       const made=await write(mind,'mind',{...(extra||{viewer:'silent, keeps watching'}),...context(mind),
         language,alreadyWritten:known.filter(k=>k.by!=='mind').map(({focus,say})=>({focus,say})),
-        onScreenNow:now&&brief(now),...(marks.length?{viewerMarked:marks}:{}),...(told.length?{viewerTrouble:told}:{}),machinesReady:workshop.ready(),...(works.length?{artist,worksWithPictures:works.map(a=>a.title).filter(t=>!had.has(t))}:{}),...doings(),...viewing(),...branded(),writeNext:batch},own,AbortSignal.any([turn.signal,AbortSignal.timeout(90000)]));
+        onScreenNow:now&&brief(now),...(marks.length?{viewerMarked:marks}:{}),...(told.length?{viewerTrouble:told}:{}),machinesReady:workshop.ready(),...(builds.length?{machinesBuilding:underway()}:{}),...(works.length?{artist,worksWithPictures:works.map(a=>a.title).filter(t=>!had.has(t))}:{}),...doings(),...viewing(),...cares,...branded(),writeNext:portion()},own,AbortSignal.any([turn.signal,AbortSignal.timeout(90000)]));
       untold=untold.filter(k=>k.by!=='mind');
       misses=made?0:misses+1;if(made)waited=false;
       if(line&&unanswered?.era===own)unanswered=null;
@@ -1723,8 +1939,11 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
   const ticket=(lead=true)=>{const n=++acts;if(lead)leading=n;return {late:()=>n<leading}};
   // What has been on the screen. The page may let a ready scene pass one that is not: the later number does not mean that
   // the earlier one was seen. What the viewer speaks of was seen, also if the page's word about it is still on its way.
+  // The language a seen scene is saved with: its own, not that of the page around it; the page's only where nothing is said.
+  const toldIn=s=>{const l=s.language||(s.say?languages.written(s.say,heardIn.get(s.id)):heardIn.get(s.id));return l?{language:l}:{}};
   const aired=new Set(),standing=id=>{if(steps.some(s=>s.id===id)){aired.add(id);air=Math.max(air,id)}};
   function turn(hold){
+    weigh(era);asking.delete(era);
     leading=++acts;unanswered=null;rested=0;
     nearby=nearby.slice(-4);
     era++;for(const w of [writing,answering])w?.abort(Error('The viewer spoke'));writing=answering=null;clearTimeout(retry);misses=0;waited=true;
@@ -1746,21 +1965,27 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     // They have gone (disconnect): it is asked when they are back (connect).
     if(keeps&&away){unanswered={again,earlier,fresh};return}
     standing(request.at);
-    const own=fresh?turn(true):era;
+    const own=fresh?turn(true):era;if(request.typed)topic++;
     // One era has one answer: whoever writes in it already stops.
     if(!fresh){clearTimeout(retry);for(const w of [writing,answering])w?.abort(Error('The viewer spoke'))}
     const life=writing=answering=new AbortController();unanswered=keeps?{again,earlier,fresh,era:own}:null;
     if(request.typed)question(own,request.typed);if(request.opens)opening=own;
     const at=steps.find(s=>s.id===(request.at??air));
+    // What grows out of something of theirs stays theirs; a line typed beside it may be about anything else.
+    if(request.hidden||(request.typed?theirs(at):veil(at)))veiled.add(own);
+    const kind=request.typed?'typed':!request.dialled&&(request.said.viewerPressed||request.said.viewerPointsAt)?'pressed':undefined;
+    if(kind)asking.set(own,{kind,steps:[]});
     const words=request.said.viewerSays||request.said.viewerPressed&&'(pressed "'+request.said.viewerPressed+'")'||request.said.viewerPointsAt&&'(pointed at '+request.said.viewerPointsAt+')'||request.said.viewerShows&&'(showed a picture of their own)'||request.said.viewerSet&&'(set '+request.said.viewerSet.name+' to '+request.said.viewerSet.value+')';
     // Asked once more, it is still one line of the conversation.
     if(request.heard){const n=asked.lastIndexOf(cut(words||'',240));if(n>=0)asked.splice(n,1)}request.heard=true;
     const before=context(hand);heardFrom(words);
-    const ask={...request.said,onScreenWhenTheySpoke:at&&brief(at),...doings(),...viewing()};
+    if(keeps)served=null;
+    const ask={...request.said,onScreenWhenTheySpoke:at&&brief(at),...doings(),...viewing(),...caring('hand')};
     let made=0,going=false,soon;
     // Hand has already done what was asked. Mind only thinks on from there.
     const goOn=()=>{
-      const {ask:done,...rest}=ask;
+      // What they care about is told as it stands when Mind is asked (feed), not as it stood for Hand.
+      const {ask:done,viewerInterests,...rest}=ask;
       // Mind never sees what was attached for Hand: it is told what is on the screen instead.
       if(rest.viewerShows)rest.viewerShows='a picture of their own. It is on the screen now, and what it shows has been said (see toldSoFar). Go on from it to related scenes; do not describe it again.';
       return feed(done?{...rest,alreadyDone:done+' Do not build it again.'}:rest,true);
@@ -1771,10 +1996,11 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(debug)console.log('mind starts while hand is at work');
       going=true;writing=null;goOn();
     },patience);soon.unref?.()};
-    try{made=await write(hand,'hand',{...before,...ask,screenNow:screen(),machinesReady:workshop.ready(),...branded(),writeNext:2},own,AbortSignal.any([life.signal,AbortSignal.timeout(75000)]),undefined,request.brought,request.dialled,began)}
+    try{made=await write(hand,'hand',{...before,...ask,screenNow:screen(),machinesReady:workshop.ready(),...(builds.length?{machinesBuilding:underway()}:{}),...branded(),writeNext:2},own,AbortSignal.any([life.signal,AbortSignal.timeout(75000)]),undefined,request.brought,request.dialled,began)}
     catch(error){if(debug&&own===era)console.log('hand:',error.message)}
     finally{clearTimeout(soon);if(answering===life)answering=null}
     if(own!==era)return;
+    weigh(own);if(request.typed)letGo(looked===own&&!made);
     // Hand wants a source from the register opened: it joins, shows itself, and Hand goes on with it.
     if(wanted){
       const url=wanted,again={viewerPressed:request.said.viewerPressed,theyAskedBefore:wants||undefined,language};wanted=null;
@@ -1782,7 +2008,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       try{again.liveSourceConnected=await connect(url);again.ask=openIt;if(!mine.late())try{reveal()}catch(error){if(debug)console.log('reveal:',error.message)}}
       catch(error){if(debug)console.log('join:',error.message);again.note='The source at '+url.slice(0,90)+' did not open: '+error.message+'. Say so in a few words, then help in another way.'}
       if(mine.late())return;prepared(held);
-      return answer({said:again,at:air,typed:request.typed},!again.liveSourceConnected);
+      return answer({said:again,at:air,typed:request.typed,hidden:true},!again.liveSourceConnected);
     }
     // Mind is at work already.
     if(going)return;
@@ -1800,13 +2026,13 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       return earlier?earlier.again():feed();
     }
     release();
-    await goOn();
+    await goOn();weigh(own);
   }
   return {
     say:async function say(input,at){
       if(debug)console.log('viewer says:',input.slice(0,160));
       let revealed=false;
-      const said={viewerSays:input,language:'the language of viewerSays'},address=addressesIn(input)[0],again=()=>say(input,at);
+      const said={viewerSays:input,language:'the language of viewerSays'},all=addressesIn(input),address=all[0],hidden=all.some(Boolean),again=()=>say(input,at);
       standing(at);let mine=ticket(),held=preparing(again);
       try{
         if(address&&/mcp|\bsse\b/i.test(address)){
@@ -1830,7 +2056,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         // The viewer has said or done something newer meanwhile: that is answered, and this gives way.
         if(mine.late())return;prepared(held);
         language='the one the viewer wrote in: "'+cut(said.viewerSays,60)+'"';
-        await answer({said,at,typed:input},!revealed);
+        await answer({said,at,typed:input,hidden},!revealed);
       }catch{prepared(held)}
     },
     // The viewer brings a picture of their own, with the words in their line, if any. It is the viewer speaking: what
@@ -1842,14 +2068,14 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(debug)console.log('viewer shows a picture of their own'+(words?': '+words.slice(0,160):''));
       let held;
       try{
-        turn();let mine=ticket();
+        veiled.add(turn());let mine=ticket();
         const step=insert({focus:'',say:words,photo:{id:picture,own:true}});
         const ask=async()=>{
         const p=pictures.address?.(picture),file=p&&await Promise.resolve(pictures.file(p)).catch(()=>null);
         if(mine.late())return;prepared(held);
         if(words)language='the one the viewer wrote in: "'+cut(words,60)+'"';
         const said={viewerShows:file?'a picture of their own (attached)':'a picture of their own, which could not be read',...(words?{viewerSays:words}:{}),language:words?'the language of viewerSays':language};
-        await answer({said,at:Number.isSafeInteger(at)?at:undefined,typed:words||undefined,brought:{into:step,image:file||undefined}},false);
+        await answer({said,at:Number.isSafeInteger(at)?at:undefined,typed:words||undefined,hidden:true,brought:{into:step,image:file||undefined}},false);
         };
         held=preparing(()=>{mine=ticket();return ask()});await ask();
       }catch(error){prepared(held);if(debug)console.log('show:',error.message)}
@@ -1927,6 +2153,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         if(!name&&step?.photo&&at)name=await nameAt(step,at);
         if(!name)return {};
         note('double-clicked "'+name+'" as interesting'+(step?' in "'+(step.focus||'')+'"':''));
+        heed(step,'pressed',text(what,80));
         pointed.push({what:name,...(context&&context!==name?{around:context}:{}),...(text(where,30)?{where:text(where,30)}:{}),...(step?{onStep:brief(step)}:{})});
         if(pointed.length>4)pointed.shift();
         feed({viewer:'double-clicked something to mark it as interesting'});
@@ -1937,7 +2164,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         const d=step?.dial;if(!d||!lives.has(step.id))return {};
         const v=d.stops?Number.isInteger(index)&&index>=0&&index<d.stops.length?index:undefined:Number.isFinite(index)?settle(d,index):undefined;
         if(v===undefined)return {};
-        change(step,{dial:{...d,at:v}});
+        change(step,{dial:{...d,at:v}});heed(step,'pressed');
         const value=d.stops?d.stops[v]:v;note('set "'+d.name+'" to '+valueOf(step.dial)+' on '+(step.focus||''));
         answer({said:{viewerSet:{name:d.name,value,...(d.unit?{unit:d.unit}:{})},question:d.ask,on:brief(step),language},at:id,dialled:{step}}).catch(()=>{});
         return {ok:true};
@@ -1950,7 +2177,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
         return {ok:true};
       }
       if(kind==='into'){
-        note('zoomed right into "'+(step?.focus||'it')+'"');
+        note('zoomed right into "'+(step?.focus||'it')+'"');heed(step,'zoomed');
         if(step?.card?.of)answer({said:{viewerZoomsInto:name||step.focus,recordInTheLiveSource:step.card.of,meaning:'They want to be inside it: what it is made of, how it is built, at a smaller scale.',language},at:id}).catch(()=>{});
         // Zooming into a machine, a model or a sculpted form is looking closely at
         // what is under the fingers: that part, nearer, and how it works.
@@ -1988,7 +2215,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       // A close view is cut from a still, and a film has none that is the moment they saw: they are answered with words and scenes.
       const seen=into&&crop&&step?.photo&&!step.photo.logo&&!step.photo.film&&!step.card&&!step.place&&regionOf(step,crop);
       if(seen&&lives.has(step.id)){
-        const own=turn();if(own!==era)return;
+        const own=turn();if(own!==era)return;heed(step,'zoomed');
         const {marks,tour,part,core,door,...photo}=step.photo;
         const detail=insert({focus:'',say:'',see:step.see,work:step.work,artist:step.artist,world:step.world,river:step.river,look:step.look,close:true,detail:true,source:step.source,photo:{...photo,crop:seen}});
         details.set(step.id,detail.id);if(details.size>40)details.delete(details.keys().next().value);
@@ -2006,7 +2233,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       const near=into&&step?.photo&&!step.photo.logo&&!step.photo.film&&!step.card&&!step.place&&await detailAt(step,at).catch(()=>null);
       if(mine.late())return;
       if(near&&lives.has(step.id)){
-        const own=turn();if(own!==era)return;
+        const own=turn();if(own!==era)return;heed(step,'zoomed');
         const {marks,tour,part,core,door,...photo}=step.photo;
         const detail=insert({focus:near.name,say:near.say,see:step.see,work:step.work,artist:step.artist,world:step.world,river:step.river,look:step.look,close:true,detail:true,source:step.source,photo:{...photo,crop:near.crop}});
         details.set(step.id,detail.id);if(details.size>40)details.delete(details.keys().next().value);
@@ -2018,7 +2245,7 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       // They have typed or pressed something since: that is what they wait for.
       if(mine.late())return;
       if(name){
-        note((into?'zoomed into ':'pointed at ')+name+' in '+step.focus);
+        note((into?'zoomed into ':'pointed at ')+name+' in '+step.focus);if(into)heed(step,'zoomed');
         answer({said:into?{viewerZoomsInto:name,meaning:'Go inside it, at a smaller scale.',language}:{viewerPointsAt:name,language},at:id}).catch(()=>{});
       }
       return name;
@@ -2031,11 +2258,11 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       // aside as unseen was on the screen after all.
       const back=aside.find(s=>s.id===id);if(back){aside=aside.filter(s=>s!==back);steps=[...steps,back].sort((a,b)=>a.id-b.id)}
       if(!steps.some(s=>s.id===id))return;
-      // A scene is remembered in the language it was seen in.
+      // What the page around it spoke; a scene without a sentence is saved with that (toldIn).
       if(languages.known(language)){paged(language);heardIn.set(id,language);if(heardIn.size>100)heardIn.delete(heardIn.keys().next().value)}
       // What has been on the screen is remembered as it stood when it left, in order: a journey can be saved from it.
       if(id!==showing)watch(steps.find(s=>s.id===id));
-      if(id!==showing){const was=steps.find(s=>s.id===showing);if(was&&!was.card)seen.push({...JSON.parse(JSON.stringify(was)),...(heardIn.has(was.id)?{language:heardIn.get(was.id)}:{})});while(seen.length>60)seen.shift();showing=id}
+      if(id!==showing){const was=steps.find(s=>s.id===showing);if(was&&!was.card)seen.push({...JSON.parse(JSON.stringify(was)),...toldIn(was)});while(seen.length>60)seen.shift();showing=id}
       air=Math.max(air,id);aired.add(id);placed();
       // Keep a short past for the way back; release the rest. Whoever walks in
       // and out of a place must find it alive, however much was opened there.
@@ -2054,11 +2281,17 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
       if(!steps.length)answer({said:{viewer:'has just opened the channel and has said nothing yet',language,
         localTime:new Date().toLocaleString('en-GB',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}),
         ask:'Open with one concrete, sensuous thing that fits this hour and season, and let the thought grow from there.'},opens:true}).catch(()=>{});
+      // They left during a rest (leftOut), and disconnect() stopped its clock: what is left of it is waited out, then it goes on.
+      else if(Date.now()<rested-20){clearTimeout(refilling);refilling=setTimeout(()=>feed(),rested-Date.now());refilling.unref?.()}
       else feed();
     },
     // Nobody is watching: nothing is written and nothing is spent.
     // The page has measured the viewer's screen again: the writers hear it at their next ask.
     viewer(raw){viewerScreen=screenOf(raw)??viewerScreen},
+    // The settings lie over the scene, which stands still beneath them: how long says nothing.
+    covered(){if(watching)watching.covered=true},
+    // The page's language was chosen in the settings: the next ask of any writer is in it, unless a line of the viewer's rules.
+    speak(to){paged(to)},
     disconnect(){watching=null;online=false;away=true;clearTimeout(retry);clearTimeout(rethink);clearTimeout(refilling);era++;if(!unanswered)release();for(const w of [writing,answering])w?.abort(Error('Nobody is watching'));writing=answering=null},
     // What the last run left (reserve.js): scenes nobody has seen, shown first, and the last ones seen, as words only.
     restore({ahead:kept=[],seen:told=[]}){
@@ -2080,12 +2313,12 @@ function channel({models,pictures,publish,source,info,debug=false,reserve=5,batc
     // Everything seen so far in this run, oldest first, the scene on the screen included.
     journey(){
       const now=steps.find(s=>s.id===showing),told=new Set();
-      return [...seen,...(now&&!now.card?[{...JSON.parse(JSON.stringify(now)),...(heardIn.has(now.id)?{language:heardIn.get(now.id)}:{})}]:[])].map(s=>{if(told.has(s.era)||!questions.get(s.era))return s;told.add(s.era);return {...s,question:questions.get(s.era)}});
+      return [...seen,...(now&&!now.card?[{...JSON.parse(JSON.stringify(now)),...toldIn(now)}]:[])].map(s=>{if(told.has(s.era)||!questions.get(s.era))return s;told.add(s.era);return {...s,question:questions.get(s.era)}});
     },
     // The owner's own settings: how the screen looks, and who writes.
     relook(raw){const patch=looks.lookOf(raw);if(patch)relook(patch,'viewer');return look},
     retune(){for(const r of hired)r.retune?.();hired.delete(mind);hired.delete(hand);cast();mind.warm?.();hand.warm?.();if(debug)console.log('models:',names.mind||names.hand||'default','/',names.eye||'default')},
-    close(){online=false;closed=true;clearTimeout(retry);clearTimeout(rethink);clearTimeout(refilling);for(const w of [writing,answering])w?.abort(Error('Closed'));for(const l of lives.values())l.abort();models.close()}
+    close(){weigh(era);online=false;closed=true;for(const b of builds)b.life.abort(Error('Closed'));clearTimeout(retry);clearTimeout(rethink);clearTimeout(refilling);for(const w of [writing,answering])w?.abort(Error('Closed'));for(const l of lives.values())l.abort();models.close()}
   };
 }
 export {channel,figure,chart,framesOf,worldOf,skyOf,pairOf,dialOf,placeOf,pagePlace,codeOf,graphOf,cardOf,listOf,transitOf};

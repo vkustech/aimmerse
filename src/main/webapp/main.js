@@ -226,7 +226,22 @@
     for(let s=0;s<w*h;s++){if(seen[s]||!on(s))continue;let n=0;const stack=[s];seen[s]=1;
       while(stack.length){const i=stack.pop(),q=i%w;n++;for(const j of [q>0?i-1:-1,q<w-1?i+1:-1,i-w,i+w])if(j>=0&&j<w*h&&!seen[j]&&on(j)){seen[j]=1;stack.push(j)}}
       largest=Math.max(largest,n);all+=n}
-    return area>0&&(edge*edge/(4*Math.PI*area)>9||side>.25||cut/(2*h+w)>.12||largest<all*.8);
+    return area>0&&(edge*edge/(4*Math.PI*area)>9||side>.18||cut/(2*h+w)>.09||largest<all*.8||ragged(mask));
+  }
+  // Nor one whose edge runs in and out all along (leaves before a body, a torn fur, spray): its length is measured once as
+  // it is and once a little smoothed, on a copy where the thing is always the same size. A clean outline loses next to
+  // nothing by that, a ragged one a twentieth and more.
+  function ragged(mask){
+    const a=new OffscreenCanvas(96,96).getContext('2d',{willReadFrequently:true});a.drawImage(mask,0,0,96,96);const m=a.getImageData(0,0,96,96).data;let x0=96,x1=-1,y0=96,y1=-1;
+    for(let i=0;i<96*96;i++)if(m[i*4]>128){const q=i%96,r=i/96|0;x0=Math.min(x0,q);x1=Math.max(x1,q);y0=Math.min(y0,r);y1=Math.max(y1,r)}if(x1<0)return false;
+    const X=(x0-1)/96*mask.width,Y=(y0-1)/96*mask.height,w=(x1-x0+3)/96*mask.width,h=(y1-y0+3)/96*mask.height,k=300/Math.max(w,h),N=340;
+    const flat=()=>{const x=new OffscreenCanvas(N,N).getContext('2d',{willReadFrequently:true});x.fillStyle='#000';x.fillRect(0,0,N,N);x.imageSmoothingQuality='high';return x},x=flat();x.drawImage(mask,X,Y,w,h,20,20,w*k,h*k);
+    // The largest piece alone: scraps beside it are dropped anyway (scene.js) and say nothing about its edge.
+    const px=x.getImageData(0,0,N,N),d=px.data,seen=new Uint8Array(N*N);let best=[];
+    for(let s=0;s<N*N;s++){if(seen[s]||d[s*4]<=128)continue;const all=[s];seen[s]=1;for(let n=0;n<all.length;n++){const i=all[n];for(const j of [i-1,i+1,i-N,i+N])if(!seen[j]&&d[j*4]>128){seen[j]=1;all.push(j)}}if(all.length>best.length)best=all}
+    d.fill(0);for(const i of best)d[i*4]=255;for(let i=3;i<d.length;i+=4)d[i]=255;x.putImageData(px,0,0);
+    const long=x=>{const d=x.getImageData(0,0,N,N).data,on=(q,r)=>d[(r*N+q)*4]>128;let s=0,t=0;for(let r=0;r<N-1;r++)for(let q=0;q<N-1;q++){const v=on(q,r),e=on(q+1,r),f=on(q,r+1);s+=(v!==e)+(v!==f);t+=(v!==on(q+1,r+1))+(e!==f)}return Math.PI/8*(s+t/Math.SQRT2)};
+    const y=flat();y.filter='blur(2.5px)';y.drawImage(x.canvas,0,0);return ragged.last=long(x)/Math.max(1,long(y)),ragged.last>1.035;
   }
   // In a painting one figure is wanted, not all that is painted: its own outline
   // is cut within its area. What has none is shown as a close view of that part.
@@ -269,7 +284,7 @@
   const cutter=new Worker('scene.js'),cuts=new Map();
   cutter.onmessage=({data:{id,made}})=>{cuts.get(id)?.(made||null);cuts.delete(id)};cutter.onerror=()=>{for(const done of cuts.values())done(null);cuts.clear()};
   // `area`: the outline was cut within the part's box only; where the box cut it, it melts.
-  const layered=(image,mask,photo,area=false)=>new Promise(done=>{const id=++layered.last;cuts.set(id,done);setTimeout(()=>{cuts.delete(id);done(null)},6000);cutter.postMessage({id,image,mask,part:photo.part,small:!!photo.work,grounded:!photo.plain&&!photo.work,area})});layered.last=0;
+  const layered=(image,mask,photo,area=false)=>new Promise(done=>{const id=++layered.last;cuts.set(id,done);setTimeout(()=>{cuts.delete(id);done(null)},6000);cutter.postMessage({id,image,mask,part:photo.part,small:!!photo.work,area})});layered.last=0;
   // The strokes of a picture are measured on another thread, and join it when ready.
   const measurer=new Worker('lines.js'),measures=new Map();let measured=0;
   measurer.onmessage=({data:{id,made}})=>{measures.get(id)?.(made||null);measures.delete(id)};
@@ -295,17 +310,31 @@
     return [await printed(grades.has(photo.id)?photo.id:photo.id+'/'+photo.crop.join(),cut,photo.work||photo.flat),null];
   }
   // The second picture of a curtain, once the first is here: it never holds the first back. Its depth rises when it comes.
+  // Both are asked for at once, and the scene waits for both, six seconds at most: a comparison of one thing is none.
   function second(step){
-    const v=step.versus?.photo;if(!v||!step.image||step.image.second?.id===v.id||step.loading2===v.id)return;
+    const v=step.versus?.photo;if(!v||step.image?.second?.id===v.id)return;
+    if(step.twin?.id!==v.id){const twin=step.twin={id:v.id};setTimeout(()=>{twin.late=true},6000);
+      fetchPicture(v.id).then(b=>printed(v.id,b,v.work||v.flat)).then(b=>{twin.bitmap=b},()=>{twin.late=twin.lost=true})}
+    if(!step.twin.bitmap||!step.image||step.image.id!==step.photo?.id||step.loading2===v.id)return;
     step.loading2=v.id;
-    fetchPicture(v.id).then(b=>printed(v.id,b,v.work||v.flat)).then(bitmap=>{
-      if(step.versus?.photo?.id!==v.id||!step.image){bitmap.close?.();return}
+    Promise.resolve(step.twin.bitmap).then(bitmap=>{
+      if(step.versus?.photo?.id!==v.id||!step.image)return;
       const img=step.image={...step.image,second:{id:v.id,bitmap},depth2:undefined};
-      if(now?.step===step)step.fresh=true;
+      if(now?.step===step){step.fresh=true;step.linger=0;keep(step,9)}
       if(!v.work&&!v.flat)depthOf(v.id).then(d=>{if(d&&step.image===img)img.depth2=d;else d?.close?.()});
     }).catch(()=>{}).finally(()=>{if(step.loading2===v.id)step.loading2=null});
   }
+  // A figure is drawn only if it can be read: every mark has a name and a number. One that has not is told to the writers.
+  function readable(f){
+    const num=Number.isFinite,named=n=>typeof n==='string'&&!!n.trim(),items=l=>Array.isArray(l)&&l.length>0&&l.every(i=>named(i.n??i[0])&&num(i.v??i[1])&&(!i.c?.length||items(i.c)));
+    if(f.kind==='share'||f.kind==='line'||!f.kind)return true;
+    if(f.kind==='lines')return f.series?.length>0&&f.series.every(s=>s.points?.length>0&&s.points.every(p=>num(p[0])&&num(p[1])))&&(f.series.length===1||f.series.every(s=>named(s.name)));
+    if(f.kind==='scatter')return (f.points||f.frames?.flatMap(m=>m.points)||[]).every(p=>num(p.x)&&num(p.y))&&named(f.x)&&named(f.y);
+    if(f.kind==='flow')return f.links?.length>0&&f.links.every(l=>named(l.from)&&named(l.to)&&num(l.v));
+    return f.frames?f.frames.every(m=>items(m.items)):items(f.items);
+  }
   async function picture(step){
+    if(step.fig&&step.read!==step.fig){step.read=step.fig;if(!readable(step.fig)){step.fig=null;step.chart=null;trouble('figure',{id:step.id,what:step.focus||'',where:'step '+step.id,detail:'the figure was not drawn: a mark of it has no name or no number'})}}
     if(step.map)return chart(step);
     if(step.things){if(step.things.length)return gather(step);return}
     second(step);
@@ -376,8 +405,10 @@
   }
   const built=s=>s.fig&&s.fig.kind!=='share'||s.mechanism;
   // Complete as the server tells it: all it will bring is known, though the page may load its picture only when its turn comes.
-  const complete=s=>!!s.done&&!!(s.photo||s.shape||s.fig||s.list||s.code||s.model||s.mechanism||s.solidScene||s.solid||s.things||s.map||s.card)&&!(s.mech&&!s.mechanism)&&!(s.build&&!s.model);
-  const settled=s=>s.things?!!s.image&&s.image.id==='things':(s.photo===null||s.image&&s.image.id===s.photo?.id||built(s)&&s.from==='hand')&&(!s.form||s.shape||yields(s)&&!!s.image)&&(!s.build||s.model)&&(!s.solid||s.solidScene)&&(!s.mech||s.mechanism)&&(!s.map||s.atlas)&&(s.done||built(s)&&s.from==='hand');
+  const complete=s=>!!s.alone||!!s.done&&!!(s.photo||s.shape||s.fig||s.list||s.code||s.model||s.mechanism||s.solidScene||s.solid||s.things||s.map||s.card)&&!(s.mech&&!s.mechanism)&&!(s.build&&!s.model);
+  window.flowRagged=ragged;
+  // (One that the server says stands on its sentence alone lacks nothing. A picture may still come, and grows in.)
+  const settled=s=>s.alone&&!s.photo||(s.things?!!s.image&&s.image.id==='things':(s.photo===null||s.image&&s.image.id===s.photo?.id&&both(s)||built(s)&&s.from==='hand')&&(!s.form||s.shape||yields(s)&&!!s.image)&&(!s.build||s.model)&&(!s.solid||s.solidScene)&&(!s.mech||s.mechanism)&&(!s.map||s.atlas)&&(s.done||built(s)&&s.from==='hand'));
   // ---- numbers. The layout belongs to the step; another form or part is a new one.
   const amounts=(f,unit=f.unit)=>v=>{
     if(unit==='bytes'){const i=Math.min(4,Math.max(0,Math.floor(Math.log(Math.max(1,v))/Math.log(1024))));return number.format(Number((v/1024**i).toPrecision(3)))+' '+words.bytes[i]}
@@ -397,7 +428,7 @@
     return s.chart;
   }
   // A figure that plays is laid out at the moment it has reached (fig.pos, 0 at first).
-  const laid=s=>Figures.layout(s.fig.frames?Figures.at(s.fig,s.fig.pos??0,!s.fig.taken):s.fig,{form:s.fig.form,...s.shown,...stage.frame(),own:s.color,say:words,show:s.fig.show});
+  const laid=s=>{const f=s.fig;f.show??=(v,u)=>amounts(f,u??f.unit)(v);return Figures.layout(s.fig.frames?Figures.at(s.fig,s.fig.pos??0,!s.fig.taken):s.fig,{form:s.fig.form,...s.shown,...stage.frame(),own:s.color,say:words,show:s.fig.show})};
   // It plays through its moments once by itself when it has arrived, about 1.6 s each, and rests on the last; a pause
   // holds it. From then on the bead is the viewer's. Its marks move where they stand: nothing is built again.
   function play(s,t){
@@ -484,12 +515,14 @@
     }
     return true;
   }
-  const visible=s=>!!(s.image||s.shape||s.fig||s.model||s.solidScene||s.mechanism||s.atlas);
+  // (Of two things compared, both: see second.)
+  const both=s=>!s.versus?.photo||!!s.image?.second||!!s.twin?.late;
+  const visible=s=>!!(s.image&&both(s)||s.shape||s.fig||s.model||s.solidScene||s.mechanism||s.atlas);
   // A story in time is watched to its end.
   // A picture whose volume is being built stands until it comes, for up to 45 s.
   // So is a film, once it plays, for up to 14 s of it. One that waits for a press gives time to press.
   const reading=s=>Math.max(readingOf(s)+(s.reel?5000:0),s.reelFrom===undefined?0:(s.reelFrom+Math.min(14,s.photo?.film?.seconds||0)+.6)*1000);
-  const readingOf=s=>s.solidOf==='picture'&&s.solid&&!s.solidScene&&!self.FLOW_JOURNEY?45000:(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000+(s.fig.frames?(s.fig.frames.length-1)*1600+3000:0):s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.solidScene?Math.min(18,Math.max(11,4+s.say.length*.06))*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000+(s.offers?.length&&!s.card?6000:0); // a step that offers ways on gives time to take one
+  const readingOf=s=>s.solidOf==='picture'&&s.solid&&!s.solidScene&&!self.FLOW_JOURNEY?45000:(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000+(s.fig.frames?(s.fig.frames.length-1)*1600+3000:0):s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.solidScene?Math.min(18,Math.max(11,4+s.say.length*.06))*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+s.say.length*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6:0)+(curtained(s)?5:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000+(s.offers?.length&&!s.card?6000:0); // a step that offers ways on gives time to take one
   const sizes={small:.76,near:1,wide:1.2};
   // A picture grows only where the sentence stands beside it, never under it.
   const sized=s=>{const k=sizes[s.frame?.picture]||1,side=(look.mine?.includes('textPlace')?null:s.frame?.text)||C.worn(look,s).textPlace;return k>1&&side!=='left'&&side!=='right'?1:k};
@@ -500,18 +533,43 @@
   // threads held open where the picture will stand. What comes then grows inside it; if nothing does, the frame goes
   // back into the river and the sentence stands on the river alone.
   const answers=s=>!self.FLOW_JOURNEY&&!!s.first&&!!s.say&&!s.card&&!s.place&&!s.things&&!s.detail&&!s.sought&&!s.again&&!visible(s);
+  // The frame that is woven while a picture is still to come: threads that run round and round one rounded outline, in and
+  // out of each other like a braid. The stage draws them as being woven for as long as it waits (stage.js, LOOP).
+  function woven(ratio,color){
+    const N=Lines.N,S=18,data=new Float32Array((N+1)*S*4),tone=[1,3,5].map(i=>(parseInt(color.slice(i,i+2),16)/255)**2.2),l=.2126*tone[0]+.7152*tone[1]+.0722*tone[2]||.001,r=.09,TAU=Math.PI*2;
+    for(let s=0;s<S;s++){
+      const w=ratio/2,h=.5,sides=[2*(w-r),2*(h-r)],arc=Math.PI*r/2,per=2*(sides[0]+sides[1])+4*arc;
+      for(let k=0;k<N;k++){
+        const t=Math.min(1,k/(N-2));let g=t*per,x=0,y=0,nx=0,ny=0;
+        // Along the outline from its left top corner, clockwise: a side, the bend after it, and so on.
+        for(const [cx,cy,a0,side] of [[w-r,-h+r,-Math.PI/2,0],[w-r,h-r,0,1],[-w+r,h-r,Math.PI/2,0],[-w+r,-h+r,Math.PI,1]]){
+          const L=sides[side],dx=Math.cos(a0+Math.PI/2),dy=Math.sin(a0+Math.PI/2);nx=Math.cos(a0);ny=Math.sin(a0);
+          if(g<=L){x=cx+nx*r-dx*(L-g);y=cy+ny*r-dy*(L-g);break}g-=L;
+          if(g<=arc||a0===Math.PI){const a=a0+Math.min(1,g/arc)*Math.PI/2;nx=Math.cos(a);ny=Math.sin(a);x=cx+nx*r;y=cy+ny*r;break}g-=arc;
+        }
+        const off=.004+.017*(1+Math.sin(TAU*((s%2?5:7)*t+s/S*2.3)))*(.6+.4*Math.sin(TAU*(2*t+s*.31))),near=Math.min(...[.25+.03,.75+.03].map(c=>{const d=Math.abs(t-c+s*.004);return Math.min(d,1-d)}));
+        data.set([x+nx*off,y+ny*off,.034+off,.05+.95*Math.exp(-((near/.085)**2))],(s*(N+1)+k)*4);
+      }
+      data.set([...tone.map(v=>Math.min(1.2,v/l*.34)),s/S],(s*(N+1)+N)*4);
+    }
+    return {data,n:S,points:N,straight:false,frame:true,loop:true,ratio};
+  }
   function opened(s){
     if(settled(s))return stage.make({color:s.color,river:s.river});
-    if(!s.open){const c=new OffscreenCanvas(48,32),x=c.getContext('2d');x.fillStyle=s.color||'#8a8a84';x.fillRect(0,0,48,32);s.open={form:s.formed,frame:frameOf(c,riverOf(s))}}
-    return stage.make({open:true,ratio:1.5,px:[4800,3200],frame:s.open.frame,work:!!s.work,size:sized(s),arrive:s.arrive,river:s.river,flow:riverOf(s),color:s.color});
+    // It is as large, and stands where, the thing will most likely stand: a photograph's usual shape, until its own is known.
+    const only=!!(s.form||s.shape||s.build||s.solid||s.mech)&&!s.see&&!s.photo&&!s.work,ratio=s.photo?.ratio>.2?s.photo.ratio:1.5;
+    s.open??={form:s.formed,frame:woven(ratio,s.color||'#a9a59a')};
+    return stage.make({open:only?'form':true,ratio,px:[4800,4800/ratio],frame:s.open.frame,work:!!s.work,size:sized(s),arrive:s.arrive,river:s.river,flow:riverOf(s),color:s.color});
   }
   // A photograph takes the front of a form that only stood in for it; on an upright screen, where there is no room for
   // both, of any form.
   const yields=s=>!!(s.shape||s.form)&&!!s.photo&&!s.photo.lent&&!s.photo.logo&&!s.things&&(s.formed===false||innerWidth<innerHeight*1.25);
   const shapeOf=s=>s.image&&yields(s)?undefined:s.shape;
-  const thing=s=>stage.make({size:sized(s),frame:s.image?.frame,arrive:s.arrive,plate:plateFor(s),place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.versus?null:s.image?.mask,depth:s.image?.depth,scene:s.versus||s.solidScene?.picture?null:s.image?.scene,second:curtained(s)?s.image.second.bitmap:undefined,core2:s.versus?.photo?.core,depth2:curtained(s)?s.image.depth2:undefined,work:!!(s.photo?.work||s.photo?.flat),plain:!!s.photo?.plain,cut:s.image?.cut,core:s.photo?.core,shape:shapeOf(s),model:s.model,solid:s.solidScene,pictureMarks:s.solidScene?.picture?s.photo?.marks?.map(m=>m.at):undefined,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
+  const thing=s=>stage.make({size:sized(s),frame:s.image?.frame,arrive:s.arrive,plate:plateFor(s),place:!!s.place,card:!!s.card,image:s.image?.bitmap,mask:s.versus?null:s.image?.mask,depth:s.image?.depth,scene:s.versus||s.solidScene?.picture?null:s.image?.scene,second:curtained(s)?s.image.second.bitmap:undefined,core2:s.versus?.photo?.core,apart:curtained(s)&&beside(s.versus),depth2:curtained(s)?s.image.depth2:undefined,work:!!(s.photo?.work||s.photo?.flat&&!s.photo.film),plain:!!s.photo?.plain,about:s.photo?.part||undefined,cut:s.image?.cut,core:s.photo?.core,shape:shapeOf(s),model:s.model,solid:s.solidScene,pictureMarks:s.solidScene?.picture?s.photo?.marks?.map(m=>m.at):undefined,mechanism:s.bare?undefined:s.mechanism,want:s.bare?false:undefined,chart:chartOf(s),atlas:s.atlas,lines:s.image?.lines,around:s.image?.around,flow:riverOf(s),river:s.river,fig:s.fig,color:s.color});
   // A curtain stands only between a photograph and its second picture, both here, with nothing built in front.
   const curtained=s=>!!(s.versus&&s.image?.second&&s.image.second.id===s.versus.photo?.id&&!s.fig&&!s.shape&&!s.model&&!s.solidScene&&!s.mechanism);
+  // Two things are compared side by side, each whole; one place at two times is laid one upon the other, to be drawn aside.
+  const beside=v=>v.same!==undefined?!v.same:!v.labels?.every(l=>/\d{3,4}|^(then|now|before|after|today|earlier|later)$/i.test(l.trim()));
   const same=(s,t)=>(t.photo2?1:0)===(curtained(s)?1:0)&&t.shape===shapeOf(s)&&t.model===s.model&&t.solid===s.solidScene&&t.mechanism===(s.bare?undefined:s.mechanism)&&t.atlas===s.atlas&&t.image===s.image?.bitmap&&(s.fig?.kind==='share'||!s.fig?t.fig===s.fig:chartOf(s)===t.chart); // asked first: it may lay the figure out anew on the thing itself
 
   // The channel never stops, so nothing may pile up: a scene that can no longer
@@ -520,8 +578,8 @@
     const kept=new Set([entering.id,...past.map(s=>s.id),...queue.map(s=>s.id)]);if(coming)kept.add(coming.step.id);
     for(const [id,s] of steps){
       if(kept.has(id)||id>entering.id)continue;
-      for(const b of [s.image?.bitmap,s.image?.mask,s.image?.depth,s.walk?.first?.bitmap])try{b?.close?.()}catch{}
-      s.image=s.atlas=s.walk=null;steps.delete(id);
+      for(const b of [s.image?.bitmap,s.image?.mask,s.image?.depth,s.walk?.first?.bitmap,s.twin?.bitmap])try{b?.close?.()}catch{}
+      s.image=s.atlas=s.walk=s.twin=null;steps.delete(id);
     }
     if(log.steps.length>600)log.steps.splice(0,log.steps.length-400);if(log.gaps.length>600)log.gaps.splice(0,200);if(log.slow?.length>600)log.slow.splice(0,200);
   }
@@ -622,7 +680,7 @@
   function freed(one){if(!one||one.gone)return;one.gone=true;one.video.pause();one.video.removeAttribute('src');one.video.load()}
   function spoil(one,why){
     if(one.gone)return;spoilt.add(one.id);freed(one);if(wound===one)wound=null;
-    if(reel===one){stage.halt(one.thing,true);reel=null}one.step.reel=undefined;
+    if(reel===one){stage.halt(one.thing,true);reel=null}one.step.reel=one.step.reelFrom=undefined; // nothing of it is left to be watched to its end
     trouble('film',{id:one.step.id,what:one.step.focus||'',where:'step '+one.step.id,detail:'the film of this picture did not play: '+why+'; its still stands'});
   }
   function films(){
@@ -655,6 +713,8 @@
     for(const s of queue.slice(0,5))picture(s);
     if(now?.step){picture(now.step);self.FLOW_JOURNEY?.at?.(stage.busy?0:stage.rest*1000/reading(now.step))}
     line.reserve(queue.map(s=>!!settled(s)||complete(s)));
+    // The credit comes with its picture: as soon as that can be seen, not when the way is over.
+    if(now?.step&&stage.busy&&stage.travel>.7&&stage.thing===now.thing)cast.annotate(now.step);
     if(stage.busy||held()||stage.gripped&&!impatient&&!spoken)return;
     const rest=stage.rest*1000;
     // The viewer's words go first, at once.
@@ -673,7 +733,8 @@
     if(now?.step){
       if(!now.placed&&now.step.photo?.door){stage.setDoor(now.step.photo.door);now.placed=true}
       cast.annotate(now.step);
-      if(next&&rest>1800&&!now.open)cast.door(next);
+      // Only what is ready is promised: a name that leads nowhere for a minute is worse than none.
+      if(next&&rest>1800&&!now.open&&settled(next)&&(visible(next)||next.card||next.alone))cast.door(next);
     }
     // New things in a place, as soon as they are here.
     // A closer map takes over only when the view has come to rest where it was built for, so nothing jumps.
@@ -687,7 +748,7 @@
     if(now?.open){
       const s=now.step;
       if(s.withdrawn&&next&&settled(next)&&visible(next))now.open=false;
-      else if(visible(s)||settled(s)||t-now.at>45000){
+      else if(visible(s)||settled(s)||s.alone||t-now.at>45000){
         if(rest<250)return;
         const none=!visible(s);if(none&&!now.better)trail('bare',s.id);
         // A form sculpted meanwhile, only so that the scene should not be empty, gives way to a picture that was first.
@@ -700,9 +761,9 @@
       if(!impatient)return;
     }
     // Something about the present step arrived late: it grows into it in place.
-    if(now?.step&&visible(now.step)&&!same(now.step,now.thing)&&rest>700&&(now.step.card||rest<reading(now.step)-900&&!now.grown||now.step.solidScene&&now.thing.solid!==now.step.solidScene)){
+    if(now?.step&&visible(now.step)&&!same(now.step,now.thing)&&rest>700&&(now.step.card||now.late||rest<reading(now.step)-900&&!now.grown||now.step.solidScene&&now.thing.solid!==now.step.solidScene)){
       now.better??=thing(now.step);
-      if(stage.go(now.better,{stay:true})){now.thing=now.better;now.grown=true;now.better=null}
+      if(stage.go(now.better,{stay:true})){now.thing=now.better;now.grown=true;now.better=null;if(now.late){now.late=false;stage.setDoor(now.step.photo?.door);keep(now.step,8)}}
       return;
     }
     if(now?.step?.photo?.tour&&!now.step.versus&&walk(now.step,t))return;
@@ -712,22 +773,22 @@
     // without it, a sentence that has nothing else is left out. A closer look at
     // a part of it is another view, not a repeat.
     if(next.photo&&now?.step&&now.step.id!==next.id&&!next.again&&!next.sought&&!next.card&&!next.things&&!next.detail&&now.step.photo?.id===next.photo.id&&String(now.step.photo.crop)===String(next.photo.crop)){
-      if(built(next)||next.shape||next.model||next.solidScene||next.atlas||next.map){next.photo=null;next.image=null}
+      if(built(next)||next.shape||next.model||next.solidScene||next.atlas||next.map){next.photo=null;next.image=null;next.shed=true}
       else{leaveOut(next);return}
     }
     const due=now?.step?reading(now.step):now?.words?250:0,late=rest-due;
     // A sentence without a picture is no scene. One that will never have any is
     // left out; one that is still being made lets a finished one go first.
-    if(settled(next)&&!visible(next)&&!next.card&&!answers(next)){trail('shift',next.id,next.photo===null);leaveOut(next);return}
+    if(settled(next)&&!visible(next)&&!next.card&&!next.alone&&!answers(next)){trail('shift',next.id,next.photo===null);leaveOut(next);return}
     // Four seconds past its time, anything that has something to show goes first, its photograph still to come: it grows
     // where it stands. The steps of one answer keep their order for those four seconds. What was passed keeps its turn
     // and holds nobody up again; one passed five times will not come. A saved journey keeps the order it was saved in.
-    if(!visible(next)&&!next.card&&!next.sought&&!answers(next)&&late>(next.passed?0:now?.words?3000:2600)){
-      const long=next.passed||late>4000,i=queue.findIndex(s=>(visible(s)||s.card)&&(settled(s)?long||!(s.from==='hand'&&next.from==='hand'):long&&!self.FLOW_JOURNEY));
+    if(!visible(next)&&!next.card&&!next.alone&&!next.sought&&!answers(next)&&late>(next.passed?0:now?.words?3000:2600)){
+      const long=next.passed||late>4000,i=queue.findIndex(s=>(visible(s)||s.card||s.alone)&&(settled(s)?long||!(s.from==='hand'&&next.from==='hand'):long&&!self.FLOW_JOURNEY));
       if(i>0){next.passed=(next.passed||0)+1;const [ready]=queue.splice(i,1);if(next.passed>5)leaveOut(next);queue.unshift(ready);ready.passing=true;return}
     }
     // Words, or the last picture, stay until there is something to become.
-    const ready=settled(next)&&(visible(next)||next.card)||visible(next)&&late>(now?.words||next.passing?0:1200)||late>45000&&!!next.list;
+    const ready=settled(next)&&(visible(next)||next.card||next.alone)||visible(next)&&late>(now?.words||next.passing?0:1200)||late>45000&&!!next.list;
     if(!ready&&!answers(next))return;
     if((late>-5200||impatient)&&(!coming||coming.step!==next||!same(next,coming.thing))){
       if(coming)stage.drop(coming.thing);
@@ -750,7 +811,24 @@
     const air=$('air').style,x=float[0].toFixed(1)+'px',y=float[1].toFixed(1)+'px';
     if(air.getPropertyValue('--px')!==x)air.setProperty('--px',x);if(air.getPropertyValue('--py')!==y)air.setProperty('--py',y);
   }
+  // A mistake in the drawing of one scene never stops the picture: the next frame is asked for before anything is drawn,
+  // each part of a frame stands on its own, and the trouble is told once for each scene. If the conductor itself fails
+  // twenty frames running, the scene on air is let go of, and after twenty more the one that was to come.
+  const stumbled=new Set();let falls=0;
+  function guarded(what,fn){
+    try{return fn()}catch(error){
+      const s=now?.step,sign=(s?.id??'')+'|'+what+'|'+error?.message;
+      if(!stumbled.has(sign)){stumbled.add(sign);console.warn('frame',what,error);trouble('page error',{id:s?.id,what:String(error?.message||error).slice(0,160),where:what+', step '+(s?.id??'none')})}
+      return guarded;
+    }
+  }
+  function conducted(t){
+    if(guarded('the order of scenes',()=>conduct(t))!==guarded){falls=0;return}
+    if(++falls%20)return;
+    if(now?.step)now={at:t};else if(queue[0]){if(coming){stage.drop(coming.thing);coming=null}leaveOut(queue[0])}
+  }
   function frame(t){
+    requestAnimationFrame(frame);
     if(!still.matches)parallax(Math.min(.1,(t-(lastFrame||t))/1000));
     if(lastFrame&&t-lastFrame>34&&!document.hidden)(log.slow??=[]).push([Math.round(t),Math.round(t-lastFrame),stage.busy?'moving':'resting']);
     lastFrame=t;
@@ -760,11 +838,10 @@
     line.hold(!!held()||paused);
     melt.step(t,Math.min(.1,(t-(frame.was||t))/1000));frame.was=t;
     stage.shadeText(cast.box());
-    stage.draw(t);scheme?.frame(now?.step);cast.follow();conduct(t);
+    guarded('the stage',()=>stage.draw(t));guarded('the lines of a city',()=>scheme?.frame(now?.step));guarded('the words',()=>cast.follow());conducted(t);
     if(t-shown>50){shown=t;line.paint(t)}
     if(t-(accent.at||0)>250){accent.at=t;accent()}
     if(t-(frame.spots||0)>120){frame.spots=t;stage.shadeSpots(cast.spots());stage.keepClear(cast.kept())}
-    requestAnimationFrame(frame);
   }
 
   // A solid thing's program is compiled as soon as its scene arrives, so that it is ready when its step comes. One the
@@ -781,7 +858,7 @@
     }
   },250);
   // ---- the connection
-  let live,hidden,build,answering=false; // answering: the viewer has asked, and the first step of the answer is still to come
+  let live,hidden,build,run,answering=false; // answering: the viewer has asked, and the first step of the answer is still to come
   function join(){
     if(live)return;
     live=new EventSource('live?lang='+encodeURIComponent(language));
@@ -791,6 +868,9 @@
     on('hello',s=>{
       // A newer version of the page: take it. The channel itself goes on.
       if(build&&build!==s.build)return location.reload();
+      // A server that was started again knows nothing of what is here and counts its scenes from one: whatever was held
+      // belongs to the run before and is let go. (A saved journey names no run: it is always the same.)
+      if(s.run){if(run&&run!==s.run)anew();run=s.run}
       build=s.build;era=s.era;if(Object.hasOwn(languages,s.language||''))speak(s.language);if(s.cut)cutMode=s.cut;if(s.depth)depthMode=s.depth;if(s.look){look=s.look;wear()}
       // While nobody listened the server went on: scenes the page knows take what is new of them, and those the server
       // has withdrawn meanwhile are withdrawn here too.
@@ -799,10 +879,19 @@
       if(now?.open&&!have.has(now.step.id))withdraw(now.step.id);
       for(const step of s.steps){
         const known=steps.get(step.id);
-        if(known){const fresh=Object.fromEntries(Object.entries(step).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(known[k])));if(Object.keys(fresh).length)patched({id:step.id,patch:fresh})}
-        else{steps.set(step.id,step);compileSolid(step);if(step.id>(now?.step?.id??s.air))queue.push(step)}
+        if(known){const fresh=Object.fromEntries(Object.entries(step).filter(([k,v])=>!mine(known,k,v)&&JSON.stringify(v)!==JSON.stringify(told(k,known[k]))));if(Object.keys(fresh).length)patched({id:step.id,patch:fresh})}
+        else{if(step.insured)step.formed=false;steps.set(step.id,step);compileSolid(step);if(step.id>(now?.step?.id??s.air))queue.push(step)}
       }
     });
+    // What the page itself has written into a scene is no news from the server: how far a figure has played, the part of a
+    // picture a walk has come to, a photograph left off because the scene before showed the same one.
+    const told=(k,v)=>k==='fig'&&v?(({pos,taken,played,ticked,drawn,show,...as})=>as)(v):v;
+    const mine=(s,k,v)=>k==='photo'&&(s.shed||s.walk&&v?.id===s.photo?.id)||k==='say'&&!!s.walk;
+    function anew(){
+      trail('anew');for(const s of [...steps.values(),...past]){for(const b of [s.image?.bitmap,s.image?.mask,s.image?.depth,s.walk?.first?.bitmap])try{b?.close?.()}catch{}s.image=s.atlas=s.walk=null}
+      steps.clear();charted.clear();compiling.clear();queue=[];past.length=0;if(coming){stage.drop(coming.thing);coming=null}
+      if(now?.step)now=null;answering=impatient=false;typedAt=null;cast.leave();
+    }
     // A scene taken back by the server. One that stands with an open frame leaves for the next that is ready, and until
     // there is one its frame goes back into the river.
     function withdraw(id){
@@ -810,13 +899,15 @@
       if(now?.open&&now.step.id===id){Object.assign(now.step,{photo:null,form:null,build:null,solid:null,mech:null,map:null,done:true,withdrawn:true});impatient=true}
     }
     on('step',s=>{if(answering&&s.from==='hand'){answering=false;s.first=true}
-      s.formed=!!(s.form||s.shape); // written with a form of its own, not given one only for want of a picture
+      s.formed=!s.insured&&!!(s.form||s.shape); // written with a form of its own, not given one only for want of a picture
       steps.set(s.id,s);queue.push(s);compileSolid(s)});
     const patched=({id,patch})=>{
       const s=steps.get(id);if(!s)return;
-      Object.assign(s,patch);if(patch.solidScene)compileSolid(s);
+      Object.assign(s,patch);if(patch.fig)s.chart=null;if(patch.solidScene)compileSolid(s);
       if(patch.offers&&now?.step?.id===id){if(now.step!==s)now.step.offers=s.offers;cast.offer(now.step);keep(now.step,12)}
       if(patch.photo===null&&!s.things)s.image=null;
+      // The photograph of a scene that stood on a form for want of one, or on its sentence alone, may take its place at any time.
+      if(patch.photo&&(patch.form===null||patch.alone===null)&&now?.step===s)now.late=true;
       // A picture told to be a flat sheet only after it was cut or given depth stands whole again.
       if(patch.photo?.flat)for(const n of new Set([s,now?.step?.id===id?now.step:s])){
         const i=n.image;if(n!==s)n.photo=s.photo;if(!i?.bitmap||i.sheet||i.id!==s.photo.id)continue;

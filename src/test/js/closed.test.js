@@ -81,6 +81,15 @@ test('When the Codex process stops, who waits hears so at once, the next questio
     assert.equal(s.places().length,3,'no more than the pauses allow');assert.equal(end.length,1);assert.match(end[0],/stopped 3 times in a row; it is not started again.*start aimmerse again/);
   }finally{m.close()}
 });
+test('A Codex process that had worked for a minute before it stopped begins a new count of stops',posix,async t=>{
+  const s=server(t,'dies'),m=codex.models({cli:s.cli,pauses:[5]}),real=Date.now;let ahead=0;Date.now=()=>real()+ahead;
+  try{
+    const said=await heard(async()=>{const eye=m.role({name:'eye',system:'s',model:'m',spare:0});for(let i=0;i<4;i++){assert.equal(await eye.ask('x'),'ok','stop '+i);ahead+=61000;await assert.rejects(eye.ask('die'),/stopped/)}
+      // Stops that follow each other at once are still counted together.
+      assert.equal(await eye.ask('x'),'ok');await assert.rejects(eye.ask('die'),/stopped/);await assert.rejects(eye.ask('x'),/keeps stopping/)});
+    assert.equal(said.length,1);assert.equal(s.places().length,5);
+  }finally{Date.now=real;m.close()}
+});
 test('With --open-codex-threads a Codex that does not close its tools is told to the owner once, before anything is asked, and work goes on',posix,async t=>{
   for(const [how,why] of [['thread',/unknown field environments/],['starts',/it starts the MCP server mail/],['keeps',/keeps its environment/]]){
     const s=server(t,how),m=codex.models({cli:s.cli,open:true});

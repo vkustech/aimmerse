@@ -10,7 +10,7 @@ import {cache} from '../../core/cache.js';
 import {defaults} from '../../core/entrypoints.js';
 import {guard} from '../../core/net.js';
 import {extensionsOf} from '../../core/extensions.js';
-import {creator} from '../../core/plain.js';
+import {creator,retag} from '../../core/plain.js';
 import {closer,patient,readymade,longOf,wantedOf,LISTED} from './closer.js';
 import {reel,filmOf,NoFilm} from './film.js';
 // Where every question goes, from the table of entry points with the owner's changes (entrypoints.js); set by
@@ -22,7 +22,7 @@ const via=(line,id,role,query,signal,order,vars)=>reachNow().on(id)?line(reachNo
 // deliver their files from, without Wikimedia's.
 const delivered=host=>reachNow().hostsOf('pictures','file').includes(host)&&!reachNow().owns('commons',host,'file');
 const commonsFile=host=>reachNow().owns('commons',host,'file');
-const clean=(s,max=70)=>String(s||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
+const clean=(s,max=70)=>retag(String(s||''),'<').replace(/\s+/g,' ').trim().slice(0,max);
 
 // One line per service. What the viewer will see sooner is asked for sooner.
 // `pass` gives the owner's own key, where a service has handed one out.
@@ -167,7 +167,7 @@ const pexels=service('Pexels',250,()=>({authorization:keys.pexels}),undefined,{i
 async function stock(phrase,signal,order){
   if(!keys.pexels)return [];
   const b=await via(pexels,'pexels','search',{query:phrase,per_page:'12'},signal,order);
-  return (b?.photos||[]).map(p=>{let u;try{u=new URL(p.src.large2x||p.src.large)}catch{return}if(!reachNow().owns('pexels',u.hostname,'file')||!(p.width/p.height>=.6&&p.width/p.height<=2.5))return;return own(u.href,{ratio:p.width/p.height,title:clean(p.alt||phrase,90),author:clean(p.photographer)||'Pexels',license:'Pexels License',href:p.url})}).filter(Boolean).slice(0,8);
+  return (b?.photos||[]).map(p=>{let u;try{u=new URL(p.src.large2x||p.src.large)}catch{return}if(!reachNow().owns('pexels',u.hostname,'file')||!(p.width/p.height>=.6&&p.width/p.height<=2.5))return;return own(u.href,{ratio:p.width/p.height,title:clean(p.alt||phrase,90),author:clean(p.photographer),license:'Pexels License',href:p.url})}).filter(Boolean).slice(0,8);
 }
 // How many questions a minute Wikimedia is asked, all its sites together: every line to one of them takes it from here.
 // It asks automated clients to say how their operator can be reached, and lets those that do ask more: the entries of its
@@ -206,7 +206,7 @@ const houses={
     return (b?.results||[]).filter(o=>is(o.taxon?.preferred_common_name)||is(o.taxon?.name)).flatMap(o=>(o.photos||[]).slice(0,1).map(p=>{const u=String(p.url||'').replace(/\/square\./,'/original.');if(!/^https:\/\/inaturalist-open-data\.s3\.amazonaws\.com\//.test(u))return;
       // It says how large the original is: one too small for the screen is no choice.
       const {width:w,height:h}=p.original_dimensions||{};if(w>0&&h>0&&(Math.max(w,h)<1100||Math.min(w,h)<600))return;
-      return own(u,{...size(w,h),title:clean(o.taxon?.preferred_common_name||o.taxon?.name||q),author:clean(/\(c\)\s*([^,]+)/.exec(p.attribution||'')?.[1]||'iNaturalist',60),license:clean(p.license_code,12).toUpperCase().replace(/^CC-/,'CC ').replace('CC0','CC0'),href:o.uri})})).filter(Boolean).slice(0,12);
+      return own(u,{...size(w,h),title:clean(o.taxon?.preferred_common_name||o.taxon?.name||q),author:clean(/\(c\)\s*([^,]+)/.exec(p.attribution||'')?.[1],60),license:clean(p.license_code,12).toUpperCase().replace(/^CC-/,'CC ').replace('CC0','CC0'),href:o.uri})})).filter(Boolean).slice(0,12);
   },
   async museum(q,signal,order){
     const b=await via(cleveland,'cleveland','search',{q,has_image:'1',cc0:'1',limit:'12'},signal,order);
@@ -257,7 +257,7 @@ function photo(p){
   if(url.protocol!=='https:'||!delivered(url.hostname)||url.username)return;
   let page;try{page=new URL(p.foreign_landing_url);if(!/^https?:$/.test(page.protocol))page=null}catch{}
   const license=p.license==='cc0'?'CC0':p.license==='pdm'?'public domain':'CC '+clean(p.license,12).toUpperCase()+' '+clean(p.license_version,5);
-  return {id:p.id,url:url.href,ratio,...size(p.width,p.height),title:clean(p.title),author:clean(p.creator)||clean(p.source),license,href:page?.href};
+  return {id:p.id,url:url.href,ratio,...size(p.width,p.height),title:clean(p.title),author:clean(p.creator),license,href:page?.href};
 }
 // A sheet, not a view: a drawing, a print, a painting, a map or a diagram, by what its source files it under.
 const sheets=/\b(diagrams|engravings|etchings|woodcuts?|lithographs?|paintings|prints|drawings|watercolou?rs|illustrations|posters|maps|charts|schematics|manuscripts|frescos|frescoes|murals|digital representation of 2D work)\b|^PD-Art\b/i;
@@ -523,7 +523,7 @@ const described=(names,signal,order,long=1100,short=600)=>Promise.all(names.map(
 async function credited(list,signal,order){
   const nameIn=p=>{try{return /^https:\/\/commons\.wikimedia\.org\/wiki\/(File:[^?#]+)/.exec(decodeURIComponent(p.href||''))?.[1]}catch{}},want=list.filter(nameIn).slice(0,12);
   const got=new Map((await described(want.map(nameIn),AbortSignal.any([AbortSignal.timeout(4000),...(signal?[signal]:[])]),order,1,1).catch(()=>{signal?.throwIfAborted();return []})).map(p=>[p.id,p]));
-  return list.map(p=>{const d=got.get(p.id);return d?{...d,title:p.title}:p});
+  return list.map(p=>{const d=got.get(p.id);return d?{...d,title:p.title}:nameIn(p)?{...p,later:true}:p});
 }
 // An article's own picture, if it is a photograph from the open archive (never one that only the encyclopedia may show) and large enough.
 function ownPicture(a){
@@ -800,7 +800,9 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=ho
     nearest:keep('nearest4',nearest),archive:keep('archive3',commons),house:(name,q,signal,order)=>house(name,q,signal,order,plan()),file,
     // A collection's picture of the very work, by its title and its maker.
     names:(p,title,by)=>{const t=plain(title),n=plain(p.title),who=plain(by).split(' ').at(-1);return !!t&&(n===t||n.startsWith(t+' ')||t.startsWith(n+' ')&&n.length>6)&&(!who||plain(p.author+' '+p.title).includes(who))},
-    share(p){const e=entry(p);show(p.id);if(p.flat)e.p.flat=true;const {url,less,px,sure,cats,later,clip,...rest}=p;return rest},
+    share(p){const e=entry(p);show(p.id);if(p.flat)e.p.flat=true;const {url,less,px,sure,cats,later,clip,...rest}=p;
+      // What an earlier version kept of a caption beside the name goes by the rule of today (creator).
+      return rest.author&&/^https:\/\/commons\.wikimedia\.org\//.test(rest.href||'')?{...rest,author:creator(rest.author)}:rest},
     // A sheet that stands whole: nothing is lifted off it, and it has no depth.
     flat:id=>!!at(id)?.p.flat,
     // How large a downloaded picture really is: pages often bring only thumbnails.

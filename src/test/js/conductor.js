@@ -5,7 +5,8 @@ import vm from 'node:vm';
 import {coloursSource} from '../../main/js/core/look.js';
 const dir=new URL('../../main/webapp/',import.meta.url);
 const dummy=(known={})=>{const f=function(){},store={...known};return new Proxy(f,{get:(t,k)=>k in store?store[k]:k===Symbol.toPrimitive?()=>'':k===Symbol.iterator?function*(){}:k==='then'?undefined:(store[k]=dummy()),set:(t,k,v)=>{store[k]=v;return true},apply:()=>dummy(),construct:()=>dummy(),has:()=>true})};
-export async function page({photos={}}={}){
+// `calm`: the viewer has asked for less motion; films then wait for a press.
+export async function page({photos={},calm=true}={}){
   let T=1000,frames=[],timers=[],n=0,source=null;const posts=[],aired=[],heard={};
   const flush=async()=>{for(let i=0;i<3;i++)await new Promise(r=>setImmediate(r))};
   const ctx=()=>({fillRect(){},drawImage(){},getImageData:(a,b,w,h)=>({data:new Uint8ClampedArray(w*h*4)}),beginPath(){},roundRect(){},fill(){}});
@@ -16,7 +17,7 @@ export async function page({photos={}}={}){
   const reserveSeen=[];
   const g={console,Math,Map,Set,Promise,Intl,JSON,Object,Array,Number,String,Error,Proxy,Infinity,NaN,Float32Array,Uint8Array,Uint8ClampedArray,WeakMap,isFinite,encodeURIComponent,
     document:doc,performance:{now:()=>T},localStorage:{flowPlain:'1'},navigator:{language:'en'},location:{reload(){}},innerWidth:1600,innerHeight:900,
-    matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener:(k,f)=>(heard[k]??=[]).push(f),getSelection:()=>'',getComputedStyle:()=>({fontSize:'30',lineHeight:'36'}),File:class{},FileReader:class{},
+    matchMedia:()=>({matches:calm,addEventListener(){}}),addEventListener:(k,f)=>(heard[k]??=[]).push(f),getSelection:()=>'',getComputedStyle:()=>({fontSize:'30',lineHeight:'36'}),File:class{},FileReader:class{},
     requestAnimationFrame:f=>frames.push(f),setTimeout:(f,ms=0,...a)=>{timers.push({id:++n,at:T+ms,f,a});return n},clearTimeout:id=>{timers=timers.filter(t=>t.id!==id)},setInterval:(f,ms)=>{const again=()=>{f();timers.push({id:++n,at:T+ms,f:again,a:[]})};timers.push({id:++n,at:T+ms,f:again,a:[]});return n},
     Worker:class{postMessage(){}},OffscreenCanvas:class{constructor(w,h){this.width=w;this.height=h}getContext(){return ctx()}},createImageBitmap:async()=>({width:1600,height:1000,close(){}}),
     fetch:async(u,o)=>{const p=String(u);if(o?.method==='POST'){posts.push([p,JSON.parse(o.body),T]);return {ok:true,status:200,json:async()=>(g.reply?.(p,JSON.parse(o.body))??{})}}const id=/^photo\/([\w-]+)$/.exec(p)?.[1];return id&&photos[id]!==false?{ok:true,status:200,blob:async()=>({size:1})}:{ok:false,status:404,blob:async()=>({size:0})}},

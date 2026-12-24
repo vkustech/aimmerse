@@ -17,9 +17,10 @@ It is read from that path only, relative to the folder the command is run in. Th
 | `contact` | where you can be reached, for the services that ask for it ([below](#contact)) |
 | `keys` | keys of the picture sources ([below](#keys)) |
 | `models` | the ids of the models that write: `mind`, `hand`, `eye` |
-| `api` | the endpoint for `--llm api`: `url`, `key`, `web`, `headers` |
+| `api` | the endpoint for `--llm api`: `url`, `key`, `web`, `headers`, `insecure` ([below](#keys)) |
 | `mcp` | one live source (MCP), opened at the start: `url`, `headers`, `allow` (the operations that may run), `imageHosts` |
 | `sources` | more MCP sources with their access, each opened when the viewer names its address |
+| `remember` | `false`: nothing of what the viewer cares about is kept ([below](#remember)) |
 | `references` | sites with their colours (`url`, `palette`), used for the screens of a live source from the same domain |
 
 ## entrypoints
@@ -64,7 +65,7 @@ An extension is an ability, such as finding pictures; a driver is one way of doi
 
 `prefer` and `avoid` work for pictures, facts, places and data. The other extensions have one built-in order, which can be changed only once you add a driver of code to them. Your driver is asked last unless you prefer it.
 
-The writing model may bring drivers of its own for a session, as data. `bring` refuses them (`"session"` allows them, the default):
+The writing model may bring drivers of its own for a session, as data. `bring` refuses them, and the pages of the open web it may add for a session (`"session"` allows both, the default):
 
 ```json
 {"extensions": {"bring": "off"}}
@@ -137,6 +138,20 @@ A driver of your own can take it too: `"contact": true` in a declared driver, or
 
 A driver the writing model brings never gets it. `keys.contact` is the older spelling of the same thing and still works; `contact` wins over it.
 
+## Remember
+
+aimmerse keeps a short list of subjects the viewer has shown interest in, so that the next start can open near one of them. It is on by default, and the viewer can switch it off, forget one subject or forget all. This switches it off for good, whatever the viewer has set:
+
+```json
+{"remember": false}
+```
+
+The list is one file, `interests.json`, in the data folder, readable by your account only: at most sixty subjects of a few words each, with a weight that halves every thirty days and the day it was last fed. A subject comes from what the viewer typed (as the writing model named it, never the line itself), marked, pressed, zoomed into or stayed with. Nothing is kept from a live source or an address the viewer opened, from a picture they brought, or of the weather and the hour.
+
+The writing models are told the ten strongest subjects as plain words, as part of what they are asked, under the account they write with. The list itself is sent to no other service, and it is not in a saved journey or in what is printed. A scene the models write about such a subject looks for its pictures and facts like any other.
+
+With `false` the file is neither read nor written; one that is there already stays until you delete it. `--fresh` starts without reading it, adds nothing to it and does not erase it.
+
 ## Keys
 
 | Source | Where its key goes | Without it |
@@ -149,6 +164,8 @@ A driver the writing model brings never gets it. `keys.contact` is the older spe
 | MCP sources | `headers` of `mcp` or of the entry in `sources` | asked without them |
 
 A source in `sources` must be a public https address. `"private": true` on its entry lets it lie on your own network or computer; nothing else can.
+
+A key is not sent to an endpoint on another computer over plain `http://`, where anyone on the way could read it: the start stops with the reason. The same holds for `api.headers` whose name speaks of a key, a token or a sign-in. Endpoints on this computer (`localhost`, `127.0.0.1`) are asked as they are. For a server on a network you trust, `"api": {"insecure": true}` allows it.
 
 With Codex as the writer, every thread is opened without your Codex tools (shell, MCP servers, connectors). A Codex that cannot do that stops the start with the reason. `--open-codex-threads` goes on anyway: the writers can then reach those tools, so use it only if you accept that.
 

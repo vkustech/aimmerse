@@ -9,7 +9,7 @@ const fallback=()=>process.env.AIMMERSE_HOME||join(process.env.XDG_CACHE_HOME||j
 // What is kept tells what somebody watched and asked, so other accounts of this computer get none of it: folders are
 // 0700 and files 0600 (a program built here keeps its x), also those that an earlier version made wider. Only names the
 // flow uses are touched: the owner may point --data at a folder that holds more than this.
-const OWN=/^(address|(last|look|library|words|language)[\w-]*\.json(\..*)?|files|depth|tiles|transit|mechanisms|outline|journeys|asked|codex|cut.*|lift.*)$/;
+const OWN=/^(address|(last|look|library|words|language|interests)[\w-]*\.json(\..*)?|files|depth|tiles|transit|mechanisms|outline|journeys|asked|codex|data|cut.*|lift.*)$/;
 function close(path){
   let s;try{s=fs.lstatSync(path)}catch{return}
   // A link leads to something that is not the flow's to change.

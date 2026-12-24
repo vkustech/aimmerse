@@ -1,7 +1,10 @@
 import {studio,row,tick} from './stand-ins.js';
+import {nobody} from './shut.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+// The rows name places and machines, which are looked up: whoever is asked knows none.
+nobody();
 // Whatever shape a writer's row has, it neither ends the program nor stops the stream. A whole row with a value of the
 // wrong kind in every place there is, and thousands of rows torn, doubled and mixed up, from a seed, so that a failure repeats.
 const whole=n=>({see:'rye',by:'X',wiki:'Rye',focus:'f'+n,say:'sentence '+n,door:'d',color:'#aabbcc',river:'silk',from:'web',move:'dive',arrive:'rise',key:'s',near:'x',or:'y',model:'gear',mechanism:'gear',part:'p',form:'ball',close:true,fromSource:true,solid:{build:'x',of:'picture'},

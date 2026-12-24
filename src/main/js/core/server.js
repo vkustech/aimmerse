@@ -21,6 +21,7 @@ import {channel} from './channel.js';
 import * as reserve from './reserve.js';
 import {contactOf} from './contact.js';
 import * as languages from './languages.js';
+import {keeper} from './interests.js';
 import {helpers} from '../extensions/builders/drivers/shape.js';
 import {coloursSource} from './look.js';
 import {library as solidLibrary} from '../extensions/builders/drivers/solids.js';
@@ -118,7 +119,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     const now=flow.snapshot().look,spent=models.usage?.()||null;
     return {version,llm,language:tongue.get(),models:{writer:names.mind||names.hand||known.writer,eye:names.eye||known.eye,writers:known.writers,eyes:known.eyes},look:{theme:now.theme==='light'?'light':'dark',textSize:now.textSize||1},
       usage:spent&&{since,calls:spent.calls,input:spent.input,output:spent.output,writers:['mind','hand','shape','build','fix'].reduce((s,k)=>{const r=spent.roles[k];return r?{calls:s.calls+r.calls,input:s.input+r.input,output:s.output+r.output}:s},{calls:0,input:0,output:0})},
-      cache:{pictures:(([a,b])=>({files:a.files,bytes:a.bytes+b.bytes}))([sizeOf(home('files')),sizeOf(home('depth'))]),maps:sizeOf(home('tiles')),folder:home().replace(homedir(),'~')}};
+      cache:{pictures:(([a,b])=>({files:a.files,bytes:a.bytes+b.bytes}))([sizeOf(home('files')),sizeOf(home('depth'))]),maps:sizeOf(home('tiles')),folder:home().replace(homedir(),'~')},interests:interests.shown()};
   };
   // Who lifts subjects off their backgrounds: the computer itself where it can
   // ("native", macOS), otherwise a small model in the viewer's page ("model"),
@@ -156,7 +157,10 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   try{look=looks&&JSON.parse(fs.readFileSync(looks,'utf8'))}catch{}
   // So is the language of the page, once the viewer has chosen one.
   const tongue=languages.keeper(memory&&join(dirname(memory),'language.json'));
-  const flow=channel({models,pictures,publish,source,info,debug,names,look,references:config.references,openSource:opened,transit,reach,extensions});
+  // And what they care about, learned from what they do. A start from an empty screen (--fresh) neither reads nor feeds the
+  // list; "remember" in the configuration switches it off for good, and so does anything there that is not plainly a yes.
+  const interests=keeper({file:memory?join(dirname(memory),'interests.json'):home('interests.json'),fresh:!memory,allowed:config.remember===undefined||config.remember===true});
+  const flow=channel({models,pictures,publish,source,info,interests,debug,names,look,references:config.references,openSource:opened,transit,reach,extensions});
   // The next visit opens with what was ready and never seen, instead of on an empty screen (reserve.js).
   // Which of them come back is known when the first page says its language; until then the file is left as it is.
   let over=false,rest=null;
@@ -173,6 +177,8 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     // With a first line given, that line is the start: what was kept gives way to it, as to any line.
     if(!first)flow.restore(kept);
   }
+  // Made anew at every start: scenes are numbered from 1 again, and a page left open tells by it that it must begin anew too.
+  const run=randomBytes(9).toString('base64url');
   let origin;
   async function handle(req,res){
     const end=status=>res.writeHead(status).end();
@@ -190,7 +196,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     // Everything the page loads comes from here, so it may be kept apart from other sites: that lets the model use several threads.
     res.setHeader('Cross-Origin-Opener-Policy','same-origin');res.setHeader('Cross-Origin-Embedder-Policy','require-corp');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     if(req.method==='GET'){
-      if(path==='setup')return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(setup()));
+      if(path==='setup'){flow.covered?.();return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(setup()))}
       // The outline model and what runs it, for the page's own worker.
       if(path.startsWith('cut/')){const part=outline.file(path.slice(4));return part?res.writeHead(200,{'Content-Type':part.type,'Content-Length':part.data.length,'Cache-Control':'private, max-age=86400'}).end(part.data):end(404)}
       if(path==='live'){
@@ -198,7 +204,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
         const lang=tongue.get()||(/^[a-z]{2}(-[A-Z]{2})?$/.test(url.searchParams.get('lang')||'')?url.searchParams.get('lang'):undefined);reopen(lang);
         clients.add(res);res.on('error',()=>{});
         res.on('close',()=>{clients.delete(res);if(!clients.size)flow.disconnect()});
-        write(res,'hello',{...flow.snapshot(),build,cut,depth:relief,language:tongue.get()});
+        write(res,'hello',{...flow.snapshot(),run,build,cut,depth:relief,language:tongue.get()});
         if(clients.size===1)flow.connect(lang,{quiet:!!first});
         // A prompt given on the command line is said once, when the first viewer is there to see the answer.
         if(first){const text=first;first=null;flow.say(text)}
@@ -266,10 +272,14 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     if(path==='setup'){
       const id=v=>typeof v==='string'&&/^[\w.:/-]{2,80}$/.test(v)?v:undefined;
       if(body.theme==='dark'||body.theme==='light'||Number.isFinite(body.textSize))flow.relook({...(body.theme?{theme:body.theme}:{}),...(Number.isFinite(body.textSize)?{textSize:body.textSize}:{})});
-      tongue.set(body.language);
+      tongue.set(body.language);if(languages.known(body.language))flow.speak(body.language);
       if(id(body.writer)||id(body.eye)){if(id(body.writer))names.mind=names.hand=body.writer;if(id(body.eye))names.eye=body.eye;flow.retune()}
       if(body.clear==='pictures'){emptied(home('files'));emptied(home('depth'));depths.clear()}
       if(body.clear==='maps')emptied(home('tiles'));
+      // What the viewer cares about is under their hand: one subject forgotten, all of them, or the remembering itself on or off.
+      if(body.clear==='interests')interests.clear();
+      if(typeof body.forget==='string')interests.forget(body.forget);
+      if(typeof body.remember==='boolean')interests.remember(body.remember);
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(setup()));
     }
     // The page has measured a picture's depth: a small grey PNG of a picture this run really has. It is kept as it came.
@@ -361,7 +371,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   origin='http://127.0.0.1:'+server.address().port;
   const beat=setInterval(()=>{for(const c of clients)c.write(': on air\n\n')},12000);
   return {url:origin+prefix,flow,close(){
-    clearInterval(beat);save();over=true;flow.close();pictures.close?.();for(const c of clients)c.end();server.close();server.closeAllConnections();
+    clearInterval(beat);save();over=true;flow.close();interests.close();pictures.close?.();for(const c of clients)c.end();server.close();server.closeAllConnections();
   }};
 }
 export {start};

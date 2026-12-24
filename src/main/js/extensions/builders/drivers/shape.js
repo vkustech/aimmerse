@@ -111,6 +111,21 @@ function value(n,v){
     default:return more[op]?more[op][1](g(1)):Math[op](...n.slice(1).map(m=>value(m,v)));
   }
 }
+// A bar chart gives itself away: three or more upright bodies side by side, all standing on one line, each as wide at its
+// flat top as at its foot, about equally wide, with clear gaps between them and different heights. Stairs have no gaps,
+// columns are of one height, trees and people have no flat tops. Told of the whole shape: bars with something else beside
+// or under them are not known here (the sculptor is told not to draw them).
+function barred(trees){
+  const pts=[];for(let i=0;i<10;i++)for(let j=0;j<160;j++){const at={a:(i+.5)/10,b:(j*.618034+.013)%1,t:1.7},p=trees.map(tree=>value(tree,at));if(p[3]>.05)pts.push(p)}
+  if(pts.length<300)return false;
+  const edge=(k,q)=>{const l=pts.map(p=>p[k]).sort((a,b)=>a-b);return l[Math.floor((l.length-1)*q)]},x0=edge(0,.002),x1=edge(0,.998),y0=edge(1,.002),y1=edge(1,.998),w=x1-x0,h=y1-y0;if(w<.02||h<.02)return false;
+  const N=80,cells=Array.from({length:N},()=>[]);for(const p of pts)if(p[0]>=x0&&p[0]<=x1)cells[Math.min(N-1,Math.floor((p[0]-x0)/w*N))].push(p[1]);
+  const bars=[];let run=null;cells.forEach((c,i)=>{if(c.length>1){(run??=(bars.push([]),bars.at(-1))).push(i)}else run=null});
+  if(bars.length<3||bars.length>14)return false;
+  const seen=bars.map(cols=>{const span=cs=>{const y=cs.flatMap(i=>cells[i]).sort((a,b)=>a-b);return [y[Math.floor(y.length*.02)],y[Math.floor(y.length*.98)]]},n=cols.length,third=Math.max(1,Math.floor(n/3)),[low,top]=span(cols),l=span(cols.slice(0,third))[1],r=span(cols.slice(-third))[1];return {n,low,top,flat:Math.abs(l-top)<.06*h&&Math.abs(r-top)<.06*h}});
+  const heights=seen.map(b=>b.top-b.low),mean=seen.reduce((s,b)=>s+b.n,0)/seen.length;
+  return seen.every(b=>b.flat&&Math.abs(b.low-seen[0].low)<.05*h&&b.n>.6*mean&&b.n<1.6*mean)&&Math.max(...heights)>1.25*Math.min(...heights);
+}
 // Accept a shape only if it is finite, has extent and moves calmly. The frame
 // around it is measured, so a model never has to get the scale right.
 function shape(raw){
@@ -128,6 +143,7 @@ function shape(raw){
     lit+=p[3]>.02;count++;if(p[3]>.02)light.push(Math.min(p[3],1));
   }
   if(lit<count*.1)throw Error('The shape is dark');
+  if(barred(trees))throw Object.assign(Error('It is a bar chart: bodies of different heights in a row on one line, with no names and no numbers. A form never imitates a chart. Sculpt the thing itself, or decline with {"none":"why"}'),{chart:true});
   const box=axes.map(list=>{list.sort((x,y)=>x-y);return [list[Math.floor(list.length*.008)],list[Math.floor(list.length*.992)]]});
   const size=box.map(([l,h])=>h-l);
   if(Math.max(size[0],size[1])<.02)throw Error('The shape has no size');
@@ -137,7 +153,7 @@ function shape(raw){
   return {gain:Math.min(2.6,Math.max(.8,.92/top)),glsl:trees.map(glsl),centre:box.map(([l,h])=>(l+h)/2),scale,aspect:size[0]/Math.max(size[1],.01),
     tempo:travel*scale>.35?.35/(travel*scale):1};
 }
-export {parse,glsl,value,shape,helpers};
+export {parse,glsl,value,shape,barred,helpers};
 // What this driver is to its extension: its id, its kind and its calls, and that it declares no outside address.
 export const id='shape',kind='model',calls={shape};
 export const declares=[];

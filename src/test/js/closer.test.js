@@ -8,6 +8,7 @@ import {article,counting} from '../../main/js/extensions/pictures/index.js';
 import {readymade,LISTED,serviceOf,told,regionOf,copiesOf,upright,larger,chosen,longOf,wantedOf,patient,HEAVY} from '../../main/js/extensions/pictures/closer.js';
 import {journey} from '../../main/js/core/journey.js';
 import {gallery,start,reachable} from './closing.js';
+import {quick} from './clock.js';
 const jpeg=(w,h,pad=0)=>Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,17,8,h>>8,h&255,w>>8,w&255,3,0,0,0,0,0,0,0,0,0,0]),Buffer.alloc(pad)]);
 const picture=(w,h,{pad=0,status=200,head={}}={})=>new Response(jpeg(w,h,pad),{status,headers:{'content-type':'image/jpeg',...head}}),json=b=>new Response(JSON.stringify(b),{headers:{'content-type':'application/json'}});
 async function fetching(reply,run){const real=globalThis.fetch,seen=[];globalThis.fetch=async(u,o)=>{u=String(u);seen.push(u);return reply(u,o)||new Response('none',{status:404})};try{return await run(seen)}finally{globalThis.fetch=real}}
@@ -101,7 +102,11 @@ test('what was shown stays for the journey while candidates give way, within a b
   const all=await play();assert.equal(all.made.scenes,60);assert.deepEqual(all.made.lost,[]);assert.equal(all.candidate,undefined,'an old candidate is forgotten');
   const few=await play(1028*20);assert.equal(few.made.scenes,20);assert.equal(few.made.lost.length,40);assert.deepEqual([few.made.lost[0],few.made.lost.at(-1)],['Scene 0','Scene 39']);assert.ok(!few.made.html.includes('Scene 0"'),'nothing is saved broken');
 }));
-test('the folder of a run is trimmed by age and by size, never of what was shown; a folder left by a crash goes at the next start',()=>fetching(()=>picture(1920,1080,{pad:1000}),async()=>{
+test('the folder of a run is trimmed by age and by size, never of what was shown; a folder left by a crash goes at the next start',t=>{
+  // A temporary folder of its own: files that run side by side start galleries too, and each clears what it takes for forsaken.
+  const own=fs.mkdtempSync(join(tmpdir(),'flow-aside-')),names=['TMPDIR','TEMP','TMP'],was=names.map(k=>process.env[k]);for(const k of names)process.env[k]=own;
+  t.after(()=>{names.forEach((k,i)=>{if(was[i]===undefined)delete process.env[k];else process.env[k]=was[i]});fs.rmSync(own,{recursive:true,force:true})});
+  return fetching(()=>picture(1920,1080,{pad:1000}),async()=>{
   const dead=join(tmpdir(),'flow-pictures-999999999-gone'),alive=join(tmpdir(),'flow-pictures-'+process.ppid+'-here');fs.mkdirSync(dead,{recursive:true});fs.mkdirSync(alive,{recursive:true});
   const was=new Set(folderOf()),g=opened({aside:{most:1028*3,idle:60,fresh:0}}),[dir]=folderOf().filter(d=>!was.has(d)),run=fresh(),p=k=>({id:run+'-'+k,url:'https://api.openverse.org/'+run+'/'+k+'.jpg'});
   try{
@@ -111,9 +116,11 @@ test('the folder of a run is trimmed by age and by size, never of what was shown
     assert.ok(fs.existsSync(await g.file(p(1))),'asked for again, it is there again');
   }finally{g.close();fs.rmSync(alive,{recursive:true,force:true})}
   assert.ok(!fs.existsSync(dir));
-}));
-test('a question everybody left is not joined: whoever asks in the same moment gets a fresh one',()=>fetching(async(u,o)=>{o?.signal?.throwIfAborted();return json({query:{pages:{1:{pageid:1,title:'Rye',extract:'Rye is a cereal.'}}}})},async()=>{
+})});
+test('a question everybody left is not joined: whoever asks in the same moment gets a fresh one',()=>{
+  // The first question is not answered before it is left, however slow the computer is.
+  let gone=false;return quick(()=>fetching(async(u,o)=>{o?.signal?.throwIfAborted();if(!gone)await new Promise((_,no)=>o.signal.addEventListener('abort',()=>no(o.signal.reason),{once:true}));return json({query:{pages:{1:{pageid:1,title:'Rye',extract:'Rye is a cereal.'}}}})},async()=>{
   counting(null);opened().close();const first=new AbortController(),left=article('Rye',first.signal,5).catch(()=>'left');
-  await new Promise(r=>setTimeout(r,5));first.abort(Error('Hand says it'));const b=await article('Rye',new AbortController().signal,6);
+  await new Promise(r=>setTimeout(r,5));gone=true;first.abort(Error('Hand says it'));const b=await article('Rye',new AbortController().signal,6);
   assert.equal(b?.title,'Rye');assert.equal(await left,'left');
-}));
+}))});

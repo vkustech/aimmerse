@@ -66,7 +66,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     if(old){old.inert=true;freeze(old);dissolve(old);old.classList.add('gone');setTimeout(()=>old.remove(),1150)}
     for(const p of gone){p.node.inert=true;p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700)}
   }
-  function pin(node,place,after=0,keep){host.append(node);pins.push({node,place,due:performance.now()+after,free:keep?.free,graph:keep?.graph,links:keep?.links||0,alt:keep?.alt});return node}
+  function pin(node,place,after=0,keep){host.append(node);pins.push({node,place,due:performance.now()+after,free:keep?.free,graph:keep?.graph,body:keep?.body,links:keep?.links||0,alt:keep?.alt});return node}
   function chart({kind,unit,items}){
     const n=items.length,high=kind==='share'?100:Math.max(...items.map(i=>i[1]))||1;
     if(kind==='bars'){
@@ -123,15 +123,16 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   // if another was said between.
   const spoken=document.querySelector('#aloud p');
   const tongue=t=>self.flowTongue(t,document.documentElement.lang);
+  const tongueOf=step=>/^[a-z]{2}$/.test(step.language||'')?step.language:tongue(step.say);
   function aloud(step){
     const said=[step.say,...(step.list?.rows||[]).map(r=>r.join(': '))].filter(Boolean).join('. ').replace(/([.!?…])\. /g,'$1 ');
-    if(!spoken||!said||spoken.textContent===said)return;spoken.lang=tongue(said);spoken.textContent=said;
+    if(!spoken||!said||spoken.textContent===said)return;spoken.lang=/^[a-z]{2}$/.test(step.language||'')?step.language:tongue(said);spoken.textContent=said;
   }
   function speak(step){
     const keyed=document.activeElement?.matches?.(':focus-visible')&&host.contains(document.activeElement);
     leave();aloud(step);
     if(step.card){card=sheet(step);leaf=card.box;host.append(leaf);leaf.step=step;offers(step);if(keyed)leaf.querySelector('button')?.focus({focusVisible:true});return}
-    leaf=node('section','leaf'+(step.place?' quiet':''));leaf.lang=tongue(step.say);const line=node('p','line');line.dir='auto';leaf.append(line);
+    leaf=node('section','leaf'+(step.place?' quiet':''));leaf.lang=tongueOf(step);const line=node('p','line');line.dir='auto';leaf.append(line);
     // The words that carry the sentence are told apart: by colour, and by coming last.
     const at=step.key?step.say.indexOf(step.key):-1,end=at+(step.key||'').length;let from=0,keys=0;
     if(step.arrive)leaf.dataset.arrive=step.arrive;
@@ -166,7 +167,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
         say:v=>d.stops?d.stops[Math.round(v)]:format(v)+(d.unit?' '+d.unit:''),onSet:v=>{if(v!==d.at){d.at=v;onDial(step,v)}}});
       box.append(ask,t.node);leaf.append(box);leaf.dial=t;
     }
-    host.append(leaf);leaf.step=step;stand();fit(leaf);
+    keepRows(step);host.append(leaf);leaf.step=step;{const n=leaf.querySelector('.source.ghost');if(n&&n.scrollHeight>n.offsetHeight+4)n.style.height=leaf.tall=n.scrollHeight+'px'}stand();fit(leaf);
     // A number among the key words counts up to itself as it arrives.
     if(!still.matches)for(const w of leaf.querySelectorAll('.w.k')){
       const m=/^(\D*?)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)([.,]\d+)?(.*)$/s.exec(w.textContent);if(!m)continue;
@@ -179,6 +180,27 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       w.textContent=show(from);requestAnimationFrame(tick);
     }
   }
+  // What will come under the sentence has its room from the first moment, unseen: the story's line, a figure's thread and
+  // forms, the credit, the two views of a picture. So the sentence is never pushed from its place. A row that never
+  // comes stays free.
+  function keepRows(step){
+    const p=step.photo,story=(step.model||step.mechanism)?.beats?.length,rows=[],figure=step.fig&&step.fig.kind!=='share';
+    if(story)leaf.append(node('p','beat'));
+    if(figure){if(step.fig.frames)rows.push('thread frames');rows.push('sides forms');if(step.source||p)rows.push('source')}
+    else if(step.place||step.card)return;
+    else if(p!==null&&!p?.own){rows.push('source');
+      const whole=step.image&&!step.image.scene||step.work||step.versus||step.moving||step.list||step.code||step.model||step.build||step.map||step.atlas||step.shape&&!p||p&&(p.work||p.flat||p.logo||p.crop||p.film||p.part===false);
+      if(step.mechanism||step.mech||!whole)rows.push('sides')}
+    else if(step.source||step.map||step.atlas)rows.push('source');
+    for(const r of rows){const n=node(r[0]==='t'?'div':'p',r+' ghost');leaf.append(n);
+      // A credit known beforehand may be long and take two lines on a narrow screen: it is measured now, as it will stand.
+      if(r==='source'&&figure&&step.source)n.textContent=nameOf(step.source);
+      // So are the forms of a figure, which may take two rows.
+      if(r==='sides forms')for(const f of Figures.forms(step.fig)){const b=node('button','',say['form_'+f]);b.disabled=true;n.append(b)}}
+  }
+  const nameOf=source=>source.live?source.title:say.wikipedia(source.title);
+  // A row takes the place kept for it; one that nobody kept comes last, before the ways a writer offers.
+  function row(kind,n){if(kind==='source'&&leaf.tall)n.style.height=leaf.tall;const had=[...leaf.children].find(c=>c.classList.contains(kind));if(had)had.replaceWith(n);else leaf.insertBefore(n,[...leaf.children].find(c=>c.classList.contains('offers'))||null);return n}
   // Credits, names and numbers belong to the picture and come with it. They
   // are redrawn if the picture becomes a better one.
   // Whose a picture is, as far as it is known: its author and licence; without an author the licence and where it was
@@ -186,7 +208,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   const homes={'commons.wikimedia.org':'Wikimedia Commons','upload.wikimedia.org':'Wikimedia Commons','wikimedia.org':'Wikimedia Commons','wikipedia.org':'Wikipedia','openverse.org':'Openverse','flickr.com':'Flickr'};
   function creditOf(p,step){
     let at='';try{const h=new URL(p.href).hostname.replace(/^www\./,'');at=homes[h]||homes[h.split('.').slice(-2).join('.')]||h}catch{}
-    const said=p.author?(p.guest||p.work?p.author:(p.film?say.filmBy:say.photoBy)([p.author,p.license&&say.licence(p.license)].filter(Boolean).join(say.comma))):[p.license&&say.licence(p.license),at&&say.via(at)].filter(Boolean).join(say.comma);
+    // Where nobody is named, the line says so instead of leaving it open.
+    const free=p.license&&say.licence(p.license),said=p.author?(p.work?p.author:p.guest?[p.author,free].filter(Boolean).join(say.comma):(p.film?say.filmBy:say.photoBy)([p.author,free].filter(Boolean).join(say.comma))):free||at?(t=>p.work||p.logo||p.guest?t.join(say.comma):(p.film?say.filmBy:say.photoBy)([say.unsigned,...t].join(say.comma)))([free,at&&say.via(at)].filter(Boolean)):'';
     return said&&said+(step&&edited(step)?say.comma+say.edited:'');
   }
   function credited(p,step){const said=creditOf(p,step);if(!said)return null;const n=p.href?link(said,p.href):node('span','',said);n.classList.add('whose');return n}
@@ -217,7 +240,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       return;
     }
     leaf.sign=sign;
-    leaf.querySelector('.source')?.remove();leaf.querySelector('.sides')?.remove();leaf.querySelector('.way')?.remove();figTags=[];if(sheetOf&&step.chart?.form!=='table'){sheetOf.remove();sheetOf=null}
+    for(const n of leaf.querySelectorAll('.source,.sides')){n.replaceChildren();n.classList.add('ghost')}leaf.querySelector('.way')?.remove();figTags=[];if(sheetOf&&step.chart?.form!=='table'){sheetOf.remove();sheetOf=null}
     pins=pins.filter(p=>{if(p.door||p.reel)return true;p.node.classList.remove('on');setTimeout(()=>p.node.remove(),700);return false});
     const from=node('p','source');
     // A picture the viewer brought is theirs: there is nobody to credit.
@@ -231,18 +254,18 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     // The second picture of a curtain is credited in the same line as the first.
     const v=stage.curtain!==null&&step.versus?.photo;if(v){const n=credited(v);if(n){n.classList.remove('whose');from.append(n)}}
     // A map's own credit already names the open map: a scene drawn from it (a city's lines) is not credited twice.
-    if(step.source&&!(step.atlas&&step.source.href==='https://www.openstreetmap.org/copyright')){const name=step.source.live?step.source.title:say.wikipedia(step.source.title),same=step.photo&&from.firstChild?.textContent===name?from.firstChild:null,shown=step.source.href?link(name,step.source.href):node('span','',name);if(!same)from.append(shown);else if(same.tagName!=='A'&&step.source.href)same.replaceWith(shown)}
+    if(step.source&&!(step.atlas&&step.source.href==='https://www.openstreetmap.org/copyright')){const name=nameOf(step.source),same=step.photo&&from.firstChild?.textContent===name?from.firstChild:null,shown=step.source.href?link(name,step.source.href):node('span','',name);if(!same)from.append(shown);else if(same.tagName!=='A'&&step.source.href)same.replaceWith(shown)}
     if(step.chart){
       // The same numbers in another shape, or as plain numbers; and the way back up.
       const c=step.chart,sides=node('p','sides forms');
       for(const f of c.all){const b=node('button','',say['form_'+f]);b.type='button';b.ariaPressed=String(f===c.form);b.onclick=e=>{e.stopPropagation();if(f!==c.form)onForm(step,f)};sides.append(b)}
-      if(c.path.length){const way=node('p','way');[null,...c.path].forEach((n,i,all)=>{const b=node(i<all.length-1?'button':'span','',n?n.n:step.fig.title||say.whole);if(i<all.length-1){b.type='button';b.onclick=e=>{e.stopPropagation();onUp(step,i)}}way.append(b)});leaf.append(way)}
+      if(c.path.length){const way=node('p','way');[null,...c.path].forEach((n,i,all)=>{const b=node(i<all.length-1?'button':'span','',n?n.n:step.fig.title||say.whole);if(i<all.length-1){b.type='button';b.onclick=e=>{e.stopPropagation();onUp(step,i)}}way.append(b)});leaf.insertBefore(way,leaf.querySelector('.frames,.sides,.source'))}
       // A figure that plays: its moments on a thread, the one shown named over the bead.
       if(step.fig.frames){
         const f=step.fig;leaf.frames??=makeThread({stops:f.frames.map(m=>m.at),at:f.pos??0,smooth:true,label:f.title||step.focus||'',say:v=>f.frames[Math.round(v)].at,onMove:v=>onFrame(step,v)});
-        leaf.frames.node.classList.add('frames');leaf.append(leaf.frames.node);
+        leaf.frames.node.classList.add('frames');if(!leaf.frames.node.isConnected)row('frames',leaf.frames.node);
       }
-      leaf.append(sides);
+      row('sides',sides);
       if(sheetOf){sheetOf.remove();sheetOf=null}
       if(c.form==='table'){
         const t=Figures.rows(step.fig,c.path),table=node('table','');sheetOf=node('div','numbers');
@@ -255,11 +278,11 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       // The picture as it was made, or the scene built from it.
       const sides=node('p','sides'),both=[[step.photo.work?say.original:say.photoView,false],[say.scene,true]].map(([name,v])=>{
         const b=node('button','',name);b.type='button';b.onclick=e=>{e.stopPropagation();onOpen(step,v);show()};sides.append(b);return [b,v]});
-      const show=()=>both.forEach(([b,v])=>{b.ariaPressed=String((step.mechanism?!step.bare:stage.opened??true)===v)});show();leaf.append(sides);
+      const show=()=>both.forEach(([b,v])=>{b.ariaPressed=String((step.mechanism?!step.bare:stage.opened??true)===v)});show();row('sides',sides);
     }
-    // While a picture is still to come, the line of its credit is kept free, so that the sentence stays where it is.
-    if(step.photo!==null&&!step.photo?.own&&!step.place)leaf.credited=true;
-    if(from.childElementCount||leaf.credited)leaf.append(from);
+    if(from.childElementCount)row('source',from);
+    // A credit of two lines has no room above the two views: it goes under them.
+    {const views=leaf.querySelector('.sides:not(.forms,.ghost)');if(views&&from.isConnected&&from.scrollHeight>from.offsetHeight+4)views.after(from)}
     offers(step);fit(leaf);
     if(step.place)controls(step);
     if(step.things&&step.spots&&!step.card)step.things.forEach((t,i)=>{
@@ -299,11 +322,13 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       if(step.solidScene.picture)(step.photo?.marks||[]).slice(0,Math.min(2,3-parts.length)).forEach((m,k)=>{const n=node('span','mark here');n.append(node('b','',m.text));pin(n,()=>place(stage.solidMark(k)),1100+k*140)});
     }
     else if(step.model){
+      // Whom others go round is named first, then the larger ones: they choose their places before the rest.
+      const hosts=new Set(step.model.bodies.map(b=>b.orbit?.around||b.path?.around).filter(Boolean));
       step.model.bodies.forEach((b,i)=>{
-        if(!b.label)return;
-        const [r,g,bl]=b.color.slice(1).match(/../g).map(h=>parseInt(h,16)),n=node('span','tag body'+(step.model.graph?' under':r*.3+g*.55+bl*.15>150?' dark':''),b.label);
+        if(!b.label&&step.model.graph)return;
+        const n=node('span','tag body under',b.label);
         const links=step.model.graph?(step.model.links||[]).filter(l=>l.a===b.id||l.b===b.id).length:0;
-        pin(n,()=>{const p=stage.onBody(i);if(!p)return null;n.style.setProperty('--near',Math.min(1.5,Math.max(.6,2.6/p[2])).toFixed(2));return [...place(p,-.5,-.5),p[2]]},400,{free:true,graph:!!step.model.graph,links});
+        pin(n,()=>{const p=stage.onBody(i);if(!p)return null;n.style.setProperty('--near',Math.min(1.5,Math.max(.6,2.6/p[2])).toFixed(2));return [...place(p,-.5,-.5),p[2],p[4]]},400,{free:true,graph:!!step.model.graph,body:!step.model.graph,links:step.model.graph?links:(hosts.has(b.id)?10:0)+b.r});
       });
     }
     else if(step.chart)texts(step,true);
@@ -311,7 +336,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     else if(stage.curtain!==null&&step.versus){
       // A curtain: the bead on its line, which the viewer draws aside; on arrival it sweeps once from the right edge to
       // the middle, so that the second picture is found. Each picture's name stands quietly at a lower corner of its side.
-      const sweep=!step.swept;step.swept=true;
+      const sweep=!step.swept&&!stage.thing.apart;step.swept=true;
       if(!curtain)curtain=makeThread({min:0,max:1,at:sweep?1:step.split??.5,smooth:true,label:step.versus.labels.join(' / '),say:v=>step.versus.labels[v<.5?1:0],onMove:v=>{step.split=v;stage.split(v)}});
       curtain.node.classList.add('curtain');if(!curtain.node.isConnected)host.append(curtain.node);if(sweep)setTimeout(()=>curtain?.glide(.5,1500),500);else stage.split(curtain.value);
       step.versus.labels.forEach((l,i)=>{const n=node('span','tag side',l),[x,ax]=i?[1,-1]:[0,0];pin(n,()=>place(stage.onPane([x,1],true),ax,-1),900+i*200,{alt:()=>place(stage.onPane([x,0],true),ax,0)})});
@@ -371,6 +396,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   }
   // Where the pointer is: a name of a graph with no room of its own shows while its part is pointed at.
   let pointer=null;addEventListener('pointermove',e=>{pointer=[e.clientX,e.clientY]},{passive:true});
+  // Where the name of a body may stand: under it, over it, to its sides, aslant; then the same further off.
+  const beside=[[0,1],[0,-1],[1,0],[-1,0],[.8,.8],[-.8,.8],[.8,-.8],[-.8,-.8]].flatMap((v,_,all)=>_?[]:[5,22,40,62].flatMap(d=>all.map(([a,b])=>[a,b,d])));
   function follow(){
     const now=performance.now(),taken=[];
     // The way on has its own calm place: a name that comes within 48 pixels of it gives way.
@@ -380,7 +407,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
       const at=stage.curtain!==null&&stage.onPane([stage.curtain,.5]);
       if(a&&b&&at&&b[0]-a[0]>40){n.style.transform='translate('+a[0].toFixed(1)+'px,'+(a[1]-22).toFixed(1)+'px)';const w=(b[0]-a[0]).toFixed(1)+'px';if(n.style.width!==w)n.style.width=w;n.style.setProperty('--bx',(at[0]-a[0]).toFixed(1)+'px');n.style.setProperty('--by',(at[1]-a[1]+22).toFixed(1)+'px');n.classList.add('on')}else n.classList.remove('on')}
     if(leaf){
-      const b=leaf.getBoundingClientRect();taken.push(b);
+      const b=inked();taken.push(b);
       // The foot (the line, a journey's timeline and its credit) is no place for a name: one that would lie there gives way.
       const f=document.querySelector('body>footer')?.getBoundingClientRect();if(f?.height)taken.push({left:0,right:innerWidth,top:f.top,bottom:innerHeight});
       // What is happening right now in a story of moving bodies.
@@ -404,6 +431,8 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     const hits=(box,list)=>list.some(t=>box.left<t.right&&box.right>t.left&&box.top<t.bottom&&box.bottom>t.top);
     // The rings of a graph are in the way of every name but their own.
     const ring=p=>24*(+p.node.style.getPropertyValue('--near')||1),rings=order.filter(([p,at])=>p.graph&&at).map(([p,at])=>{const r=ring(p);return {p,left:at[0]-r,right:at[0]+r,top:at[1]-r,bottom:at[1]+r}});
+    // The bodies of a model: no name lies on any of them.
+    const balls=order.filter(([p,at])=>p.body&&at).map(([,at])=>({x:at[0],y:at[1],r:at[5]})),onBall=(b,own)=>balls.some(q=>Math.hypot(Math.max(b.left-q.x,0,q.x-b.right),Math.max(b.top-q.y,0,q.y-b.bottom))<q.r+(q.x===own?2:4));
     for(const [p,at] of order){
       const size=p.node.className.includes('mark')?null:[p.node.offsetWidth,p.node.offsetHeight];
       let ok=!!at&&now>p.due&&!stage.busy;
@@ -419,6 +448,23 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
           let side=[p.side,'under','above','right','left'].find(s=>s&&free(s));
           if(!side&&pointer&&Math.hypot(pointer[0]-x,pointer[1]-y)<r*1.6)side=['under','above','right','left'].find(s=>inside(sides[s]))||'under';
           if(side&&ok){p.side=side;[x,y]=sides[side];near.push(boxOf(sides[side]))}else ok=false;
+        }
+        // A name of a body stands close beside it, clear of every body, name and word; where there is no such place it
+        // stands a little further off, with a short thread to its own. It keeps its place while that stays free. The sign
+        // of an atom stands on its ball, where that is large enough to hold it.
+        else if(size&&p.body){
+          const [w,h]=size,r=at[5];if(!size[0])ok=false;
+          else if(p.node.textContent.length<4&&r>24){const big=Math.round(Math.min(46,r*.62))+'px';if(p.node.style.fontSize!==big)p.node.style.fontSize=big;x-=w/2;y-=h/2;p.node.style.removeProperty('--far')}
+          else{
+            const boxOf=([bx,by])=>({left:bx-3,right:bx+w+3,top:by-1,bottom:by+h+1}),spot=([dx,dy,d])=>{const e=r+d;return [x+dx*(e+w/2)-w/2,y+dy*(e+h/2)-h/2]},
+              free=s=>{const q=spot(s),b=boxOf(q);return q[0]>=8&&q[1]>=8&&q[0]+w<=innerWidth-8&&q[1]+h<=innerHeight-8&&!hits(b,taken)&&!hits(b,near)&&!onBall(b,x)};
+            const s=p.side&&free(p.side)?p.side:beside.find(free);
+            if(s&&ok){p.side=s;const q=spot(s),b=boxOf(q);near.push(b);
+              // The thread, from the edge of the name that is nearest to the body, to the body's edge.
+              const ax=Math.min(Math.max(x,q[0]),q[0]+w),ay=Math.min(Math.max(y,q[1]),q[1]+h),far=Math.hypot(ax-x,ay-y)-r;
+              if(s[2]>9){p.node.style.setProperty('--far',Math.max(0,far-3).toFixed(1)+'px');p.node.style.setProperty('--fx',(ax-q[0]).toFixed(1)+'px');p.node.style.setProperty('--fy',(ay-q[1]).toFixed(1)+'px');p.node.style.setProperty('--fa',Math.atan2(y-ay,x-ax).toFixed(3)+'rad')}else p.node.style.removeProperty('--far');
+              [x,y]=q}else ok=false;
+          }
         }
         else if(size){
           // A name with another place to go gives the sentence room by going there.
@@ -467,6 +513,18 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     if(!row){row=node('p','offers');leaf.append(row)}
     row.replaceChildren(...step.offers.map((o,i)=>{const b=node('button','',o.label);b.type='button';b.onclick=e=>{e.stopPropagation();b.disabled=true;onOffer(step,i)};return b}));
   }
+  // Where the words of the sentence and of the rows under it really are: the block they stand in is often much wider.
+  const span=document.createRange();
+  function inked(){
+    const b=leaf.getBoundingClientRect(),now=performance.now();if(leaf.classList.contains('sheet'))return b;
+    if(!(now-leaf.inkedAt<250)){
+      leaf.inkedAt=now;let l=1e9,r=-1e9;
+      for(const n of leaf.children){if(n.classList.contains('ghost')||!n.firstChild)continue;if(n.matches('.thread,.dial')){const q=n.getBoundingClientRect();l=Math.min(l,q.left);r=Math.max(r,q.right);continue}
+        for(const k of n.matches('.line')?[n]:n.children){span.selectNodeContents(k);const q=span.getBoundingClientRect();if(q.width){l=Math.min(l,q.left);r=Math.max(r,q.right)}}}
+      leaf.inked=r>l?[l-b.left,r-b.left]:[0,b.width];
+    }
+    const [l,r]=leaf.inked;return {left:b.left+l,right:b.left+r,width:r-l,top:b.top,bottom:b.bottom,height:b.height};
+  }
   // Where words stand, as shares of the page: no grain of the stage lies there.
   function kept(){
     const w=innerWidth,h=innerHeight,out=[];
@@ -477,7 +535,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     ring(x,y){const n=node('i','ring');n.style.left=x+'px';n.style.top=y+'px';host.append(n);setTimeout(()=>n.remove(),1500)},
     box(){
       if(!leaf||leaf.classList.contains('gone'))return [0,0,0,0];
-      const b=leaf.getBoundingClientRect(),w=innerWidth,h=innerHeight;
+      const b=inked(),w=innerWidth,h=innerHeight;
       return [(b.left+b.width/2)/w,1-(b.top+b.height/2)/h,b.width/2/w*.92,b.height/2/h*.8];
     }};
 }

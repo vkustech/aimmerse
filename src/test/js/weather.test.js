@@ -1,3 +1,4 @@
+import './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {forecast as asked,sunAt} from '../../main/js/extensions/weather/index.js';

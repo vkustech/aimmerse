@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import {join} from 'node:path';
-import {say,credit,known,tongue,streamed,nameOf,keeper} from '../../main/js/core/languages.js';
+import {say,credit,known,tongue,written,streamed,nameOf,keeper} from '../../main/js/core/languages.js';
 import {journey,wordsOf} from '../../main/js/core/journey.js';
 import {pack} from '../../main/js/core/reserve.js';
 import {start} from './closing.js';
@@ -16,7 +16,7 @@ const pages=page.flowLanguages,server=JSON.parse(read('resources/languages.json'
 // What each function of the page's table is called with. A key that takes a value has its samples here.
 const samples={ahead:[[1,0],[1,5],[4,2]],minutes:[[7]],journeySaved:[[1,'8 MB'],[3,'8 MB'],[5,'8 MB']],journeyKept:[['/a/b.html']],journeyLost:[[1],[3],[5]],photoBy:[['Ada Pine, CC0']],filmBy:[['Ada Pine, CC0']],via:[['Flickr']],licence:[['public domain']],
   wikipedia:[['Sextant']],mapCredit:[['© OpenStreetMap contributors, OpenFreeMap; Terrain Tiles']],width:[['300']],raised:[[2],[5]],
-  labelled:[['Basket','3']],percent:[[50]]};
+  labelled:[['Basket','3']],percent:[[50]],interestsMore:[[2],[5]]};
 // These two reword what they are given; every other function must show each of its values as it came.
 const reworded=new Set(['licence','mapCredit']);
 // The same as in English on purpose. In any language: the units of storage, and what is only punctuation. By language:
@@ -93,8 +93,13 @@ test('The language of a text: the one it is thought to be in, unless its script 
   const cases=[['The river bends.','de','de'],['The river bends.','ru','en'],['Река поворачивает.','en','ru'],['Річка повертає.','uk','uk'],['Река Sputnik поворачивает.','en','ru'],['The word Спутник means a companion.','fr','fr'],
     ['川が曲がる。','en','ja'],['河流转弯。','en','zh'],['東京都','ja','ja'],['강이 굽어요.','zh','ko'],['1812','pl','pl'],['','tr','tr'],[undefined,'it','it']];
   for(const [text,hint,want] of cases){assert.equal(tongue(text,hint),want,text);assert.equal(page.flowTongue(text,hint),want,'the page: '+text)}
-  assert.equal(streamed('de','en'),'de');assert.equal(streamed('the one the viewer wrote in: "покажи замок"','uk'),'uk');assert.equal(streamed('the one the viewer wrote in: "покажи"','en'),'ru');
-  assert.equal(streamed('the one the viewer wrote in: "ein Schloss"','de'),'de');assert.equal(streamed('the one the viewer wrote in: "1',undefined),'en');
+  assert.equal(streamed('de','en'),'de');const typed=(line,page)=>streamed('the one the viewer wrote in: "'+line+'"',page);
+  assert.equal(typed('ein Schloss','de'),'de');assert.equal(typed('Как устроен замок и что в нём','uk'),'ru');assert.equal(typed('як працює замок','ru'),'uk');
+  // An English line on a German page is English, and one that tells nothing is nobody's: no language is made up for it.
+  assert.equal(typed('How long do people live in Germany and Japan?','de'),'en');for(const [line,page] of [['покажи замок','uk'],['El Niño','en'],['São Paulo','en'],['Mount Fuji','de'],['1',undefined],['東京都','en']])assert.equal(typed(line,page),undefined,line);
+  assert.equal(streamed('sv','en'),undefined);assert.equal(streamed(undefined,'de'),undefined);
+  // Among languages of different scripts the letters are enough.
+  for(const [text,want] of [['강이 굽어요.','ko'],['川が曲がる。','ja'],['河流在这里转弯了。','zh'],['Der Fluss ist hier nicht tief.','de'],['Le fleuve est ici dans une vallée.','fr'],['El río es ancho y las orillas son bajas.','es'],['O rio é largo e as margens são baixas.','pt'],['Il fiume è largo e le rive sono basse.','it'],['De rivier is hier niet diep.','nl'],['Rzeka jest tu szeroka i nie jest głęboka.','pl'],['Bu nehir çok geniş ve derin.','tr']])assert.equal(written(text),want,text);
   assert.deepEqual(['de','zh','xx'].map(nameOf),['German','Simplified Chinese','English']);
 });
 test('The chosen language is kept in its own file, and only one that is offered',()=>{
@@ -148,7 +153,7 @@ test('What a machine was built after is said in the viewer\'s language, with nam
   assert.equal(credit('','ru'),'');assert.ok(known('ru')&&!known('constructor'));
 });
 test('A sentence tied to its moment is not kept for the next run, in any language; one that only looks so is',()=>{
-  const kept=say=>pack({ahead:[{id:1,focus:'x',say,photo:{id:'photo1'},done:true,made:Date.now()}]},{version:'1',brief:s=>s,address:()=>'a'}).ahead.length===1;
+  const kept=(say,language)=>pack({ahead:[{id:1,focus:'x',say,language,photo:{id:'photo1'},done:true,made:Date.now()}]},{version:'1',brief:s=>s,address:()=>'a'}).ahead.length===1;
   const cases={
     en:[['The moon is full tonight.'],['The moon pulls the sea.']],
     es:[['Hoy nieva en Oslo.','Esta noche hay luna llena.','Mañana cambia el viento.'],['La mañana del 6 de junio llovía.','El río baja del glaciar.']],
@@ -163,10 +168,10 @@ test('A sentence tied to its moment is not kept for the next run, in any languag
     ja:[['今日のオスロは雪。','今は満ち潮だ。','この冬は暖かい。'],['鳥が海辺にいました。','明日香村には古墳が多い。']],
     ko:[['오늘은 오슬로에 눈이 와요.','지금도 물이 차오르고 있어요.','이번 주에는 벚꽃이 펴요.'],['이번 주인공은 고래예요.','강은 빙하에서 시작돼요.']],
     uk:[['Сьогодні в Осло сніг.','Цієї ночі повний місяць.','Зараз приплив.'],['Річка витікає з льодовика.']],
-    ru:[['Сегодня в Осло снег.'],['Река вытекает из ледника.']],
+    ru:[['Сегодня в Осло снег.','Листья краснеют на этой неделе.','В этом месяце цветёт сирень.','Только что прошёл дождь.','В этом году зима мягкая.'],['Река вытекает из ледника.']],
   };
   assert.deepEqual(Object.keys(cases).sort(),Object.keys(pages).sort(),'every offered language has its sentences');
-  for(const [l,[gone,stay]] of Object.entries(cases)){for(const s of gone)assert.ok(!kept(s),l+' is kept: '+s);for(const s of stay)assert.ok(kept(s),l+' is dropped: '+s)}
+  for(const [l,[gone,stay]] of Object.entries(cases)){for(const s of gone)assert.ok(!kept(s,l),l+' is kept: '+s);for(const s of stay)assert.ok(kept(s,l),l+' is dropped: '+s)}
 });
 test('The words of the moment are looked for in time that grows with the text, whatever it is',()=>{
   const took=text=>{let best=1e9;for(let i=0;i<3;i++){const t=performance.now();pack({ahead:[{say:text,photo:{id:'p'},done:true}]},{version:'1',brief:s=>s,address:()=>'a'});best=Math.min(best,performance.now()-t)}return best};

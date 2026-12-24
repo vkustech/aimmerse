@@ -208,7 +208,8 @@ async function ask(name,mode,{fetcher,signal,language,folder,memo,patience=9000,
   if(folder&&raw.elements.length)try{fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(fileOf(folder,spotKey),JSON.stringify({at:Date.now(),raw}))}catch{}
   return raw;
 }
-const memory=new Map(),pending=new Map();
+// Four servers' turns of a minute each, with the pause between, and the look-up of the place.
+const memory=new Map(),pending=new Map(),LIMIT=27e4;
 const keyOf=(place,mode)=>String(place).toLowerCase().replace(/\s+/g,' ').trim()+'|'+mode;
 const fileOf=(folder,key)=>join(folder,createHash('sha1').update(key).digest('hex').slice(0,20)+'.json');
 const modeOf=m=>modes.includes(m)?m:'subway';
@@ -231,20 +232,25 @@ function known(place,{mode,language='en',folder=home('transit'),memory:memo=memo
 // Answers the network, or null when the place or its network is not known; throws when the map is busy.
 // reach: the table of entry points with the owner's changes (entrypoints.js).
 async function network(place,{mode,fetcher=fetch,signal,language='en',folder=home('transit'),memory:memo=memory,patience,reach=defaults(),radius=RADIUS,locate}={}){
+  signal?.throwIfAborted();
   const name=String(place||'').replace(/\s+/g,' ').trim().slice(0,80);if(name.length<2)return null;
   mode=modeOf(mode);language=/^[a-z]{2}$/.test(language)?language:'en';
   radius=Number.isFinite(radius)?Math.min(80,Math.max(10,radius)):RADIUS;
   const key=keyOf(name,mode)+(radius===RADIUS?'':'|'+radius),had=recall(key,folder,memo);
   if(had){if(had.busy)throw Error(had.busy);return had.raw?shaped(had,language):null}
   const job=folder+'|'+key;
-  if(!pending.has(job))pending.set(job,ask(name,mode,{fetcher,signal,language,folder,memo,patience,reach,radius,locate}).then(raw=>{
+  // The question lives by a limit of its own, not by whoever asked it first: others may wait for the same lines, and what it
+  // brings is kept for the next one. An asker who leaves only stops waiting.
+  if(!pending.has(job))pending.set(job,ask(name,mode,{fetcher,signal:AbortSignal.timeout(LIMIT),language,folder,memo,patience,reach,radius,locate}).then(raw=>{
     // An unknown place, or one with no such lines, is remembered briefly: it may be a slip of the tongue.
     const v={raw:raw&&build(raw,'en')?raw:null,until:Date.now()+(raw?MONTH:BRIEFLY),built:{}};
     if(v.raw)try{fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(fileOf(folder,key),JSON.stringify({at:Date.now(),raw:v.raw}))}catch{}
     else v.until=Date.now()+BRIEFLY;
     memo.set(key,v);return v;
   },error=>{if(error.busy)memo.set(key,{raw:null,until:Date.now()+BUSY,busy:error.message});throw error}).finally(()=>pending.delete(job)));
-  const v=await pending.get(job);return v.raw?shaped(v,language):null;
+  const work=pending.get(job);work.catch(()=>{});
+  let left;const gone=new Promise((_,no)=>{left=()=>no(signal.reason);signal?.addEventListener('abort',left,{once:true})});
+  const v=await Promise.race([work,gone]).finally(()=>signal?.removeEventListener('abort',left));return v.raw?shaped(v,language):null;
 }
 export {network,known,build,facts,scheme,trim,colourOf,modes,NEUTRAL,RADIUS};
 // What this driver declares for the table of entry points (entrypoints.js), assembled there with all the others.

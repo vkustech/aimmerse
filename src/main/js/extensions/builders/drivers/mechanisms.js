@@ -13,9 +13,10 @@ import {extensionsOf} from '../../../core/extensions.js';
 import {registryOf} from '../../../core/contract.js';
 import {defaults} from '../../../core/entrypoints.js';
 import {guard} from '../../../core/net.js';
-import {creator} from '../../../core/plain.js';
-const clean=(s,max=200)=>String(s||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
-const slug=s=>clean(s,80).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'thing';
+import {creator,retag} from '../../../core/plain.js';
+const clean=(s,max=200)=>retag(String(s||''),'<').replace(/\s+/g,' ').trim().slice(0,max);
+// A name in another script leaves nothing here to tell it from the next one: a mark made from the whole name goes with it.
+const slug=s=>{const name=clean(s,80).toLowerCase(),plain=name.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),mark=/(?!\p{Script=Latin})\p{L}/u.test(name)?createHash('sha1').update(name).digest('hex').slice(0,12):'';return [plain,mark].filter(Boolean).join('-')||'thing'};
 // Wikipedia is asked through the one line the whole program shares, with its
 // count per minute and its pauses; studies wait behind the pictures on screen.
 // Every answer is kept on disk. Switched off by the owner, it answers nothing.

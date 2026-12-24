@@ -107,7 +107,7 @@ test('Scenes that stay on one work become close views of what their sentences sp
   assert.deepEqual(left.map(x=>x.focus),['The wave','boats']);assert.deepEqual(views[0],left[1].photo.crop);assert.match(why(),/too small: the source gave 700 px/);
   left=await run({w:3840,h:2600},undefined,{view:async()=>{throw Error('down')}});assert.equal(left.length,4,'a source that cannot tell does not cost the view');
 });
-test('A picture seen whole a few scenes ago comes back as a close view; whole again only after two other scenes',async()=>{
+test('A picture seen whole a few scenes ago comes back as a close view, never whole',async()=>{
   const work={work:'The Great Wave off Kanagawa',by:'Hokusai'},wave=say=>({...work,focus:say.split(' ')[0],say}),other=n=>({see:'thing '+n,focus:'Thing '+n,say:'Something else entirely, number '+n+'.'});
   const run=async(rows,box,size={w:3840,h:2600})=>{
     const s=studio({async hand(r,send){if(r.viewerSays)send(row(rows[0]))},async mind(r,send){if(r.viewerSays)for(const x of rows.slice(1)){send(row(x));await tick(25)}},
@@ -117,7 +117,7 @@ test('A picture seen whole a few scenes ago comes back as a close view; whole ag
   };
   assert.deepEqual(await run([wave('Whole print first.'),other(1),wave('Boats under it.')],[300,500,300,300]),['Whole whole','Thing 1 whole','Boats close'],'one scene between: closely');
   assert.deepEqual(await run([wave('Whole print first.'),other(1),wave('Sky above it.')],null),['Whole whole','Thing 1 whole'],'no region, one scene between: left out');
-  assert.deepEqual(await run([wave('Whole print first.'),other(1),other(2),wave('Sky above it.')],null),['Whole whole','Thing 1 whole','Thing 2 whole','Sky whole'],'two between: whole again');
+  assert.deepEqual(await run([wave('Whole print first.'),other(1),other(2),wave('Sky above it.')],null),['Whole whole','Thing 1 whole','Thing 2 whole'],'two between: left out too');
   assert.deepEqual(await run([wave('Whole print first.'),other(1),other(2),wave('Boats under it.')],[300,500,300,300]),['Whole whole','Thing 1 whole','Thing 2 whole','Boats close'],'and still closely where it can be');
   // Two regions of 0.3 side by side: moved by 100 of 300 they share 67%, by 140 53%, by 180 40%.
   const steps=by=>{let n=0;return ()=>[300+by*n++,500,300,300]};

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {find,held,known,yearsOf} from '../../main/js/extensions/data/index.js';
+import {table as scaleTable} from '../../main/js/extensions/data/scales.js';
 import {choose,parts} from '../../main/js/extensions/data/drivers/world-bank.js';
 import {configure} from '../../main/js/core/entrypoints.js';
 import {clientName} from '../../main/js/core/contact.js';
@@ -111,7 +112,7 @@ test('years, scales and moments: the number of the year it says, in the scale th
   const of=(fig,language)=>held(fig,[years],language);
   assert.deepEqual(of({kind:'bars',unit:'million',items:[['Japan 2024',124],['Sweden 2024',11.2]]}).fig.items,[['Japan 2024',124],['Sweden 2024',10.569709]]);
   assert.deepEqual(of({kind:'bars',unit:'млн человек',title:'Население, 1960',items:[['Япония',93.2],['Sweden',7.5]]},'ru').fig.items,[['Япония',93.2],['Sweden',7.5]]);
-  assert.deepEqual(of({kind:'bars',unit:'people',items:[['Japan 2024',124],['Sweden 2024',10.6]]}).fig.items,[['Japan 2024',123975371],['Sweden 2024',10569709]],'millions that do not say so are not passed as people');
+  assert.match(of({kind:'bars',unit:'people',items:[['Japan 2024',124],['Sweden 2024',10.6]]}).refused,/10\^6 times too small in the unit "people"/,'millions that do not say so are not passed as people, nor is the sentence about them rewritten');
   assert.match(of({kind:'bars',items:[['Japan',5],['Sweden',6]]}).refused,/several years/);assert.match(of({kind:'bars',items:[['Japan 2010',5],['Sweden 2024',6]]}).refused,/not among|no row for/);
   const frames=of({kind:'bars',unit:'million',frames:[{at:'1960',items:[['Japan',93.2],['Sweden',7.5]]},{at:'2024',items:[['Japan',150],['Sweden',10.6]]}]});assert.deepEqual(frames.fig.frames[1].items,[['Japan',123.975371],['Sweden',10.6]]);
   const lines=held({kind:'lines',title:'Japan',data:'t1'},[long]);assert.equal(lines.fig.series[0][1].length,65);assert.deepEqual(lines.fig.series[0][1][0],[1960,67.6956]);
@@ -119,6 +120,52 @@ test('years, scales and moments: the number of the year it says, in the scale th
   assert.match(held({kind:'lines',series:[['Japan',[[1950,60],[1961,67.9],[1962,68.2]]]]},[long]).refused,/no row for "Japan" in 1950/);
   // The writer is told few enough rows to read, the first and the last among them.
   const told=known(long,20);assert.ok(told.rows.Japan.length<=21&&told.more);assert.deepEqual(told.rows.Japan[0],[1960,67.696]);assert.equal(told.rows.Japan.at(-1)[0],2024);
+});
+const src={name:'World Bank',code:'NY.GDP.MKTP.CD',url:'https://data.worldbank.org/',licence:'CC BY 4.0'},rowsOf=(unit,rows,more={})=>({title:'x',unit,rows,names:{},source:src,credit:{},...more});
+test('a right figure stays right whatever language names its scale: every word of the table, language by language',async t=>{
+  const gdp=rowsOf('current US$',[['A',1.62e15],['B',2.3e15]]),same=(unit,language,by)=>{const h=held({kind:'bars',unit,items:[['A',1.62e15/by],['B',2.3e15/by]]},[gdp],language);assert.deepEqual([h.refused,h.fixes,h.fig?.unit],[undefined,[],unit],language+': '+unit)};
+  const units={en:[['thousand people',1e3],['million US$',1e6],['US$ billion',1e9],['$bn',1e9],['current US$, trillions',1e12],['K people',1e3],['€M',1e6]],
+    es:[['mil personas',1e3],['miles de dólares',1e3],['millones de dólares',1e6],['mil millones de dólares',1e9],['miles de millones de dólares',1e9],['billones de dólares',1e12],['mil M €',1e9]],
+    pt:[['mil pessoas',1e3],['milhões de dólares',1e6],['US$ mi',1e6],['mil milhões de dólares',1e9],['bilhões de dólares',1e9],['US$ bi',1e9],['trilhões de dólares',1e12]],
+    fr:[['milliers de dollars',1e3],['k€',1e3],['millions de dollars',1e6],['milliards de dollars',1e9],['Md€',1e9],['mille milliards de dollars',1e12]],
+    de:[['Tausend Dollar',1e3],['Tsd. Dollar',1e3],['Mio. €',1e6],['Dollar in Millionen',1e6],['Milliarden Dollar',1e9],['Mrd. Dollar',1e9],['Billionen Dollar',1e12]],
+    it:[['migliaia di dollari',1e3],['milioni di dollari',1e6],['miliardi di dollari',1e9],['mld di dollari',1e9],['mille miliardi di dollari',1e12]],
+    nl:[['duizend dollar',1e3],['miljoen dollar',1e6],['mln dollar',1e6],['miljard dollar',1e9],['biljoen dollar',1e12]],
+    pl:[['tys. dolarów',1e3],['miliony dolarów',1e6],['miliardów dolarów',1e9],['mld dolarów',1e9],['biliony dolarów',1e12]],
+    tr:[['bin dolar',1e3],['milyon dolar',1e6],['milyar dolar',1e9],['trilyon dolar',1e12]],
+    zh:[['千人',1e3],['万美元',1e4],['百万美元',1e6],['亿美元',1e8],['十亿美元',1e9],['万亿美元',1e12],['国内生产总值（亿美元）',1e8]],
+    ja:[['千人',1e3],['万ドル',1e4],['百万ドル',1e6],['億ドル',1e8],['十億ドル',1e9],['兆ドル',1e12]],
+    ko:[['천 명',1e3],['만 달러',1e4],['백만 달러',1e6],['억 달러',1e8],['십억 달러',1e9],['조 달러',1e12]],
+    uk:[['тис. доларів',1e3],['мільйони доларів',1e6],['мільярди доларів',1e9],['млрд доларів',1e9],['трильйони доларів',1e12]],
+    ru:[['тысячи долларов',1e3],['тыс. долларов',1e3],['миллионы долларов',1e6],['миллиарды долларов',1e9],['млрд долларов',1e9],['в миллиардах долларов',1e9],['триллионы долларов',1e12]]};
+  assert.deepEqual(Object.keys(units).sort(),Object.keys(scaleTable).sort());
+  for(const [language,list] of Object.entries(units))await t.test(language,()=>{for(const [unit,by] of list)same(unit,language,by)});
+});
+test('the sign of a unit is no scale, and a scale that cannot be told is never guessed: the figure is refused, nothing is rewritten',()=>{
+  const as=(t,fig,language)=>held({kind:'bars',data:'t1',...fig},[t],language),v=h=>h.fig?.items.map(i=>i[1]);
+  assert.deepEqual(v(as(rowsOf('mi',[['Nilo',4130],['Amazonas',3980]]),{},'pt')),[4130,3980]);
+  const suns=rowsOf('kelvin',[['Sun',5772],['Sirius',9940]]),k=as(suns,{unit:'K',items:[['Sun',5772],['Sirius',9940]]},'en');assert.deepEqual(v(k),[5772,9940]);assert.equal(k.fig.unit,'kelvin');
+  assert.deepEqual(v(as(suns,{unit:'K'},'en')),[5772,9940]);assert.deepEqual(v(as(rowsOf('m',[['a',12],['b',7]]),{unit:'m'},'en')),[12,7]);
+  // What is divided by has a scale of its own, which is not that of the numbers.
+  for(const [unit,l] of [['cases per million','en'],['Fälle pro Million','de'],['случаев на миллион','ru'],['每百万人','zh']])assert.deepEqual(v(as(rowsOf('cases per million people',[['a',12],['b',7]]),{unit,items:[['a',12],['b',7]]},l)),[12,7],unit);
+  assert.deepEqual(v(as(rowsOf('kg',[['a',12],['b',7]]),{unit:'千克',items:[['a',12],['b',7]]},'zh')),[12,7]);
+  const gdp=rowsOf('current US$',[['A',1.62e12],['B',2.3e12]]),near=[['A',1620],['B',2300]];
+  for(const [unit,l] of [['Billion Dollar','de'],['billion US$',undefined],['K','en'],['Tausender','de'],['zillions','en']])assert.match(as(gdp,{unit,items:near},l).refused||'',/none of its numbers/,unit+' '+l);
+  // The rows may be in millions themselves.
+  assert.deepEqual(v(as(rowsOf('million US$',[['A',1620000],['B',2300000]]),{unit:'Milliarden Dollar',items:near},'de')),[1620,2300]);
+  // A sentence in feet is not told in metres' numbers; one that is merely wrong is put right.
+  assert.deepEqual(as(table,{unit:'ft',items:[['Tall Tower',2717],['Second Tower',2227]]}).fixes,[]);assert.deepEqual(as(table,{unit:'metres',items:[['Tall Tower',830.5]]}).fixes,[[830.5,828]]);
+});
+test('a year is no round number: only the same one agrees',()=>{
+  const rows=[['Eiffel Tower',1889],['Tower Bridge',1894]],items=[['Eiffel Tower',1890],['Tower Bridge',1900]];
+  for(const t of [rowsOf('',rows,{title:'year of inception'}),rowsOf('',rows,{title:'inception',years:true})]){const h=held({kind:'bars',items},[t],'en');assert.deepEqual(h.fig.items.map(i=>i[1]),[1889,1894]);assert.deepEqual(h.fixes,[[1890,1889],[1900,1894]])}
+  assert.deepEqual(held({kind:'bars',items},[rowsOf('visitors',rows)],'en').fixes,[],'an amount may still be rounded');
+});
+test('lines of more names than can be drawn are refused with their number, never cut off; a name alone brings all its years',()=>{
+  const rows=['Japan','Sweden','Norway','Chile','Peru','Kenya'].flatMap((n,i)=>[2000,2010,2020].map(y=>[n,i+y/1000,y])),six=rowsOf('years',rows),lines=(more,t=six)=>held({kind:'lines',data:'t1',...more},[t],'en');
+  assert.match(lines({}).refused,/at most 4 names, and these are 6 \(Japan, Sweden, Norway, Chile, Peru, Kenya/);assert.match(lines({series:['Japan','Sweden','Norway','Chile','Peru'].map(n=>[n,[[2000,1],[2010,1],[2020,1]]])}).refused,/at most 4/);
+  assert.deepEqual(lines({series:[['Kenya'],['Peru']]}).fig.series,[['Kenya',[[2000,7],[2010,7.01],[2020,7.02]]],['Peru',[[2000,6],[2010,6.01],[2020,6.02]]]]);
+  assert.equal(lines({},rowsOf('years',rows.slice(0,12))).fig.series.length,4);
 });
 const open=[];afterEach(()=>{for(const c of open.splice(0))c.close()});
 function studio(hand,statistics,mind=()=>{}){

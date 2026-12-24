@@ -44,6 +44,8 @@ const also={USA:['USA','US','America','United States of America'],GBR:['UK','Bri
 const namesOf=(c,language)=>[...(c.group?[]:called(c.iso2,language)),c.name,...(also[c.id]||[]),c.id];
 async function find(words,{places=[],years,language='en',signal,reach,fetcher,keep=30,folder,memory,wait}={}){
   const store={days:keep,signal,...(folder?{folder}:{}),...(memory?{memory}:{}),...(wait?{wait}:{})};
+  // The two lists stand behind every measure: one failure of theirs must not silence all of them for as long as it does one.
+  const lists={...store,failed:10000};
   // A question goes on when its asker has left: what it brings is kept for the next one.
   const get=async(role,query,vars)=>{
     const url=reach.entry('world-bank',role,vars)+'?'+new URLSearchParams({format:'json',...query}),res=await fetcher(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(90000)});
@@ -52,14 +54,14 @@ async function find(words,{places=[],years,language='en',signal,reach,fetcher,ke
     if(body[0]?.pages>1)throw Error('The World Bank gave only a part');
     return body;
   };
-  const countries=await kept('world-bank countries',async()=>(await get('countries',{per_page:'600'}))[1].map(c=>({id:c.id,iso2:c.iso2Code,name:String(c.name).trim(),...(c.region?.value==='Aggregates'?{group:true}:{})})),store);
+  const countries=await kept('world-bank countries',async()=>(await get('countries',{per_page:'600'}))[1].map(c=>({id:c.id,iso2:c.iso2Code,name:String(c.name).trim(),...(c.region?.value==='Aggregates'?{group:true}:{})})),lists);
   const at=new Map();for(const c of countries)for(const n of namesOf(c,language))if(!at.has(fold(n)))at.set(fold(n),c);
   let named=places,rest=String(words);
   // "life expectancy in Japan": a place that was not given apart is taken out of the words.
   if(!named.length){named=[];for(const [n,c] of [...at].filter(([n])=>n.length>3).sort((a,b)=>b[0].length-a[0].length)){const s=' '+fold(rest)+' ';if(s.includes(' '+n+' ')){named.push(c.group?c.name:called(c.iso2,'en')[0]||c.name);rest=s.replace(' '+n+' ',' ').replace(/ (in|of|for|and) $/,' ').trim()}}}
   const chosen=[],missing=[];for(const p of named){const c=at.get(fold(p));if(!c)missing.push(p);else if(!chosen.includes(c))chosen.push(c)}
   if(!chosen.length)return null;
-  const list=await kept('world-bank indicators',async()=>(await get('indicators',{per_page:'5000'}))[1].map(i=>({id:i.id,name:String(i.name).replace(/\s+/g,' ').trim()})),store),[measure,...others]=choose(list,rest);
+  const list=await kept('world-bank indicators',async()=>(await get('indicators',{per_page:'5000'}))[1].map(i=>({id:i.id,name:String(i.name).replace(/\s+/g,' ').trim()})),lists),[measure,...others]=choose(list,rest);
   if(!measure)return null;
   const all=await kept('world-bank series '+measure.id,async()=>{
     const [head,rows]=await get('series',{per_page:'30000'},{code:measure.id}),by={};

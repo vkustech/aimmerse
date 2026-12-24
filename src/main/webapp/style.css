@@ -55,12 +55,14 @@ html .leaf.listed.fit-2:not(.sheet,.quiet){max-width:min(36em,62vw)}
   animation:arrive .78s cubic-bezier(.16,.8,.3,1) forwards;animation-delay:calc(var(--i)*52ms + 60ms)}
 @keyframes arrive{to{opacity:1;transform:none;filter:blur(0)}}
 .source{height:1.45em;align-content:flex-start;display:flex;flex-wrap:wrap;gap:2px 1.3em;margin:.95em 0 0;font:400 13px/1.45 var(--text);
-  letter-spacing:.002em;color:var(--dim);opacity:0;animation:show 1s 1.5s forwards;pointer-events:auto}
+  letter-spacing:.002em;color:var(--dim);opacity:0;animation:show .45s forwards;pointer-events:auto}
+/* The room of a row that is still to come (words.js, keepRows). */
+.ghost{visibility:hidden}.sides.ghost{min-height:32px}
 .source a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--rule)}
 .source a:hover{color:var(--ink)}@keyframes come{from{opacity:0}}.source .late{animation:come .8s both}
 @keyframes show{to{opacity:1}}
 /* Two views of one picture. */
-.sides{display:flex;gap:22px;margin:.7em 0 0;font:500 16px/1.2 var(--text);letter-spacing:0;opacity:0;animation:show 1s 1.2s forwards;pointer-events:auto}
+.sides{display:flex;gap:22px;margin:.7em 0 0;font:500 16px/1.2 var(--text);letter-spacing:0;opacity:0;animation:show .6s .1s forwards;pointer-events:auto}
 .sides button{font:inherit;color:var(--ink);background:none;border:0;padding:10px 0;min-height:44px;margin:-6px 0;cursor:pointer;opacity:.72}
 .sides button:hover{opacity:1}.sides button[aria-pressed=true]{opacity:1;color:var(--accent-text,var(--accent));text-decoration:underline;text-decoration-thickness:calc(var(--line,1.5px) + .5px);text-underline-offset:7px}
 
@@ -130,6 +132,8 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 .tag.body.dark{color:#15181d;text-shadow:0 0 3px rgba(255,255,255,.5)}
 /* A part of a graph is named in words: under it, in the ink of the page. */
 .tag.body.under{font-weight:450;letter-spacing:.01em;font-size:calc(14.5px*var(--near,1));color:var(--ink);text-shadow:0 0 8px var(--halo),0 0 3px var(--halo),0 1px 2px var(--halo)}
+/* The short thread from a name to its body, where the name found no room right beside it. */
+.tag.body:after{content:'';position:absolute;left:var(--fx,0);top:var(--fy,0);width:var(--far,0);height:1px;background:var(--ink);opacity:.55;transform-origin:0 50%;rotate:var(--fa,0rad)}
 /* The lines of a city lie on its map, over the land and under every word (transit.js). */
 #scheme{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:block}
 /* A station is named beside its ring in the ink of the page, a little smaller than the names of a graph; the ones
@@ -273,6 +277,12 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 #setup footer span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #setup .row.keep>span:first-child{flex:1;min-width:0;color:var(--ink);text-wrap:balance}
 #setup a.empty{display:inline-flex;align-items:center}#setup .empty.down{margin-left:1.2em}
+/* What is remembered of the viewer: a subject, how strong it is as a line, and a way to forget it. */
+#setup .subjects{list-style:none;margin:.2em 0 0;padding:0;transition:opacity .4s}#setup .subjects.resting{opacity:.5}
+#setup .subjects li{display:grid;grid-template-columns:minmax(0,1fr) 4.5em auto;gap:0 1em;align-items:center;min-height:32px}
+#setup .subjects li>span{overflow-wrap:anywhere;line-height:1.25}#setup .subjects .meter{margin:0}#setup .subjects .empty{min-height:32px}
+#setup .remember .pick button{min-height:36px}#setup .rest{min-height:40px;color:var(--dim);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px}#setup .rest:hover{color:var(--ink)}
+@media (pointer:coarse){#setup .subjects .empty{min-height:44px}}
 /* A saved journey has nobody to speak to: the line shows the questions as they were asked, and under it, what the journey is and where it came from. */
 .journey #more,.journey #state,.journey #send{display:none}
 .journey #line{caret-color:transparent;pointer-events:none;user-select:none}.journey #line.typed{color:var(--dim)}

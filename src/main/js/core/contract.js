@@ -2,7 +2,7 @@
 // wrote the driver: each ability reads it with the few functions below, which give back only what was asked for,
 // cleaned and cut to size, or refuse it with one plain sentence that names the place and the fault.
 //
-// It imports nothing, so that any extension may use it while the others are still loading.
+// It imports only plain.js, which imports nothing, so that any extension may use it while the others are still loading.
 //
 // An extension takes drivers of code by declaring `code` in its index.js:
 //   {call, takes, gives, check, most, seconds}
@@ -11,6 +11,7 @@
 // or an error with the reason; most: questions a session (30 unless said); seconds: how long one may take (15).
 // Then it asks its drivers with registryOf(reach).serve(id, asked, context, {"<built-in driver>": () => answer}).
 
+import {retag} from './plain.js';
 // A name that leads nowhere public: this computer, a private network, or a name reserved for examples.
 const privateName=/(^|\.)(localhost|local|internal|lan|home|intranet|corp|test|invalid|example|onion)$/i;
 const what=v=>v===undefined?'missing':v===null?'null':Array.isArray(v)?'a list':typeof v==='object'?'an object':typeof v==='string'?'the text '+JSON.stringify(v.slice(0,30)):typeof v==='number'?String(v):'a '+typeof v;
@@ -18,7 +19,7 @@ const what=v=>v===undefined?'missing':v===null?'null':Array.isArray(v)?'a list':
 const wrong=(where,must,v)=>{throw Error(where+' must be '+must+'; it is '+what(v))};
 const none=v=>v===undefined||v===null;
 // Words for the screen or for a writer: no markup, no control or direction marks, on one line, cut to `most`.
-const tidy=v=>v.replace(/<[^>]*>/g,' ').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim();
+const tidy=v=>retag(v,'<').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim();
 function words(v,where,most=200){const t=typeof v==='string'?tidy(v).slice(0,most):'';return t||wrong(where,'words',v)}
 function number(v,where,min=-Infinity,max=Infinity,{whole=false}={}){
   if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max||whole&&!Number.isInteger(v))wrong(where,'a'+(whole?' whole':'')+' number'+(min>-Infinity?' from '+min+' to '+max:''),v);

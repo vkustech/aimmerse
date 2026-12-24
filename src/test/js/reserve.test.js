@@ -7,7 +7,7 @@ import path from 'node:path';
 import {start} from './closing.js';
 import {pack,unpack,write,read} from '../../main/js/core/reserve.js';
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms)),day=864e5;
-const scene=(id,more={})=>({id,focus:'F'+id,say:'Sentence number '+id+'.',made:Date.now(),done:true,photo:{id:'photo'+id,title:'T'},...more});
+const scene=(id,more={})=>({id,focus:'F'+id,say:'Sentence number '+id+'.',language:'en',made:Date.now(),done:true,photo:{id:'photo'+id,title:'T'},...more});
 const brief=s=>({focus:s.focus,say:s.say}),keep={version:'1',brief,address:id=>({id,url:'https://a.example/'+id})},back={version:'1',adopt:()=>{},stored:()=>true};
 test('Only finished scenes that stand by themselves are kept, and nothing private, live or of the hour',()=>{
   const bad={unfinished:{done:false},'being sculpted':{photo:null,form:'x'},'being built':{photo:null,done:undefined,solid:'x'},'not looked at yet':{done:undefined},shop:{place:{}},goods:{things:[]},card:{card:{}},weather:{source:{title:'Open-Meteo',live:true}},'their picture':{photo:{id:'own123',own:true}},'their second picture':{versus:{photo:{id:'own1'}}},
@@ -23,6 +23,11 @@ test('What was kept comes back only fresh, of this version, and with its picture
   assert.deepEqual(ids(),[1,3,4]);assert.deepEqual(ids({stored:a=>a.id!=='photo3'}),[1,4]);assert.deepEqual(ids({adopt:a=>{if(a.id==='photo1')throw Error('no')}}),[3,4]);
   assert.deepEqual(ids({version:'2'}),[]);assert.deepEqual(unpack(kept,back).seen.map(s=>s.focus),['F5']);
   for(const raw of [null,[scene(1)],{},'x',{version:'1',ahead:[null,7],seen:[null]}])assert.deepEqual(unpack(raw,back),{ahead:[],seen:[],rest:[]},'an old or broken file is an empty one');
+});
+test('A scene of no known language is kept only if its sentence tells, and never under that of the page',()=>{
+  const ls=(say,language,page='de')=>pack({ahead:[scene(1,{say,language})],language:page},keep).ahead.map(s=>s.language);
+  assert.deepEqual(ls('The river is wide and the banks are low.'),['en']);assert.deepEqual(ls('Rye bends.'),[]);assert.deepEqual(ls('Rye bends.','en'),['en']);assert.deepEqual(ls('Der Roggen biegt sich.'),['de']);
+  const kept=pack({ahead:[scene(1)]},keep),again=unpack(kept,back).ahead;assert.equal(pack({ahead:again,language:'de'},keep).ahead[0].language,'en','brought back unseen, it is still English');
 });
 test('The list is put in place whole',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'flow-keep-')),file=path.join(dir,'deep','last.json');

@@ -10,6 +10,12 @@ import {things,named} from '../../main/js/extensions/live/index.js';
 import {creator,unlink,retag,uncomment,cut,tame} from '../../main/js/core/plain.js';
 import {digest} from '../../main/js/core/digest.js';
 import {siteColour} from '../../main/js/core/look.js';
+import {words} from '../../main/js/core/contract.js';
+import {extensionsOf} from '../../main/js/core/extensions.js';
+import {configure} from '../../main/js/core/entrypoints.js';
+import {photo} from '../../main/js/extensions/pictures/library.js';
+import {slug} from '../../main/js/extensions/builders/drivers/mechanisms.js';
+import {channel} from './closing.js';
 
 // A reader that takes time with the square of its input needs tens of seconds on these; a second, as the best of three
 // runs, tells it from a linear one on any machine, however slow or loaded.
@@ -41,6 +47,30 @@ test('no author field, home page or record of a live source of a hostile shape d
     quick('JSON '+name,()=>sheet({url,type:'application/json',text:JSON.stringify({a:s})}));
   }
   const keys=Object.fromEntries(Array.from({length:9000},(_,i)=>['k'+i,'x']));quick('JSON of many keys',()=>sheet({url,type:'application/json',text:JSON.stringify([{...keys},...Array(9000).fill({k0:'x'})])}));
+});
+test('no answer of a driver, title of a picture or name of a thing does either',async t=>{
+  t.mock.method(console,'warn',()=>{});let title;
+  const x=extensionsOf(configure(),{},{get:async()=>({status:200,text:JSON.stringify({items:[{t:title}]})})});
+  x.line({for:'facts',id:'strange',name:'Strange',purpose:'Facts of a stranger.',entry:{search:'https://facts.example.org/s?q={words}'},read:{search:{items:'items',title:'t'}}});
+  for(const s of [...shapes.map(fill),fill('<')+'>',fill('< >')]){
+    const name=JSON.stringify(s.slice(0,20));
+    quick('words '+name,()=>{try{words(s,'x')}catch{}});quick('thing '+name,()=>slug(s));
+    quick('picture '+name,()=>photo({id:'1',width:2000,height:1500,title:s,creator:s,source:s,license:s,license_version:s,thumbnail:'https://api.openverse.org/v1/images/1/thumb/',foreign_landing_url:'https://a.example/'}));
+  }
+  // A driver is asked thirty times at most in a session: the shapes that hold a tag that never ends are enough here.
+  for(const s of ['<','<a ','< >','</','<!--','&'].map(fill)){title=s;let ms=Infinity;for(let i=0;i<3&&ms>=LIMIT/5;i++){const at=performance.now();await x.need({facts:'frost',from:'strange'});ms=Math.min(ms,performance.now()-at)}assert.ok(ms<LIMIT,'driver '+JSON.stringify(s.slice(0,9))+' took '+Math.round(ms)+' ms')}
+});
+test('no address a writer has compared with the ones already seen does either',async t=>{
+  const {default:https}=await import('node:https'),real=https.get;t.after(()=>{https.get=real});https.get=()=>{throw Error('nothing is read here')};
+  // Places side by side, and places parted by a sign that the address is full of: the best of three rounds, each with all of them.
+  const site='https://a.example.org/',row=entry=>JSON.stringify({source:{name:'S'+entry.length,purpose:'something to read',entry}})+'\n',entries=[...[2,5,9].map(n=>site+'{words}'.repeat(n)+'!'),...[2,5,9].map(n=>site+'{words}a'.repeat(n)+'!'),site+'{words}-'.repeat(12)+'!'];
+  let best=Infinity;
+  for(let i=0;i<3&&best>=LIMIT/5;i++){
+    let took=0;const models={close(){},role:({name})=>({warm(){},async ask(input,{text=()=>{}}={}){if(name!=='hand'||!String(input).includes('viewerSays'))return '';const at=performance.now();text(entries.map(row).join(''));took=performance.now()-at;return ''}})};
+    const c=channel({models,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id},publish(){},brands:async()=>null});c.connect('en');
+    await c.say('see '+site+'a'.repeat(200)+' and '+site+'a-'.repeat(100));c.close();assert.ok(took>0,'the lines were read');best=Math.min(best,took);
+  }
+  assert.ok(best<LIMIT,'the lines took '+Math.round(best)+' ms');
 });
 test('no description of a repository does either',async()=>{
   const {default:https}=await import('node:https'),{PassThrough}=await import('node:stream'),real=https.get;let body='';

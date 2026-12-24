@@ -73,6 +73,11 @@ function creator(field){
   name=name.slice(0,400);
   name=name.replace(/\s+i?\s*(?:The source code of|This (?:file|image|photo|picture|vector|W3C|SVG|work)\b|Original (?:uploader|image)\b|Derivative work\b|Uploaded by\b|Camera location\b|Own work\b|https?:)[^]*$/i,'').replace(/\s*\((?:talk|user|contributions?|[^()]*·[^()]*)\)/gi,'')
     .replace(/^(?:(?:photo(?:graph(?:er|ed)?)?|picture|image|author|created|made|taken)(?:\s+(?:by|credit))?\s*:|(?:photo(?:graph(?:ed)?)?|picture|image|created|made|taken) by|user:|©|\(c\))\s*/i,'').replace(/^User:/i,'').replace(/[\s,;:|(-]+$/,'').trim();
+  // Marks in square brackets beside the name (a user, a mail address, a site) and the year before it are no part of it either.
+  name=name.replace(/\s*\[[^\]]*(?:\]|$)/g,'').replace(/^(?:1[89]|20)\d\d by /i,'');
+  // What was done to the file, by somebody the line does not name any more ("..., cleaned up and colour-corrected by"), is no
+  // part of the author's name.
+  name=name.replace(/\s*[,;(][^,;(]*\s(?:by|from|with|via)$/i,'').replace(/(?:\s(?:and|\w+ed|up))+\s(?:by|from|with)$/i,'');
   if(name.length>60)name=name.slice(0,61).replace(/[\s,;:(-]+\S*$/,'');
   return /^(?:unknown|anonymous|unidentified|not (?:known|stated|provided)|n\/?a|own work|see (?:below|description|source|file)\b.*|https?:.*|www\..*|wikimedia commons|[\W_]*)(?: (?:author|photographer|artist|maker)s?)?$/i.test(name)?'':name;
 }

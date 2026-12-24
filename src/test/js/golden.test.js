@@ -16,7 +16,7 @@ function systems(){
   return Object.fromEntries(Object.entries(seen).sort().map(([k,v])=>[k,v.map(hash).join(',')]));
 }
 const golden={
-  systems:{"build":"094dbb41373237a6,ead54537cd7dde45","closer":"f83d7f3cb6ba2a90","eye":"c46ae9d73fde49f2","hand":"a2eab606002c27a9","judge":"2a16deeffdfa012a","look":"58e616dca8af4deb","mind":"9c28885879479adb","scout+web":"4807f43ced05548d","shape":"21e2b5bdfce721f5","solid":"91a8c9f1763af2e8","study":"7b3d452f742dc26f","words":"ec310ba5245f0e9e"},
+  systems:{"build":"2cd552ca0ce7e6c6,ead54537cd7dde45","closer":"f83d7f3cb6ba2a90","eye":"c46ae9d73fde49f2","hand":"c774d0f295c2ce7d","judge":"2a16deeffdfa012a","look":"58e616dca8af4deb","mind":"e5ccc44a0efa886b","scout+web":"4807f43ced05548d","shape":"35c52c89df83ddcb","solid":"91a8c9f1763af2e8","study":"7b3d452f742dc26f","words":"ec310ba5245f0e9e"},
   printed:{"table":"b628edbac57c51aa","registry":"f246a30ca8438734","answer":"5c9f14cc269e4f37"}};
 test('the instructions to every model are exactly as they were',()=>{
   const now=systems();

@@ -1,6 +1,9 @@
+import './home.js';
 import {page} from './conductor.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 
 // When, and in what order, the page puts scenes on air (main.js alone, without a browser: see conductor.js). How they
 // look is tested in page.js.
@@ -63,4 +66,68 @@ test('A line that could not be sent leaves what was waiting',async()=>{
 test('The status line counts complete scenes as ready',async()=>{
   const p=await page();p.emit('hello',hello([1,2,3,4,5,6,7,8,9].map(i=>scene(i))));await p.run(1500);
   assert.equal(p.reserveSeen.at(-1)[1].filter(x=>!x).length,0);
+});
+// The real figures.js, and a stage that knows a chart when it gets one.
+const playing=id=>bare(id,{photo:null,done:true,fig:{kind:'amounts',form:'bars',unit:'t',title:'Sizes',items:[{n:'a',v:5},{n:'b',v:2}],frames:[1,2,3].map(k=>({at:String(2000+k),items:[{n:'a',v:k},{n:'b',v:2}]}))}});
+async function charted(){
+  const p=await page(),make=p.stage.make;p.stage.make=o=>({...make(o),...(o.chart?{kind:'marks',chart:o.chart}:{})});p.stage.frame=()=>({w:4,h:2.4,px:.005});p.stage.remark=(m,c)=>{m.chart=c;return true};
+  p.g.OffscreenCanvas=class{constructor(w,h){this.width=w;this.height=h}getContext(){return {measureText:t=>({width:String(t).length*8}),fillRect(){},drawImage(){},getImageData:(a,b,w,h)=>({data:new Uint8ClampedArray(w*h*4)})}}};
+  vm.runInContext(fs.readFileSync(new URL('../../main/webapp/figures.js',import.meta.url),'utf8'),p.g);return p;
+}
+test('A figure that plays goes on where it was after a reconnection, and the next scene comes',async()=>{
+  const p=await charted(),server=[playing(1),scene(2)];p.emit('hello',hello());for(const s of server)p.emit('step',s);
+  await p.run(4000);assert.deepEqual(p.onAir(),[1]);await away(p,20000);p.emit('hello',hello(server,1));await p.run(60000);
+  assert.deepEqual(p.onAir(),[1,2]);const wrong=p.posts.find(([path,b])=>path==='trouble'&&b.kind==='page error');assert.ok(!wrong,'something went wrong on the way: '+JSON.stringify(wrong));
+});
+test('A mistake in the drawing of a scene is told once and the flow goes on',async()=>{
+  const errors=p=>p.posts.filter(([path,b])=>path==='trouble'&&b.kind==='page error').length;
+  // The stage fails for as long as the first scene stands.
+  {const p=await page();p.emit('hello',hello());p.stage.draw=()=>{if(p.onAir().at(-1)===1)throw Error('made up')};for(const i of [1,2,3])p.emit('step',scene(i));await p.run(60000);
+    assert.deepEqual(p.onAir(),[1,2,3]);assert.equal(errors(p),1)}
+  // The second scene cannot be laid out at all (this page has no way to lay out a figure's moments): it is left out.
+  {const p=await page();p.emit('hello',hello());p.emit('step',scene(1));p.emit('step',playing(2));p.emit('step',scene(3));await p.run(60000);assert.deepEqual(p.onAir(),[1,3]);assert.ok(errors(p)>0&&errors(p)<4,errors(p)+' times')}
+});
+test('After a restart of the server nothing of the run before is left, and its scenes are taken as new',async()=>{
+  const p=await page(),asked=[],real=p.g.fetch;p.g.fetch=(u,o)=>{asked.push(String(u));return real(u,o)};
+  p.emit('hello',{...hello(),run:'one'});for(const i of [1,2,3,4,5])p.emit('step',scene(i));await until(p,3);await p.run(1000);
+  // The same run says hello again: everything stays. (So it does for a journey, which names no run.)
+  for(const o of [{run:'one'},{}]){p.emit('hello',{...hello([1,2,3,4,5].map(i=>scene(i)),3),...o});assert.equal(p.state.now,3)}
+  p.emit('hello',{...hello([1,2].map(i=>scene(i,{say:'A new sentence '+i,photo:{id:'other-'+i,title:'t'}}))),run:'two'});
+  assert.equal(p.state.kept,2);assert.equal(p.state.past,0);assert.equal(p.state.now,undefined);await p.run(20000);
+  assert.deepEqual(p.onAir(),[1,2,3,1,2]);assert.deepEqual(Array.from(p.log.steps.slice(-2),s=>s.say),['A new sentence 1','A new sentence 2']);assert.ok(!asked.includes('photo/other-3'));
+});
+// A page whose film can be moved by hand: the video that main.js makes, with its events.
+async function filmed(){
+  const p=await page({calm:false}),videos=[],plain=p.doc.createElement;
+  p.doc.createElement=t=>{if(t!=='video')return plain(t);const on={},v={on,paused:true,ended:false,readyState:4,videoWidth:1920,duration:30,addEventListener:(k,f)=>on[k]=f,play(){v.paused=false;return Promise.resolve()},pause(){v.paused=true},load(){},removeAttribute(){}};videos.push(v);return v};
+  p.stage.roll=m=>{m.reel={share:1};return true};p.stage.halt=()=>{};
+  p.emit('hello',hello());p.emit('step',scene(1,{photo:{id:'photo-1',title:'t',film:{seconds:30}}}));p.emit('step',scene(2));
+  await until(p,1);await p.run(1500);for(const v of videos){v.on.loadedmetadata?.();v.on.seeked?.()}await p.run(1000);assert.equal(videos[0].paused,false,'the film plays');return {p,film:videos[0]};
+}
+test('A scene whose film broke stands no longer than its sentence needs',async()=>{
+  const times=[];for(const broken of [false,true]){const {p,film}=await filmed();if(broken){film.error={code:3};film.on.error()}times.push(await until(p,2))}
+  assert.ok(times[1]<times[0]-5000,'with the film '+times[0]+' ms, with one that broke '+times[1]+' ms');
+});
+test('A hidden page stops its film, and one that is seen again goes on with it',async()=>{
+  const {p,film}=await filmed();hidden(p,true);assert.equal(film.paused,true,'the film plays on in a tab nobody sees');hidden(p,false);await p.run(400);assert.equal(film.paused,false);
+});
+test('A sentence that stands alone goes on air at once, is not told as left out, and its picture grows in when it comes',async()=>{
+  const p=await page();p.emit('hello',hello());p.emit('step',scene(1));p.emit('step',bare(2,{alone:true,photo:null,done:true}));await until(p,2);await p.run(500);
+  assert.equal(p.stage.thing.kind,'river');assert.ok(!p.posts.some(([path,b])=>path==='trouble'&&b.kind==='left out'));
+  p.emit('patch',{id:2,patch:{alone:null,photo:{id:'photo-2',title:'t'}}});await p.run(3000);assert.equal(p.stage.thing.kind,'photo');assert.deepEqual(p.onAir(),[1,2]);
+  // The first one of an answer does not hold a frame open for what will never come.
+  p.emit('turn',{era:1,after:2});p.emit('step',bare(3,{from:'hand',era:1}));await until(p,3);await p.run(700);assert.equal(p.stage.thing.kind,'open');p.emit('patch',{id:3,patch:{alone:true,photo:null,done:true}});await p.run(1500);assert.equal(p.stage.thing.kind,'river');
+});
+test('Two things compared go on air together, and one that cannot be had holds the other for six seconds at most',async()=>{
+  const pair={versus:{photo:{id:'photo-b',title:'b'},labels:['A','B']}};
+  for(const lost of [false,true]){
+    const p=await page({photos:lost?{'photo-b':false}:{}}),slow=p.g.fetch;let free;const gate=new Promise(r=>{free=r});p.g.fetch=async(u,o)=>{if(u==='photo/photo-b')await gate;return slow(u,o)};
+    p.emit('hello',hello());p.emit('step',scene(1));await until(p,1);p.emit('step',scene(2,pair));await p.run(3000);assert.deepEqual(p.onAir(),[1],'one of the two is shown without the other');
+    free();await until(p,2,20000);assert.deepEqual(p.onAir(),[1,2]);assert.equal(!!p.stage.thing.second,!lost);
+  }
+  const p=await page(),slow=p.g.fetch;p.g.fetch=(u,o)=>u==='photo/photo-b'?new Promise(()=>{}):slow(u,o);p.emit('hello',hello());p.emit('step',scene(1));p.emit('step',scene(2,pair));const took=await until(p,2);assert.ok(took<14000,took+' ms');
+});
+test('A late photograph takes the place of the form that stood in for it, also when the scene has grown before',async()=>{
+  const p=await page();p.emit('hello',hello([{...bare(1),form:'a cat',insured:true}],0));p.emit('patch',{id:1,patch:{shape:{glsl:[]},photo:null,done:true}});await until(p,1);await p.run(2500);assert.equal(p.stage.thing.kind,'shape');
+  p.emit('patch',{id:1,patch:{photo:{id:'photo-1',title:'t'},form:null,shape:null}});await p.run(2500);assert.equal(p.stage.thing.kind,'photo');
 });

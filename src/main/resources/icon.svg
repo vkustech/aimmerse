@@ -7,7 +7,7 @@
     </linearGradient>
   </defs>
   <rect width="200" height="200" rx="40" fill="#000"/>
-  <g transform="translate(20 24)" fill="url(#aimmerse-icon)">
+  <g transform="translate(36.8 38) scale(.8)" fill="url(#aimmerse-icon)">
     <circle cx="17" cy="20" r="15"/>
     <path d="M4 150V50H29V61C36 52 46 48 56 48C70 48 80 54 86 65C94 54 106 48 120 48C143 48 156 64 156 89V150H130V92C130 78 124 71 112 71C101 71 93 79 93 94V150H67V92C67 78 61 71 49 71C38 71 30 79 30 94V150Z"/>
   </g>

@@ -29,13 +29,18 @@ function unreachable(error){
 // url: the endpoint, up to and without "/chat/completions". key: sent as a bearer token, if there is one.
 // writer, eye: the models for the voices that write and build, and for the quick eyes. web: a model of the endpoint
 // that searches the web by itself, if it has one; without it nothing is searched here. headers: more of the
-// owner's own. effort: true sends the wanted effort along (not every endpoint takes it).
-function models({url,key,writer,eye,web,headers={},effort=false,debug=false,fetcher=fetch}={}){
+// owner's own. effort: true sends the wanted effort along (not every endpoint takes it). insecure: true lets a key go
+// over plain http to another computer, where anyone on the way can read it: only the owner's configuration says so.
+const secretive=/auth|key|token|secret|cookie|password/i,own=host=>/^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/i.test(host);
+function models({url,key,writer,eye,web,headers={},effort=false,insecure=false,debug=false,fetcher=fetch}={}){
   const base=String(url||'').replace(/\/+$/,'').replace(/\/chat\/completions$/,''),host=(()=>{try{return new URL(base).host}catch{return 'the endpoint'}})();
   let closed=false,counted=true;
   const spent={calls:0,input:0,output:0,roles:{}};
   const count=(name,usage)=>{const r=spent.roles[name]??={calls:0,input:0,output:0},i=usage?.prompt_tokens||0,o=usage?.completion_tokens||0;r.calls++;r.input+=i;r.output+=o;spent.calls++;spent.input+=i;spent.output+=o};
   const named=Object.keys(headers).some(k=>k.toLowerCase()==='user-agent'),head=()=>({...(named?{}:{'User-Agent':clientName()}),'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{}),...headers});
+  // Why nothing may be sent there, or nothing at all: a key would go in clear text. This computer's own servers are fine.
+  const exposed=(()=>{let u;try{u=new URL(base)}catch{return}
+    if(insecure!==true&&u.protocol==='http:'&&!own(u.hostname)&&(key||Object.keys(headers).some(k=>secretive.test(k))))return host+' is asked over plain http, so your key would cross the network in clear text. Use its https address, start without a key, or allow it with "api": {"insecure": true} in the configuration.'})();
   const refused=async res=>{let said='';try{const body=await res.text();try{const j=JSON.parse(body);said=j.error?.message||j.message||j.error||body}catch{said=body}}catch{}return Error(host+' answered '+res.status+(plain(said)?': '+plain(typeof said==='string'?said:JSON.stringify(said)):''))};
   function role({name,model:named,effort:wanted='low',system,lasting=false,limit=14,web:searches=false}){
     // The owner's choice for this part, as the endpoint names it; a name from another service means "the usual one".
@@ -44,6 +49,7 @@ function models({url,key,writer,eye,web,headers={},effort=false,debug=false,fetc
     // `talk`: an object of the caller's that holds one short conversation, so that an answer is mended where it was written.
     async function ask(input,{signal,text=()=>{},status=()=>{},effort:now=wanted,talk}={}){
       if(closed)throw Error('Channel closed');
+      if(exposed)throw Error(exposed);
       signal?.throwIfAborted();
       const id=which(),started=performance.now();
       // Searching is an ability of a model, not of this protocol: without such a model nothing is made up.
@@ -90,6 +96,7 @@ function models({url,key,writer,eye,web,headers={},effort=false,debug=false,fetc
   // list is taken at its word.
   async function check(){
     if(!/^https?:\/\//.test(base))throw Error('The address of the endpoint must begin with http:// or https://. Correct --api (--help has examples) and start again.');
+    if(exposed)throw Error(exposed);
     let res;try{res=await fetcher(base+'/models',{headers:head(),signal:AbortSignal.timeout(10000)})}catch(error){throw Error(host+' cannot be reached: '+unreachable(error))}
     if(res.status===401||res.status===403)throw Error(host+(key?' refused the key ('+res.status+'). Check AIMMERSE_API_KEY':' wants a key ('+res.status+'). Set AIMMERSE_API_KEY')+' and start again.');
     try{await res.arrayBuffer()}catch{}

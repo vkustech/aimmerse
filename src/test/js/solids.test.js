@@ -6,6 +6,9 @@ import './home.js';
 import {solidOf,refusal,library,functions,builderPrompt,mendPrompt,examples} from '../../main/js/extensions/builders/drivers/solids.js';
 import {channel} from './closing.js';
 import {still} from '../../main/js/core/journey.js';
+import {nobody} from './shut.js';
+// A machine named in a scene is looked up: the encyclopedia knows none.
+nobody();
 
 const good=examples[0];
 const withMap=map=>({...good,map});

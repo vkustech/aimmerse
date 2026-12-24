@@ -89,3 +89,15 @@ test('Nothing is searched without a model that searches, and an endpoint\'s refu
     await assert.rejects(models({url:'http://127.0.0.1:9/v1',writer:'w'}).check(),/cannot be reached/);
   }finally{await e.close()}
 });
+test('a key goes over plain http to this computer only, unless the configuration allows more',async()=>{
+  const asked=[],fetcher=async u=>{asked.push(u);return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n')},of=o=>models({writer:'w',key:'k-123',fetcher,...o});
+  const far=of({url:'http://models.example.org/v1'});
+  await assert.rejects(far.check(),/models\.example\.org is asked over plain http.*"insecure": true/);await assert.rejects(far.role({name:'hand'}).ask('x'),/clear text/);
+  await assert.rejects(of({url:'http://192.168.1.5:8000/v1'}).check(),/clear text/,'a network at home is a network');
+  await assert.rejects(of({url:'http://localhost.example.org/v1'}).check(),/clear text/);
+  await assert.rejects(of({url:'http://models.example.org/v1',insecure:'yes'}).check(),/clear text/,'only true is a yes');
+  await assert.rejects(of({url:'http://models.example.org/v1',key:undefined,headers:{'X-Api-Key':'k'}}).check(),/clear text/,'a key in a header is a key');
+  assert.deepEqual(asked,[],'nothing was sent');
+  for(const fine of [{url:'https://models.example.org/v1'},{url:'http://localhost:11434/v1'},{url:'http://127.0.0.1:1/v1'},{url:'http://[::1]:1/v1'},{url:'http://models.example.org/v1',key:undefined,headers:{'X-Team':'mine'}},{url:'http://models.example.org/v1',insecure:true}])await of(fine).check();
+  assert.equal(asked.length,6);
+});

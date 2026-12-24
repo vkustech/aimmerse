@@ -78,9 +78,9 @@ test('the data folder and all the flow keeps in it are the owner\'s alone, also 
   const mode=(...p)=>fs.statSync(path.join(dir,...p)).mode&0o777;
   use(dir);assert.equal(mode(),0o700);assert.equal(mode('files'),0o700);assert.equal(mode('last.json'),0o600);for(const f of fs.readdirSync(path.join(dir,'files')))assert.equal(mode('files',f),0o600);
   // As an earlier version left it, with a program it built, a link and something of the owner's own.
-  const other=path.join(path.dirname(dir),'other');fs.writeFileSync(other,'');fs.chmodSync(other,0o644);fs.mkdirSync(path.join(dir,'journeys'));fs.writeFileSync(path.join(dir,'journeys','a.html'),'');fs.writeFileSync(path.join(dir,'lift'),'');fs.writeFileSync(path.join(dir,'mine.txt'),'');fs.symlinkSync(other,path.join(dir,'look.json'));
-  for(const [f,m] of [['',0o755],['journeys',0o755],['journeys/a.html',0o644],['lift',0o755],['mine.txt',0o644],['last.json',0o644]])fs.chmodSync(path.join(dir,f),m);
-  use(dir);assert.deepEqual([mode(),mode('journeys'),mode('journeys','a.html'),mode('lift'),mode('last.json')],[0o700,0o700,0o600,0o700,0o600]);
+  const other=path.join(path.dirname(dir),'other');fs.writeFileSync(other,'');fs.chmodSync(other,0o644);fs.mkdirSync(path.join(dir,'journeys'));fs.writeFileSync(path.join(dir,'journeys','a.html'),'');fs.writeFileSync(path.join(dir,'lift'),'');fs.writeFileSync(path.join(dir,'mine.txt'),'');fs.mkdirSync(path.join(dir,'data'));fs.writeFileSync(path.join(dir,'interests.json'),'');fs.symlinkSync(other,path.join(dir,'look.json'));
+  for(const [f,m] of [['',0o755],['journeys',0o755],['journeys/a.html',0o644],['lift',0o755],['mine.txt',0o644],['last.json',0o644],['data',0o755],['interests.json',0o644]])fs.chmodSync(path.join(dir,f),m);
+  use(dir);assert.deepEqual([mode(),mode('journeys'),mode('journeys','a.html'),mode('lift'),mode('last.json'),mode('data'),mode('interests.json')],[0o700,0o700,0o600,0o700,0o600,0o700,0o600]);
   assert.equal(mode('mine.txt'),0o644);assert.equal(fs.statSync(other).mode&0o777,0o644,'what a link leads to is left alone');
   // A home folder given as the data folder stays as it was.
   const user=folder(t);fs.chmodSync(user,0o755);use(user,{HOME:user});assert.equal(fs.statSync(user).mode&0o777,0o755);

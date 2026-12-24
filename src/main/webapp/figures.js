@@ -12,6 +12,8 @@ const Figures=(()=>{
   const tree=f=>f.kind!=='lines'&&f.kind!=='scatter'&&f.kind!=='flow';
   const deep=f=>f.items.some(i=>i.c?.length);
   function forms(f){
+    // An amount under nought has a length to the other side of it, and no area.
+    if(tree(f)&&(f.items||[]).concat(...(f.frames||[]).map(m=>m.items||[])).some(i=>i.v<0))return ['bars','table'];
     if(f.kind==='lines')return ['lines','table'];
     if(f.kind==='scatter')return ['scatter','table'];
     if(f.kind==='flow')return ['flow','table'];
@@ -28,7 +30,7 @@ const Figures=(()=>{
   // gathered and none left out at zero: a mark that came and went would jump.
   function most(list,n,rest,still){
     if(still)return list;
-    const s=[...list].sort((a,b)=>b.v-a.v).filter(i=>i.v>0);
+    const s=[...list].sort((a,b)=>b.v-a.v).filter(i=>i.v>0||list.some(q=>q.v<0));
     if(s.length<=n+1)return s;
     const tail=s.slice(n);return [...s.slice(0,n),{n:rest+' ('+tail.length+')',v:total(tail),c:tail,rest:true}];
   }
@@ -89,6 +91,8 @@ const Figures=(()=>{
 
   // px: how many units one page pixel takes.
   function layout(f,{form,path=[],w,h,px,say,show,own:lead}){
+    // What the numbers are of stands over the figure, once, and has its line there; in a ring it stands in the middle.
+    const unit=f.unit&&f.unit!=='%'&&f.unit!=='bytes'&&f.kind!=='scatter'?String(f.unit):'',full=h,line=unit?20*px:0;
     const marks=[],texts=[],all=forms(f),top=peak(f),still=!!top;form=all.includes(form)?form:all[0];
     const open=inside(f,path),paint=painter(f,open.path),
       // One measure needs one colour: the subject's own for the largest, the same
@@ -109,6 +113,17 @@ const Figures=(()=>{
       }
       return false;
     }
+    // The figure is laid out in what is left of its room and then moved down under that line, all of it alike.
+    const titled=c=>{
+      if(!line||middle||form==='table'||!marks.length)return c;const d=line/2,down=(p,...at)=>{for(const i of at)p[i]-=d};
+      for(const m of marks)m.t===LINE||m.t===BAND?down(m.p,1,3):down(m.p,1);for(const t of texts)t.y-=d;
+      if(c.columns)for(const q of c.columns)for(const r of q.rows)r.y-=d;if(c.frame)down(c.frame,1,3);
+      let size=14;while(size>11&&wide(unit,size)>w/px)size--;let t=unit;while(t.length>6&&wide(t,size)>w/px)t=t.slice(0,-2).trimEnd()+'…';
+      // Over its axis where there is one, else over the left edge of the marks.
+      const left=c.frame?c.frame[0]:form==='bars'?Math.min(...marks.map(m=>m.p[0]-m.p[2])):-w/2,width=wide(t,size)*px;texts.push({text:t,x:Math.min(left,w/2-width),y:form==='bars'?Math.min(full/2-line*.45,Math.max(...marks.map(m=>m.p[1]+m.p[3]))+15*px):full/2-line*.45,ax:0,ay:-.5,size,weight:500,dim:true,free:false,unit:true});
+      return {...c,h:full};
+    };
+    const middle=form==='rings'||form==='radial';if(unit&&!middle&&form!=='table')h-=line;
     if(form==='treemap'){
       const list=most(open.list,open.path.length?18:9,say.rest,still),grown=still?Math.sqrt(total(list)/top.sum):1;
       for(const g of tiles(list,-w*grown/2,-h*grown/2,w*grown,h*grown)){
@@ -143,7 +158,7 @@ const Figures=(()=>{
         for(const n of own){const room=w/2-R*Math.abs(Math.sin(n.mid))-14*px;let t=n.i.n;while(t.length>3&&wide(t,14)>room/px)t=t.slice(0,-2).trimEnd()+'…';text(t,s*(Math.max(R*Math.abs(Math.sin(n.mid)),Math.sqrt(Math.max(0,R*R-n.y*n.y)))+12*px),n.y,{size:14,mark:n.k,ax:s>0?0:-1})}
       }
       let size=Math.min(30,r0/px*.42);while(size>11&&wide(show(whole),size,600)*px>r0*1.55)size--;
-      text(show(whole),0,0,{size,weight:600,sub:open.node?open.node.n:say.whole});
+      text(show(whole),0,0,{size,weight:600,sub:[open.node?open.node.n:say.whole,unit].filter(Boolean).join(say.comma||', ')});
     }
     if(form==='bubbles'){
       const list=most(open.list,open.path.length?22:14,say.rest,still),ps=packed(list,w/h),x0=Math.min(...ps.map(p=>p.x-p.r)),x1=Math.max(...ps.map(p=>p.x+p.r)),y0=Math.min(...ps.map(p=>p.y-p.r)),y1=Math.max(...ps.map(p=>p.y+p.r)),k=Math.min(w/(x1-x0),h/(y1-y0))*.985*(still?Math.sqrt(total(list)/top.sum):1);
@@ -152,11 +167,11 @@ const Figures=(()=>{
     if(form==='bars'||form==='radial'){
       const n=form==='radial'?7:Math.max(3,Math.min(12,Math.floor(h/(30*px)))),list=still||f.ordered&&open.list.length<=n+1?open.list:most(open.list,n,say.rest),high=f.unit==='%'&&!open.path.length?Math.max(100*(list.every(i=>i.v<=100)&&total(list)<=101?0:1),...list.map(i=>i.v),still?top.high:0):still?top.high:Math.max(...list.map(i=>i.v));
       if(form==='bars'){
-        const step=Math.min(h/list.length,84*px),s=Math.min(21,Math.max(13,step/px*.34)),left=Math.min(w*.40,Math.max(...list.map(i=>wide(i.n,s)))*px+14*px),right=Math.max(...(still?top.values:list.map(i=>i.v)).map(v=>wide(show(v),s,600)))*px+12*px,long=w-left-right,thick=Math.min(step*.5,36*px),y0=(list.length-1)/2*step;
+        const step=Math.min(h/list.length,84*px),s=Math.min(21,Math.max(13,step/px*.34)),left=Math.min(w*.40,Math.max(...list.map(i=>wide(i.n,s)))*px+14*px),right=Math.max(...(still?top.values:list.map(i=>i.v)).map(v=>wide(show(v),s,600)))*px+12*px,long=w-left-right,thick=Math.min(step*.5,36*px),y0=(list.length-1)/2*step,least=Math.min(0,...(still?top.values:list.map(q=>q.v))),reach=Math.max(high,0)-least||1,zero=-w/2+left+long*-least/reach;
         for(const [at,i] of list.entries()){
-          const y=y0-at*step,l=Math.max(3*px,long*i.v/high),x=-w/2+left,k=mark(RECT,[x+l/2,y,l/2,thick/2,1],i.rest&&!open.path.length?rgb(grey):measure(i,at,list,Math.max(...list.map(q=>q.v))),item(i));
+          const y=y0-at*step,l=Math.max(still||i.v===0?0:1.5*px,long*Math.abs(i.v)/reach),x=i.v<0?zero-l:zero,k=mark(RECT,[x+l/2,y,Math.max(l/2,px*.5),thick/2,1],i.rest&&!open.path.length?rgb(grey):measure(i,at,list,Math.max(...list.map(q=>q.v))),item(i));
           let t=i.n;while(t.length>3&&wide(t,s)*px>left-12*px)t=t.slice(0,-2).trimEnd()+'…';
-          text(t,x-9*px,y,{size:s,mark:k,ax:-1});text(show(i.v),x+l+8*px,y,{size:s,weight:600,mark:k,ax:0});
+          text(t,-w/2+left-9*px,y,{size:s,mark:k,ax:-1});text(show(i.v),x+l+8*px,y,{size:s,weight:600,mark:k,ax:0});
         }
       }else{
         const R=Math.min(h/2,w/2)-4*px,step=Math.min((R*.80)/list.length,40*px),thick=step*.56;
@@ -166,6 +181,7 @@ const Figures=(()=>{
         }
       }
     }
+    if(unit&&form==='radial')text(unit,8*px,Math.min(h/2,w/2)-4*px-Math.min(h/2,w/2)*.98,{size:14,dim:true,ax:-.5});
     if(form==='lines'){
       const xs=f.series.flatMap(s=>s.points.map(p=>p[0])),ys=f.series.flatMap(s=>s.points.map(p=>p[1])),a=Math.min(...xs),b=Math.max(...xs),top=Math.max(...ys),bottom=Math.min(...ys),from=bottom>=0&&bottom<top*.62?0:bottom;
       const ends=f.series.length>1?Math.min(w*.26,Math.max(...f.series.map(s=>wide(s.name,14,600)))*px+14*px):8*px,st=nice((top-from)||1,4),lo=Math.floor(from/st)*st,hi=Math.ceil(top/st)*st,left=Math.max(wide(show(hi),13),wide(show(lo),13))*px+12*px,x0=-w/2+left,x1=w/2-ends,yy0=-h/2+24*px,yy1=h/2-10*px;
@@ -186,7 +202,7 @@ const Figures=(()=>{
       }
       if(f.series.length>1){tags.sort((p,q)=>q.y-p.y);for(let i=1;i<tags.length;i++)tags[i].y=Math.min(tags[i].y,tags[i-1].y-18*px);for(const t of tags)text(t.s.name,x1+9*px,t.y,{size:14,weight:600,ax:0,key:t.n})&&0}
       const columns=[...new Set(xs)].sort((p,q)=>p-q).map(x=>({x,at:X(x),rows:f.series.map((s,n)=>({n,name:s.name,p:s.points.find(p=>p[0]===x)})).filter(r=>r.p).map(r=>({name:r.name,value:r.p[1],y:Y(r.p[1]),color:hues[r.n]||grey}))}));
-      return {form,all,marks,texts,columns,frame:[x0,yy0,x1,yy1],path:[],w,h,px};
+      return titled({form,all,marks,texts,columns,frame:[x0,yy0,x1,yy1],path:[],w,h,px});
     }
     if(form==='scatter'){
       const xs=still?top.xs:f.points.map(p=>p.x),ys=still?top.ys:f.points.map(p=>p.y),pad=(l,r)=>[l-(r-l)*.06,r+(r-l)*.06],[a,b]=pad(Math.min(...xs),Math.max(...xs)),[c,d]=pad(Math.min(...ys),Math.max(...ys)),left=64*px,x0=-w/2+left,y0=-h/2+50*px,x1=w/2-10*px,y1=h/2-24*px,X=v=>x0+(v-a)/((b-a)||1)*(x1-x0),Y=v=>y0+(v-c)/((d-c)||1)*(y1-y0),big=still?top.size:Math.max(...f.points.map(p=>p.size||0));
@@ -205,7 +221,7 @@ const Figures=(()=>{
         const edge=n.l===0?-1:n.l===last?1:0;text(n.n,n.x+(edge<0?-8*px:thick+8*px),n.top-n.v*k/2,{size:14,weight:600,ax:edge<0?-1:0,mark:m,sub:n.v*k>30*px||edge?show(n.v):''})}
       for(const l of [...f.links].sort((p,q)=>q.v-p.v)){const p=nodes.get(l.from),q=nodes.get(l.to),t=l.v*k,y0=p.top-p.o-t/2,y1=q.top-q.i-t/2;p.o+=t;q.i+=t;mark(BAND,[p.x+thick+px,y0,q.x-px,y1,t,t],p.c,{name:l.from+' → '+l.to,value:l.v,share:l.v/(p.v||1),dot:true},{alpha:.46})}
     }
-    return {form,all,marks,texts,path:open.path,node:open.node,w,h,px};
+    return titled({form,all,marks,texts,path:open.path,node:open.node,w,h,px});
   }
   // Which mark lies under a point; small marks are easier to catch than they look.
   function hit(c,x,y){

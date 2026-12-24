@@ -602,13 +602,13 @@ test('A journey shows each typed question with the first scene that answers it, 
   assert.equal(questionOf('x'.repeat(200)).length,160);
   const s=studio({hand:async r=>r.viewerSays?row({say:'about '+r.viewerSays})+row({say:'more on '+r.viewerSays}):'',mind:async()=>''}),c=s.open({});
   c.connect('en');await tick(10);
-  // Each scene keeps the language it was seen in; a language the screen cannot speak is not kept.
+  // Each scene keeps the language of its sentence, whatever the page around it speaks.
   const language={'who was ada lovelace':'en','where is lisbon':'ru'};
   for(const line of ['who was ada lovelace','where is lisbon']){await c.say(line);await tick(20);for(const step of c.snapshot().steps.filter(x=>x.say.includes(line)))c.air(step.id,step.say.startsWith('more')?'xx':language[line])}
   c.air(-1);
   const kept=c.journey().filter(x=>x.question);
-  assert.deepEqual(kept.map(x=>[x.say,x.question,x.language]),[['about who was ada lovelace','who was ada lovelace','en'],['about where is lisbon','where is lisbon','ru']]);
-  assert.ok(c.journey().filter(x=>x.say.startsWith('more')).every(x=>!('language' in x)));c.close();
+  assert.deepEqual(kept.map(x=>[x.say,x.question,x.language]),[['about who was ada lovelace','who was ada lovelace','en'],['about where is lisbon','where is lisbon','en']]);
+  assert.ok(c.journey().filter(x=>x.say.startsWith('more')).every(x=>x.language==='en'));c.close();
 });
 test('A journey carries the map tiles of its own map scenes, and packs the vectors',async()=>{
   const scenes=[{id:1,say:'A map.',map:{}},{id:2,say:'Another map.',map:{}},{id:3,say:'No map.'}],valid=(kind,z,x,y)=>y<2**z;
@@ -906,7 +906,7 @@ test('The second picture of a curtain is found and looked at like the first, and
   assert.equal(step.photo.id,'p1');assert.deepEqual(step.versus,{photo:{id:'p2',title:'The square today',author:'B',license:'CC BY',core:[.5,.4]},labels:['1945','today']});
   assert.deepEqual(both.looked.sort(),['square 1945','square today'],'Eye looked at both');assert.equal(step.photo.tour,undefined,'a curtain has no tour');
   const first=both.s.events.findIndex(([e,d])=>e==='patch'&&d.id===step.id&&d.patch.photo?.id==='p1'),second=both.s.events.findIndex(([e,d])=>e==='patch'&&d.patch.versus);
-  assert.ok(first>=0&&first<second,'the first picture is not held back for the second');c.close();
+  assert.ok(first>=0&&first===second,'both reach the page together, in one patch');c.close();
   // Not found, refused by Eye, or the same picture again: the scene is one picture.
   for(const [why,o] of [['nothing found',{second:[]}],['Eye refused it',{eye:q=>q==='square today'?0:1}],['the same picture',{second:[{id:'p1',url:'https://x.example/p1.jpg',title:'The square in 1945',author:'A',license:'CC0'}]}]]){
     const t=pairStudio(o),d=t.s.open({});d.connect('en');await d.say('the square then and now');await tick(40);

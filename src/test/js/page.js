@@ -8,6 +8,8 @@ import {deflateSync,crc32} from 'node:zlib';
 import {chromium} from 'playwright-core';
 import {start} from '../../main/js/core/server.js';
 import {build} from '../../main/js/extensions/transit/index.js';
+import {model} from '../../main/js/extensions/builders/drivers/bodies.js';
+import {shape} from '../../main/js/extensions/builders/drivers/shape.js';
 import {examples} from '../../main/js/extensions/builders/drivers/solids.js';
 function png(w,h,paint){
   const raw=Buffer.alloc((w*4+1)*h);
@@ -40,6 +42,7 @@ const transit=(()=>{
   const net=build({elements,mode:'subway',place:'Testville, Testland',at:[50,10]});
   return {known:()=>net,network:async()=>net};
 })();
+const recorded=JSON.parse(fs.readFileSync(new URL('../resources/bodies.json',import.meta.url),'utf8'));
 const known=new Set(),brought=new Map();
 // A film of a few plain colours, none of them blue: red first, purple only round its middle. Its still is plain blue. Its file fails when a check says so.
 const heron={data:png(1200,750,()=>[40,70,210,255]),type:'image/png'},reel={file:new URL('../resources/colours.webm',import.meta.url).pathname,fails:0};
@@ -154,7 +157,7 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
   // FLOW_TIMES=1 also says how many seconds each check took.
   let asked=0,since0=Date.now();const ok=text=>{console.log('ok  '+text+(process.env.FLOW_TIMES?'  ['+((Date.now()-since0)/1000).toFixed(1)+' s]':''));since0=Date.now()};
   try{
-    // FLOW_ONLY=film runs only the checks of films, which stand at the end.
+    // FLOW_ONLY=film runs only the checks of films, FLOW_ONLY=posed those of single scenes; both stand at the end.
     for(const [name,width,height] of process.env.FLOW_ONLY?[]:[['desktop',1440,900],['phone',390,844]]){
       const app=await start({memory:null,models,pictures,atlas,connect,transit,config:{mcp:{url:'x',allow:[]},references:[{url:'https://example.com/',palette:['#2dbe64','#fa5f0a']}]}});
       const page=await browser.newPage({viewport:{width,height},locale:'en-GB'}),broken=[];
@@ -556,25 +559,25 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
       // A figure of moments plays them once by itself, values gliding between them, then rests; then the bead is the viewer's.
       {
         const n=await page.evaluate(()=>flowLog.steps.length);await page.mouse.move(2,2);await page.fill('#line','play the data');await page.keyboard.press('Enter');
-        await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='Grown'&&document.querySelector('.leaf:not(.gone) .thread.frames'),n,{timeout:20000});
-        const seen=await page.evaluate(()=>new Promise(done=>{const t=document.querySelector('.leaf:not(.gone) .thread.frames'),out=[];const tick=()=>{out.push([+t.ariaValueNow,t.ariaValueText,[...document.querySelectorAll('.tag.fig.on')].map(n=>n.textContent).join('|')]);if(out.length<90)setTimeout(tick,100);else done(out)};tick()}));
+        await page.waitForFunction(n=>flowLog.steps.length>n&&flowLog.steps.at(-1).focus==='Grown'&&document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)'),n,{timeout:20000});
+        const seen=await page.evaluate(()=>new Promise(done=>{const t=document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)'),out=[];const tick=()=>{out.push([+t.ariaValueNow,t.ariaValueText,[...document.querySelectorAll('.tag.fig.on')].map(n=>n.textContent).join('|')]);if(out.length<90)setTimeout(tick,100);else done(out)};tick()}));
         const values=seen.map(v=>v[0]),between=seen.filter(v=>v[0]>.05&&v[0]<1.95&&Math.abs(v[0]-Math.round(v[0]))>.1);
         assert.ok(values.every((v,i)=>!i||v>=values[i-1]-1e-6)&&values.at(-1)===2,'the moments do not play once, forward, to the last: '+values.join(' '));
         assert.ok(between.length>5,'no values between moments: '+JSON.stringify(seen.slice(0,30)));
         assert.ok(seen.some(([,,tags])=>/\b(1[1-9]|2[0-9]|3[0-9])\b/.test(tags.split('|')[1]||'')),'the numbers did not glide: '+JSON.stringify(seen.map(v=>v[2]).slice(0,40)));
-        assert.equal(seen.at(-1)[1],'late');await page.waitForTimeout(2000);assert.equal(await page.evaluate(()=>+document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueNow),2,'it did not rest on the last moment');
+        assert.equal(seen.at(-1)[1],'late');await page.waitForTimeout(2000);assert.equal(await page.evaluate(()=>+document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)').ariaValueNow),2,'it did not rest on the last moment');
         // By mouse: held between two moments the values are between them; let go, it settles on the nearest.
-        const box=await page.locator('.leaf:not(.gone) .thread.frames').boundingBox(),y=box.y+box.height-13;
+        const box=await page.locator('.leaf:not(.gone) .thread.frames:not(.ghost)').boundingBox(),y=box.y+box.height-13;
         await page.mouse.move(box.x+box.width*.9,y);await page.mouse.down();await page.mouse.move(box.x+box.width*.3,y,{steps:6});await page.waitForTimeout(400);
-        const held=await page.evaluate(()=>({v:+document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueNow,name:document.querySelector('.leaf:not(.gone) .thread.frames .name').textContent,one:document.querySelectorAll('.tag.fig.on')[1]?.textContent,steps:flowLog.steps.length}));
+        const held=await page.evaluate(()=>({v:+document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)').ariaValueNow,name:document.querySelector('.leaf:not(.gone) .thread.frames .name').textContent,one:document.querySelectorAll('.tag.fig.on')[1]?.textContent,steps:flowLog.steps.length}));
         assert.ok(Math.abs(held.v-.6)<.08&&held.name==='middle','the bead does not follow the hand: '+JSON.stringify(held));
         assert.ok(+held.one>10&&+held.one<40&&+held.one!==Math.round(+held.one/10)*10,'held between moments, the values are not between them: '+JSON.stringify(held));
-        await page.mouse.up();await page.waitForFunction(()=>+document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueNow===1,null,{timeout:3000});
+        await page.mouse.up();await page.waitForFunction(()=>+document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)').ariaValueNow===1,null,{timeout:3000});
         // By keys: one moment at a time.
-        await page.locator('.leaf:not(.gone) .thread.frames').focus();await page.keyboard.press('ArrowRight');await page.waitForTimeout(500);
-        const keyed=await page.evaluate(()=>({v:+document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueNow,text:document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueText,one:document.querySelectorAll('.tag.fig.on')[1]?.textContent}));
+        await page.locator('.leaf:not(.gone) .thread.frames:not(.ghost)').focus();await page.keyboard.press('ArrowRight');await page.waitForTimeout(500);
+        const keyed=await page.evaluate(()=>({v:+document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)').ariaValueNow,text:document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)').ariaValueText,one:document.querySelectorAll('.tag.fig.on')[1]?.textContent}));
         assert.deepEqual(keyed,{v:2,text:'late',one:'90'},'an arrow key does not go a moment on');
-        const inside=await page.locator('.leaf:not(.gone) .thread.frames').evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&b.bottom<=innerHeight});
+        const inside=await page.locator('.leaf:not(.gone) .thread.frames:not(.ghost)').evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&b.bottom<=innerHeight});
         assert.ok(inside,'the thread leaves the window');assert.equal(await page.evaluate(()=>flowLog.steps.length),held.steps,'moving the bead moved on to another scene');
         await page.evaluate(()=>document.activeElement?.blur());assert.deepEqual(broken,[]);
         ok(name+': a figure of three moments plays once with values gliding between them, rests on the last, and follows the bead by mouse and by keys');
@@ -599,7 +602,7 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
         await reach(()=>{const v=flowStage.skyNow;return v.every((x,i)=>i===22||i===23||Math.abs(x)<.03)},'a scene without a sky did not bring it to rest');
         await say('the day ahead','The day');
         await reach(()=>{const v=flowStage.skyNow;return Math.abs(v[0]-.6)<.04&&Math.abs(v[1]-.12)<.04&&v[28]>.55},'the figure did not rest on the sky of its last moment',20000);
-        const thread=page.locator('.leaf:not(.gone) .thread.frames'),box=await thread.boundingBox(),y=box.y+box.height-13;
+        const thread=page.locator('.leaf:not(.gone) .thread.frames:not(.ghost)'),box=await thread.boundingBox(),y=box.y+box.height-13;
         await page.mouse.move(box.x+box.width*.95,y);await page.mouse.down();await page.mouse.move(box.x+box.width*.04,y,{steps:6});
         await reach(()=>{const v=flowStage.skyNow;return v[0]>.75&&v[1]>.85&&v[20]>.35},'dragging the bead to the morning did not bring its rain');await page.mouse.up();
         await thread.focus();await page.keyboard.press('ArrowRight');
@@ -814,9 +817,9 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
         // In the replay the figure plays and follows the bead, the curtain sweeps and moves, and the dial shows its value and takes none.
         {
           const go=async focus=>{const i=await view.evaluate(f=>FLOW_JOURNEY.steps.findIndex(s=>s.focus===f),focus);assert.ok(i>=0,'the journey lacks '+focus);const r=await view.locator('#times').boundingBox();await view.mouse.click(r.x+(i+.5)/count*r.width,r.y+r.height/2);await view.waitForFunction(i=>FLOW_JOURNEY.now===i&&!flowStage.busy,i,{timeout:20000});await view.mouse.move(2,2)};
-          await go('Grown');await view.waitForFunction(()=>+document.querySelector('.leaf:not(.gone) .thread.frames')?.ariaValueNow===2,null,{timeout:12000}).catch(async()=>{throw Error('the replayed figure did not play: '+await view.evaluate(()=>document.querySelector('.leaf:not(.gone) .thread.frames')?.ariaValueNow))});
-          await view.locator('.leaf:not(.gone) .thread.frames').focus();await view.keyboard.press('Home');await view.waitForTimeout(400);
-          assert.equal(await view.evaluate(()=>document.querySelector('.leaf:not(.gone) .thread.frames').ariaValueText),'early');await view.evaluate(()=>document.activeElement?.blur());
+          await go('Grown');await view.waitForFunction(()=>+document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)')?.ariaValueNow===2,null,{timeout:12000}).catch(async()=>{throw Error('the replayed figure did not play: '+await view.evaluate(()=>document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)')?.ariaValueNow))});
+          await view.locator('.leaf:not(.gone) .thread.frames:not(.ghost)').focus();await view.keyboard.press('Home');await view.waitForTimeout(400);
+          assert.equal(await view.evaluate(()=>document.querySelector('.leaf:not(.gone) .thread.frames:not(.ghost)').ariaValueText),'early');await view.evaluate(()=>document.activeElement?.blur());
           await go('The square');await view.waitForFunction(()=>Math.abs(flowStage.curtain-.5)<.01,null,{timeout:8000});
           await view.locator('.thread.curtain').focus();await view.keyboard.press('End');await view.waitForTimeout(300);assert.equal(await view.evaluate(()=>flowStage.curtain),1);await view.evaluate(()=>document.activeElement?.blur());
           await go('Pancakes');const fixed=await view.evaluate(()=>{const t=document.querySelector('.leaf:not(.gone) .dial .thread');return {fixed:t?.ariaDisabled,tab:t?.tabIndex,value:t?.ariaValueText}});
@@ -835,7 +838,7 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
           await go('Rain now');await reach(()=>{const v=flowStage.skyNow;return v[0]>.85&&v[20]<-.45&&v[26]>.25},'the replayed rain lacks its sky');
           await go('Calm again');await reach(()=>flowStage.skyNow.every((x,i)=>i===22||i===23||Math.abs(x)<.03),'the replay did not let the sky go');
           await go('The day');await reach(()=>Math.abs(flowStage.skyNow[0]-.6)<.04,'the replayed figure did not rest on its last sky',20000);
-          await view.locator('.leaf:not(.gone) .thread.frames').focus();await view.keyboard.press('Home');
+          await view.locator('.leaf:not(.gone) .thread.frames:not(.ghost)').focus();await view.keyboard.press('Home');
           await reach(()=>flowStage.skyNow[0]>.75&&flowStage.skyNow[1]>.85,'the replayed figure did not bring its morning rain');await view.evaluate(()=>document.activeElement?.blur());
           assert.deepEqual(seen.errors,[]);ok(name+': in the saved journey the rain, the calm after it and the weather of each moment come back');
         }
@@ -951,10 +954,10 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
       // line, and neither the sentence nor the names move.
       await says('whose is it','Unsigned');
       const whose=()=>page.evaluate(()=>({credit:document.querySelector('.leaf:not(.gone) .source')?.textContent,y:Math.round(document.querySelector('.leaf:not(.gone) .w').getBoundingClientRect().top)}));
-      const nobody=await whose();assert.equal(nobody.credit,'CC BY-SA 4.0, via Wikimedia Commons');
+      const nobody=await whose();assert.equal(nobody.credit,'Photo: author not named, CC BY-SA 4.0, via Wikimedia Commons');
       author('Ada Pine');await page.waitForFunction(()=>/Ada Pine/.test(document.querySelector('.leaf:not(.gone) .source')?.textContent),null,{timeout:5000});
       const somebody=await whose();assert.equal(somebody.credit,'Photo: Ada Pine, CC BY-SA 4.0');assert.ok(Math.abs(somebody.y-nobody.y)<8,'the sentence moved when the author came: '+[nobody.y,somebody.y]);
-      ok(name+': a picture without an author names its licence and its place, and the author comes into that line');
+      ok(name+': a picture without an author says so and names its licence and its place, and the author comes into that line');
       // When no source of pictures answers, the status line says that, once, and does not blame the model.
       const told=()=>page.evaluate(()=>document.getElementById('doing').textContent);
       outage(true);await page.waitForFunction(()=>/^Pictures cannot be reached/.test(document.getElementById('doing').textContent),null,{timeout:5000}).catch(async()=>{throw Error('an outage of the pictures is not told: '+await told())});
@@ -1020,10 +1023,90 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
       const write=app.flow.snapshot().steps.length;await page.waitForTimeout(1200);assert.equal(app.flow.snapshot().steps.length,write);ok(name+': a hidden tab leaves and nothing more is written');
       assert.deepEqual(broken,[]);await page.close();app.close();
     }
+    // Scenes posed by hand: the page hears a made-up connection instead of the server's, so that what it draws of one
+    // scene can be looked at alone. FLOW_ONLY=posed runs only these.
+    if(!process.env.FLOW_ONLY||process.env.FLOW_ONLY==='posed')for(const [name,width,height] of [['desktop',1440,900],['phone',390,844]]){
+      const app=await start({memory:null,models,pictures,atlas,config:{}}),page=await browser.newPage({viewport:{width,height},locale:'en-GB'}),broken=[],wrongs=[],wide=name==='desktop';
+      page.on('pageerror',e=>broken.push(e.message));
+      // A green disc with a loose green scrap beside it; the same disc with a rim like a saw; the globe before black space.
+      const saw=(x,y)=>Math.hypot((x-.5)*1.5,y-.5)<.27+.035*Math.sign(Math.sin(Math.atan2(y-.5,(x-.5)*1.5)*46)),disc=(x,y)=>Math.hypot((x-.5)*1.5,y-.5)<.3,scrap=(x,y)=>Math.hypot((x-.12)*1.5,y-.2)<.07;
+      const shown={disc:png(1800,1200,(x,y)=>disc(x,y)||scrap(x,y)?[40,200,70,255]:[150,60,150,255]),saw:png(600,400,(x,y)=>saw(x,y)?[40,200,70,255]:[150,60,150,255]),globe:png(600,400,(x,y)=>disc(x,y)?[40,90,220,255]:[0,0,0,255]),red:png(600,400,()=>[210,60,50,255]),blue:png(600,400,()=>[50,80,215,255])},
+        masks={disc:png(600,400,(x,y)=>disc(x,y)||scrap(x,y)?[255,255,255,255]:[0,0,0,255]),saw:png(600,400,(x,y)=>saw(x,y)?[255,255,255,255]:[0,0,0,255])};
+      await page.route(/\/photo\//,q=>{const [,id,part]=/photo\/(\w+)(\/\w+)?/.exec(q.request().url()),data=part==='/mask'?masks[id]:part?null:shown[id];return data?q.fulfill({body:data,contentType:'image/png'}):q.fulfill({status:404,body:''})});
+      await page.route(/\/(act|look|air|viewer|depth|trouble)$/,q=>{if(q.request().method()!=='POST')return q.fallback();if(/trouble$/.test(q.request().url()))wrongs.push(q.request().postDataJSON());return q.fulfill({json:{ok:true}})});
+      await page.addInitScript(look=>{window.EventSource=class{constructor(){this.on={};window.tell=(k,d)=>this.on[k]?.({data:JSON.stringify(d)});setTimeout(()=>window.tell('hello',{steps:[],air:-1,era:0,build:'b',run:'r',cut:'native',depth:'none',language:'en',look}),0)}addEventListener(k,f){this.on[k]=f}close(){}}},app.flow.snapshot().look);
+      await page.goto(app.url);await page.waitForFunction(()=>window.flowStage&&window.tell);await page.waitForTimeout(500);
+      let id=0;const step=o=>({id:++id,era:0,from:'mind',focus:'Thing '+id,say:'A sentence about the thing.',photo:null,done:true,frame:{text:'left'},...o}),tell=(k,d)=>page.evaluate(([k,d])=>tell(k,d),[k,d]);
+      const aired=(s,timeout=30000)=>page.waitForFunction(id=>flowLog.state().now===id&&!flowStage.busy,s.id,{timeout}).catch(async()=>{throw Error(name+': scene '+s.id+' ('+s.say+') did not go on air: '+JSON.stringify(await page.evaluate(()=>flowLog.state())))});
+      const show=async(o,rest=0)=>{const s=step(o);await tell('step',s);await page.keyboard.press('ArrowRight');await aired(s);await page.waitForFunction(r=>flowStage.rest>r,rest,{timeout:20000});return s};
+      const photo=id=>({id,title:id,author:'Ada Pine',license:'CC0'}),at=async(q,size=8)=>{const p=await page.evaluate(q=>flowStage.onPhoto(q,true),q);return pixels(page,{x:Math.round(p[0]-size/2),y:Math.round(p[1]-size/2),width:size,height:size})};
+      // The sentence stands still from its first word: what comes under it has its room already.
+      const track=()=>page.evaluate(()=>{window.tops=new Set();clearInterval(window.track);window.track=setInterval(()=>{const l=document.querySelector('.leaf:not(.gone)');if(l)window.tops.add(l.querySelector('.line').getBoundingClientRect().top+scrollY-l.getBoundingClientRect().top+l.offsetTop)},40)});
+      await track();await show({photo:photo('disc')},4.5);
+      const cut=await page.evaluate(()=>({open:flowStage.opened,tops:[...window.tops],credit:document.querySelector('.leaf:not(.gone) .source')?.textContent,sides:document.querySelectorAll('.leaf:not(.gone) .sides:not(.ghost) button').length}));
+      assert.equal(cut.open,true,'a clean disc is not lifted');assert.equal(cut.sides,2);assert.match(cut.credit,/Ada Pine, CC0/);assert.ok(Math.max(...cut.tops)-Math.min(...cut.tops)<2,name+': the sentence jumped by '+(Math.max(...cut.tops)-Math.min(...cut.tops))+' px');
+      const parts=await page.evaluate(()=>flowStage.thing.part);assert.ok(parts[0]>.25,'the loose scrap is part of what was lifted: '+parts);
+      const middle=await at([.5,.5]);assert.ok(green(middle),'the lifted disc is not where it should be: '+JSON.stringify(middle));
+      await show({photo:photo('saw')},1.5);assert.equal(await page.evaluate(()=>flowStage.opened),null,'a subject with an edge like a saw was lifted');
+      ok(name+': a lifted subject is one clean piece, a ragged one stays in its photograph, and the sentence never moves');
+      // A thing before black space stands in the night of the stage, not in a black box.
+      await show({photo:photo('globe')},1.5);assert.ok(await page.evaluate(()=>!!flowStage.thing.night),'the black ground was not seen');ok(name+': a picture on black has no box round it');
+      // Two things compared: both there from the first moment, side by side on a wide window, for as long as the scene stands.
+      const pair=await show({say:'One is red and the other is blue.',photo:photo('red'),versus:{photo:photo('blue'),labels:['Red','Blue']}},.4),half=x=>page.evaluate(x=>flowStage.onPane([x,.5]),x).then(p=>pixels(page,{x:Math.max(4,Math.min(width-14,Math.round(p[0]))),y:Math.round(p[1]),width:10,height:10}));
+      for(const wait of [0,6000]){await page.waitForTimeout(wait);const [l,r]=[await half(.3),await half(.7)];assert.ok(l.r>l.b*1.5&&r.b>r.r*1.5,name+': the two do not stand side by side after '+wait+' ms: '+JSON.stringify([l,r]));assert.equal(await page.evaluate(()=>flowLog.state().now),pair.id)}
+      ok(name+': two things compared stand side by side for as long as the scene does');
+      // A model of bodies: a thread for every path, names clear of every body, the host and at least three more named.
+      const solar=model(structuredClone(recorded.solar),recorded.solar.asked);await show({say:'Eight planets circle the Sun, from Mercury to Neptune.',model:solar},1.5);let least=99;
+      for(let k=0;k<8;k++){
+        const seen=await page.evaluate(()=>{const bodies=flowStage.thing.model.bodies.map((b,i)=>flowStage.onBody(i));return {ways:flowStage.thing.ways?.length,small:Math.min(...bodies.map(b=>b[4])),names:[...document.querySelectorAll('.tag.body.on')].map(n=>{const r=n.getBoundingClientRect();return [n.textContent,r.left,r.top,r.right,r.bottom,bodies.some(b=>Math.hypot(Math.max(r.left-b[0],0,b[0]-r.right),Math.max(r.top-b[1],0,b[1]-r.bottom))<b[4]-1)]})}});
+        assert.equal(seen.ways,8,'paths drawn');assert.ok(seen.small>=2.4,'a body '+seen.small+' px large');const over=seen.names.filter(n=>n[5]);assert.deepEqual(over,[],name+': a name lies on a body');assert.ok(seen.names.some(n=>n[0]==='Sun'),name+': the host has no name');least=Math.min(least,seen.names.length);await page.waitForTimeout(500);
+      }
+      assert.ok(least>=(wide?7:4),name+': only '+least+' bodies are named');ok(name+': planets go round on drawn paths with '+least+' names or more, none on a body');
+      // Room for the sentence: a form goes beside it, and no part of either lies on the other.
+      if(wide){
+        await show({say:'A form of its own stands beside these words, however long they are, and never under them.',shape:shape({x:'2.4*a-1.2',y:'0.8*sin(6.28*b)*0.5+0.1*sin(6*a+t)',z:'0.5*cos(6.28*b)',c:'0.8'})},4);
+        const free=await page.evaluate(()=>{const m=flowStage.thing,r=document.createRange();r.selectNodeContents(document.querySelector('.leaf:not(.gone) .line'));const t=r.getBoundingClientRect(),a=m.shape.aspect,ex=a>1.47?1.25:.85*a,ey=a>1.47?1.25/a:.85,q=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>flowStage.onShape([x*ex,y*ey,0])),x=q.map(p=>p[0]),y=q.map(p=>p[1]);
+          return {over:Math.min(...x)<t.right-6&&Math.max(...x)>t.left+6&&Math.min(...y)<t.bottom-6&&Math.max(...y)>t.top+6,box:[Math.min(...x),Math.min(...y),Math.max(...x),Math.max(...y)].map(Math.round),text:[t.left,t.top,t.right,t.bottom].map(Math.round)}});
+        assert.ok(!free.over,'the form lies on the sentence: '+JSON.stringify(free));ok(name+': a form makes room for the sentence');
+      }
+      // A figure says what its numbers are of; one without names is not drawn, and the writers hear of it.
+      for(const form of ['bars','rings','treemap','bubbles','radial']){
+        await show({say:'Autumn is wet.',fig:{kind:'amounts',form,unit:'mm',items:[{n:'Autumn',v:320},{n:'Winter',v:210}]}},1.2);
+        const said=await page.evaluate(()=>[...document.querySelectorAll('.tag.fig.on')].map(n=>{const r=n.getBoundingClientRect();return [n.textContent,r.left>=0&&r.right<=innerWidth&&r.top>=0,parseFloat(getComputedStyle(n).fontSize)]}));
+        assert.ok(said.some(t=>/\bmm\b/.test(t[0])&&t[1]&&t[2]>=11),name+': '+form+' does not say its unit: '+JSON.stringify(said));
+      }
+      const nameless=step({fig:{kind:'amounts',form:'bars',unit:'mm',items:[{n:'',v:3},{n:'B',v:2}]}});await tell('step',nameless);
+      // A sentence that stands alone goes on air with nothing beside it, and is no trouble; its late picture grows in.
+      const alone=await show({say:'Nobody has photographed the sound of a bell.',alone:true,photo:undefined},.6);
+      assert.ok(wrongs.some(w=>w.kind==='figure'&&w.id===nameless.id),'a figure without names was not told');assert.ok(!await page.evaluate(id=>flowLog.steps.some(s=>s.id===id),nameless.id),'a figure without names was drawn');
+      assert.equal(await page.evaluate(()=>flowStage.thing.kind),'none');assert.ok(!wrongs.some(w=>w.id===alone.id),'a sentence on its own is told as left out');
+      await tell('patch',{id:alone.id,patch:{alone:null,photo:photo('red'),done:true}});await page.waitForFunction(id=>flowLog.state().now===id&&flowStage.thing.kind==='photo',alone.id,{timeout:9000}).catch(()=>{throw Error(name+': the late picture of a sentence did not grow in')});
+      ok(name+': figures name their unit, a nameless one is not drawn, and a sentence may stand alone until its picture comes');
+      // The settings: what is remembered of the viewer. The list is a stand-in, its answers are the server's.
+      const keeps={allowed:true,on:true,subjects:Array.from({length:12},(_,i)=>({subject:'Subject '+(i+1),strength:i<3?'strong':i<8?'some':'faint'}))},asked=[];
+      await page.route(/\/setup$/,async q=>{const b=q.request().postDataJSON();if(b){asked.push(b);if(b.forget)keeps.subjects=keeps.subjects.filter(s=>s.subject!==b.forget);if(b.clear==='interests')keeps.subjects=[];if(typeof b.remember==='boolean')keeps.on=b.remember}const real=await q.fetch({method:'GET',postData:undefined});return q.fulfill({json:{...await real.json(),interests:keeps}})});
+      await page.locator('#more').click();await page.waitForSelector('#setup .subjects li',{timeout:5000});const list=()=>page.locator('#setup .subjects li');
+      assert.equal(await list().count(),8);await page.getByRole('button',{name:'4 more'}).click();assert.equal(await list().count(),12);
+      const fits=await page.evaluate(()=>[...document.querySelectorAll('#setup .subjects li')].every(n=>{const r=n.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth}));assert.ok(fits,name+': the list leaves the window');
+      // By the keys: forget one, and stand where one stood though the sheet was written anew.
+      await page.getByRole('button',{name:'Forget: Subject 2',exact:true}).focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelectorAll('#setup .subjects li').length===11,null,{timeout:5000});
+      assert.deepEqual(asked.at(-1),{forget:'Subject 2'});assert.equal(await page.evaluate(()=>document.activeElement.ariaLabel),'Forget: Subject 3','the focus is lost when the sheet is written anew');
+      await page.evaluate(()=>{window.stood=document.activeElement});await page.waitForFunction(()=>!window.stood.isConnected,null,{timeout:9000});assert.equal(await page.evaluate(()=>document.activeElement.ariaLabel),'Forget: Subject 3','the focus is lost when the sheet refreshes itself');
+      await page.locator('#setup .remember').getByRole('button',{name:'Off'}).click();await page.waitForSelector('#setup .subjects.resting');assert.deepEqual(asked.at(-1),{remember:false});assert.match(await page.locator('#setup .fact.off').textContent(),/Nothing is added/);
+      await page.locator('#setup .remember').getByRole('button',{name:'On'}).click();await page.waitForSelector('#setup .subjects:not(.resting)');assert.deepEqual(asked.at(-1),{remember:true});
+      const every=page.locator('#setup .every');await every.click();assert.equal(await every.textContent(),'Sure?');assert.equal(keeps.subjects.length,11);await every.click();await page.waitForFunction(()=>document.getElementById('setup').textContent.includes('Nothing yet.'),null,{timeout:5000});assert.deepEqual(asked.at(-1),{clear:'interests'});
+      await page.keyboard.press('Escape');ok(name+': the settings show what is remembered of the viewer; one is forgotten, all are, and it is turned off and on, by the keys too');
+      // A card redrawn keeps the nodes that stay the same: a button replaced between press and release would lose the click.
+      const nodes=await page.evaluate(()=>{const held=[{id:'a',name:'Bread',price:3,currency:'EUR',count:1}],basket=Object.assign(()=>{},{items:held,count:t=>held.find(i=>i.id===t.id)?.count||0,less(){},clear(){},undo(){}}),back=()=>{};back.to=()=>'before';
+        const s={say:'What it is.',focus:'Bread',card:{item:held[0],facts:[['Weight','1 kg']],actions:[{label:'Compare'}],ready:true}},sheet=makeSheet(s,{say:flowLanguages.en,money:v=>'€'+v,number:String,basket,press:Object.assign(()=>{},{open(){}}),back,order(){}});
+        const action=sheet.box.querySelector('.actions button'),facts=sheet.box.querySelector('dl'),price=sheet.box.querySelector('.price');held[0].count=2;sheet.draw();return [sheet.box.contains(action),sheet.box.contains(facts),!sheet.box.contains(price)]});
+      assert.deepEqual(nodes,[true,true,true],'a card redrawn replaces what did not change');ok(name+': a card redrawn keeps what stays the same');
+      assert.deepEqual(broken,[]);await page.close();app.close();
+    }
     // A film in a picture's frame: the still first, then the film's own frames; it stops with whatever stops the scene,
     // and a scene that leaves lets go of it. One that cannot be had leaves its still.
     let take=0;
-    for(const [name,width,height] of [['desktop',1440,900],['phone',390,844]]){
+    for(const [name,width,height] of process.env.FLOW_ONLY&&process.env.FLOW_ONLY!=='film'?[]:[['desktop',1440,900],['phone',390,844]]){
       const app=await start({memory:null,models,pictures,atlas,config:{}}),page=await browser.newPage({viewport:{width,height},locale:'en-GB'}),broken=[],wrongs=[],asked=[];
       page.on('pageerror',e=>broken.push(e.message));page.on('request',q=>{if(/\/film$/.test(q.url()))asked.push(q.url());if(/\/trouble$/.test(q.url())&&q.postDataJSON()?.kind==='film')wrongs.push(q.postDataJSON())});
       // The writers send no films to who wants less motion; here one comes all the same, as when the wish is made later.

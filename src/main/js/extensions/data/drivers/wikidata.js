@@ -72,7 +72,7 @@ async function find(words,{things=[],places=[],years,language='en',signal,reach,
     rows.sort((a,b)=>b[1]-a[1]);ids2.sort((a,b)=>b[0]-a[0]);
     const named=unit!==YEAR&&signs[unit]===undefined?(await ask({action:'wbgetentities',ids:unit,props:'labels',languages:'en'}))?.entities||{}:{};
     const note=[without.length?(cut?'could not be looked up now: ':'no such number for ')+without.join(', '):'',differs.length?'given only in another unit, so left out: '+differs.join(', '):'',others.length?'Wikidata also holds other values: '+others.join('; '):''].filter(Boolean).join('. ');
-    return {title:title||titles[property]||said,unit:unit===YEAR?'':signs[unit]??named[unit]?.labels?.en?.value??'',rows,names:known,...(cut?{partial:true}:{}),
+    return {title:title||titles[property]||said,unit:unit===YEAR?'':signs[unit]??named[unit]?.labels?.en?.value??'',rows,names:known,...(unit===YEAR?{years:true}:{}),...(cut?{partial:true}:{}),
       source:{name:'Wikidata',url:reach.link('wikidata','page',{id:ids2[0][1]}),licence:'CC0',code:property},...(note?{note}:{})};
   },{days:keep,signal,...(folder?{folder}:{}),...(memory?{memory}:{}),wait:wait??30000});
 }

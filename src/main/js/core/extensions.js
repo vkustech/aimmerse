@@ -19,6 +19,7 @@ import {takes} from './contact.js';
 import {get as webGet} from '../extensions/pages/index.js';
 import {catalogue} from '../extensions/index.js';
 import {several,words,number,link,maybe,privateName,register} from './contract.js';
+import {retag} from './plain.js';
 
 // Placeholders an address template may hold, and the fields an answer may be read into, per ability.
 const HOLES=['words','id','name','lang'];
@@ -63,6 +64,7 @@ function strangerTemplate(raw,where,place){
   const t=template(raw,where),holes=new Set([...raw.matchAll(/\{(\w+)\}/g)].map(m=>m[1]));
   if(holes.size>1)throw Error(where+': one kind of place in an address, not '+[...holes].map(h=>'{'+h+'}').join(' and '));
   for(const h of holes)if(!place.includes(h))throw Error(where+': {'+h+'} has no place here, only '+place.map(p=>'{'+p+'}').join(' or '));
+  if(/\}\{/.test(raw))throw Error(where+': two places side by side; something fixed stands between them');
   const m=/^https:\/\/([^/?#]+)((?:\/[^?]*)?)(?:\?(.*))?$/.exec(raw);if(!m)throw Error(where+': an address is a host, a path and a query, such as /search?q={words}');
   const text=why=>{throw Error(where+': an address carries no text of its own ('+why+')')};
   if(m[1].length>60||m[1].split('.').some(l=>l.length>30))text('its host is too long');
@@ -97,7 +99,7 @@ function walk(value,steps){
   }
   return v;
 }
-const plain=v=>typeof v==='string'?v.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim():typeof v==='number'||typeof v==='boolean'?v:undefined;
+const plain=v=>typeof v==='string'?retag(v,'<').replace(/\s+/g,' ').trim():typeof v==='number'||typeof v==='boolean'?v:undefined;
 
 // A declared driver, checked: what it is for, its templates, and how its answers are read.
 function declared(raw,who,taken){
@@ -211,6 +213,17 @@ function extensionsOf(reach,config={},{get=webGet,loaded={drivers:[]}}={}){
   const missing=new Map(),told=new Set();
   // Hosts of the writer's drivers that were asked, and every set of addresses it brought: dropping one makes no room for another.
   const met=new Set(),offered=new Set();
+  // Pages of the open web a writer adds with a "source" line are held to what its drivers are held to. page: the template,
+  // checked, unless the owner lets nothing be brought. visit: one address made from it, counted by host, so that several
+  // sources on one host share one count; an address read before says nothing new and costs nothing.
+  const visited=new Map();
+  function page(raw){if(bring==='off')throw Error('The owner does not let sources be brought');return strangerTemplate(raw,'entry',['words','name'])}
+  function visit(address){
+    const {hostname:host,href}=new URL(address);let seen=visited.get(host);
+    if(!seen){visited.set(host,seen=new Set());console.warn('The writing model brought a source of its own: '+host+' is asked for pages, with search words only')}
+    if(seen.has(href))return;
+    if(seen.size>=MOST_ASKED)throw Error(host+' has been asked '+MOST_ASKED+' times in this session');seen.add(href);
+  }
   const builtIns=id=>{const d=byId.get(id).drivers;return [...(d.api||[]),...(d.model||[]),...(d.library||[])].map(x=>({id:x,kind:(d.api||[]).includes(x)?'api':(d.model||[]).includes(x)?'model':'library'}))};
   const isDriver=(ext,id)=>builtIns(ext).some(d=>d.id===id)||brought.get(id)?.for===ext;
   const taken=id=>byId.has(id)||brought.has(id)||!!reach.get(id);
@@ -322,7 +335,7 @@ function extensionsOf(reach,config={},{get=webGet,loaded={drivers:[]}}={}){
   async function pictures(id,words,signal){
     const d=brought.get(id),found=await items(id,{words},{signal});
     return found.map(x=>{const url=https(x.image);if(!url||x.licence===false)return null;
-      return {id:createHash('sha1').update(url).digest('hex').slice(0,24),url,guest:true,from:id,title:String(x.title||words).slice(0,90),author:String(x.by||d.credit?.title||d.name).slice(0,70),
+      return {id:createHash('sha1').update(url).digest('hex').slice(0,24),url,guest:true,from:id,title:String(x.title||words).slice(0,90),author:String(x.by||'').slice(0,70),
         license:typeof x.licence==='string'?x.licence.slice(0,30):x.licence===true?'public domain':'',href:https(x.page)||d.credit?.href,
         ...(x.width>0&&x.height>0?{ratio:x.width/x.height}:{})}}).filter(Boolean);
   }
@@ -398,7 +411,7 @@ function extensionsOf(reach,config={},{get=webGet,loaded={drivers:[]}}={}){
   }
   return register(reach,{list:()=>built.map(e=>e.id),describe,answer,settings:id=>Object.fromEntries(Object.keys(byId.get(id)?.settings||{}).map(k=>[k,value(id,k)])),value,set:(id,name,v,who='writer')=>set(id,name,v,who),
     order,serve,guests,prefer:(id,drivers,who='writer')=>steer(id,{prefer:drivers},who),avoid:(id,drivers,who='writer')=>steer(id,{avoid:drivers},who),
-    bring:(raw,who='writer')=>add(raw,who),drop:(id,who='writer')=>drop(id,who),reset,line,need,plan,call:(id,name,args,ctx)=>run(id,args,ctx),pictures,
+    page,visit,bring:(raw,who='writer')=>add(raw,who),drop:(id,who='writer')=>drop(id,who),reset,line,need,plan,call:(id,name,args,ctx)=>run(id,args,ctx),pictures,
     // The usage interface between extensions: one extension reaches another's call only here, from a driver that is on.
     use:(ext,call)=>{for(const d of catalogue().find(e=>e.id===ext)?.drivers||[])if(typeof d.calls?.[call]==='function'&&(!reach.get(d.id)||reach.on(d.id)))return d.calls[call]},
     // The drivers put first, the writer's before the owner's, of those that are on and not avoided.
@@ -407,4 +420,4 @@ function extensionsOf(reach,config={},{get=webGet,loaded={drivers:[]}}={}){
     changed:id=>[owner,writer].some(l=>l.prefer[id]?.length||l.avoid[id]?.length)||[...brought.values()].some(d=>d.for===id),
     get brought(){return [...brought.values()]},locked:id=>locked.has(id)});
 }
-export {extensionsOf,load,contracts,pathOf,walk,publicAddress,FIELDS};
+export {extensionsOf,load,contracts,pathOf,walk,publicAddress,searchWords,FIELDS};

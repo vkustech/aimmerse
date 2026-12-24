@@ -5,6 +5,9 @@ import {studio,row,tick} from './stand-ins.js';
 import {still,journey} from '../../main/js/core/journey.js';
 import {pack} from '../../main/js/core/reserve.js';
 import * as voices from '../../main/js/core/voices.js';
+import {nobody} from './shut.js';
+// A machine named in a scene is looked up: the encyclopedia knows none.
+nobody();
 // Moving pictures in the flow. The writers, the judge, the pictures and the films are stand-ins: nothing reaches the network.
 const film={seconds:8,width:1920,height:1080,bytes:2e6,kind:'webm'},px={w:1920,h:1080};
 const reel=(id,more={})=>({id,url:'https://a.example/'+id,title:'A film '+id,author:'Ada Pine',license:'CC BY 4.0',href:'https://a.example/page/'+id,flat:true,sure:true,px,film,clip:'https://a.example/'+id+'.webm',...more});
