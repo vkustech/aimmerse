@@ -3,7 +3,7 @@
 // have gathered. The thing itself floats beside it in the river.
 function makeSheet(step,{say,money,number,basket,press,back,order}){
   const box=document.createElement('section');box.className='leaf sheet';
-  const node=(tag,name,text)=>{const n=document.createElement(tag);if(name)n.className=name;if(text!==undefined){n.textContent=text;n.dir='auto'}return n};
+  const node=(tag,name,text)=>{const n=document.createElement(tag);if(name)n.className=name;if(text!==undefined){flowLay(n,text);n.dir='auto'}return n};
   const button=(name,text,act)=>{const b=node('button',name,text);b.type='button';b.onclick=e=>{e.stopPropagation();act(b)};return b};
   const amount=item=>{
     const n=node('span','amount'),count=basket.count(item);

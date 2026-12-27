@@ -26,11 +26,13 @@ function makeSetup(dots,panel,{say,language,choose=()=>{},onShown=()=>{},tiles=(
     const tones=node('p','pick');for(const t of ['dark','light']){const b=button('',w[t],()=>send({theme:t}));b.ariaPressed=String(state.look.theme===t);tones.append(b)}
     const text=node('p','row size');text.append(node('span','',w.textSize),button('step','−',()=>send({textSize:Math.round((state.look.textSize-.1)*10)/10})),node('b','',w.percent(Math.round(state.look.textSize*100))),button('step','+',()=>send({textSize:Math.round((state.look.textSize+.1)*10)/10})));
     text.children[1].ariaLabel=w.smaller;text.children[3].ariaLabel=w.larger;
-    // The language of the page's own words, each named in itself.
-    // Every language by its own name, set like the other choices: a word to press, the one in use underlined.
+    // The language of the page's own words, by its two letters: those of this browser first. Its whole name, in itself, is
+    // what is read aloud and shown under the pointer.
     const names=node('p','pick language');names.setAttribute('role','group');names.ariaLabel=w.language;
-    for(const [l,t] of Object.entries(self.flowLanguages)){const b=button('',t.name,()=>{choose(l);send({language:l})});b.lang=l;b.ariaPressed=String(l===language());names.append(b)}
-    group(w.screen,tones,text);group(w.language,names);
+    for(const l of self.flowChoice(Object.keys(self.flowLanguages))){const b=button('',l.toUpperCase(),()=>{choose(l);send({language:l})});b.lang=l;b.ariaLabel=b.title=self.flowLanguages[l].name;b.ariaPressed=String(l===language());names.append(b)}
+    // Motion: as it was made to move, or kept still. It begins as the system asks.
+    const moves=node('p','pick');for(const [k,v] of [['moving','full'],['calming','calm']]){const b=button('',w[k],()=>{flowCalm.choose(v);draw?.()});b.ariaPressed=String(flowCalm.matches===(v==='calm'));moves.append(b)}
+    group(w.screen,tones,text,moves);group(w.language,names);
     // Who writes and who looks: any model the owner's account offers, by its id.
     const model=(label,key,now,list)=>{
       const row=node('label','row model '+key),field=node('input','');field.value=now;field.spellcheck=false;field.autocomplete='off';field.setAttribute('list','setup-'+key);
@@ -49,7 +51,7 @@ function makeSetup(dots,panel,{say,language,choose=()=>{},onShown=()=>{},tiles=(
       group(w.run+w.comma+w.minutes(mins),stats,all?meter(share):null,all?legend:null);
     }
     // What is kept here so that nothing is fetched twice, against the room it may take. Emptying asks once more.
-    const most=Math.max(5e8,state.cache.pictures.bytes,state.cache.maps.bytes),kept=(label,key,c)=>{
+    const {pictures,maps,journeys,mechanisms}=state.cache,most=Math.max(5e8,...[pictures,maps,journeys,mechanisms].map(c=>c?.bytes||0)),kept=(label,key,c)=>{
       const row=node('p','row');row.append(node('span','',label),node('b','',c.files?size(c.bytes):w.nothing));
       if(c.files)row.append(button('empty',w.empty,b=>{
         if(asking!==key){asking=key;b.textContent=w.sure;b.classList.add('sure');setTimeout(()=>{if(asking===key){asking=null;draw()}},4000);return}
@@ -57,7 +59,7 @@ function makeSetup(dots,panel,{say,language,choose=()=>{},onShown=()=>{},tiles=(
       }));
       return [row,meter(c.bytes/most)];
     };
-    group(w.kept,...kept(w.picturesKept,'pictures',state.cache.pictures),...kept(w.mapsKept,'maps',state.cache.maps));
+    group(w.kept,...kept(w.picturesKept,'pictures',pictures),...kept(w.mapsKept,'maps',maps),...(journeys?kept(w.journeysKept,'journeys',journeys):[]),...(mechanisms?kept(w.machinesKept,'mechanisms',mechanisms):[]));
     // What the stream remembers of the viewer: its subjects, the strongest first, each with a thin line as long as the
     // interest is strong. Any of them can be forgotten, and the remembering itself can be turned off; what is there then
     // stays, dimmed, and is not used.

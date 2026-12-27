@@ -11,7 +11,7 @@ nobody();
 // Moving pictures in the flow. The writers, the judge, the pictures and the films are stand-ins: nothing reaches the network.
 const film={seconds:8,width:1920,height:1080,bytes:2e6,kind:'webm'},px={w:1920,h:1080};
 const reel=(id,more={})=>({id,url:'https://a.example/'+id,title:'A film '+id,author:'Ada Pine',license:'CC BY 4.0',href:'https://a.example/page/'+id,flat:true,sure:true,px,film,clip:'https://a.example/'+id+'.webm',...more});
-const shot=(id,more={})=>({id,url:'https://a.example/'+id,title:'A photograph '+id,author:'Bo Elm',sure:true,...more});
+const shot=(id,more={})=>({id,url:'https://a.example/'+id,title:'A photograph '+id+' '+'abcdefghi'[id.at(-1)]?.repeat(3),author:'Bo Elm',sure:true,...more});
 const until=async f=>{for(let i=0;i<300&&!f();i++)await tick();assert.ok(f(),'it never came')};
 // first: the steps of the opening. eye: what the judge says of the titles it is shown.
 async function run(first,{films=async()=>[],film:fetched=async()=>({bytes:5}),search=async()=>[shot('p1'),shot('p2'),shot('p3')],pictures={},eye=()=>({pick:1,true:'unclear'}),screen,open,acts={}}={},then=async()=>{}){

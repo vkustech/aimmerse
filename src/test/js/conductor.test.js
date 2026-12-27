@@ -7,7 +7,7 @@ import vm from 'node:vm';
 
 // When, and in what order, the page puts scenes on air (main.js alone, without a browser: see conductor.js). How they
 // look is tested in page.js.
-const bare=(id,o={})=>({id,era:0,from:'mind',focus:'f'+id,say:'A sentence number '+id+'.',...o}),scene=(id,o={})=>bare(id,{photo:{id:'photo-'+id,title:'t'},done:true,...o});
+const bare=(id,o={})=>({id,era:0,from:'mind',focus:'f'+id,say:'A sentence number '+id+'.',...o}),scene=(id,o={})=>bare(id,{photo:{id:'photo-'+String(id).replace('.','_'),title:'t'},done:true,...o});
 const hello=(steps=[],air=-1,era=0)=>({steps,air,era,build:'b',cut:'none',depth:'none'});
 const hidden=(p,on)=>{p.doc.hidden=on;for(const f of p.heard['doc:visibilitychange'])f()};
 const away=async(p,ms)=>{hidden(p,true);await p.run(ms,500);assert.ok(p.source.closed,'a hidden page lets the connection go');hidden(p,false)};
@@ -130,4 +130,85 @@ test('Two things compared go on air together, and one that cannot be had holds t
 test('A late photograph takes the place of the form that stood in for it, also when the scene has grown before',async()=>{
   const p=await page();p.emit('hello',hello([{...bare(1),form:'a cat',insured:true}],0));p.emit('patch',{id:1,patch:{shape:{glsl:[]},photo:null,done:true}});await until(p,1);await p.run(2500);assert.equal(p.stage.thing.kind,'shape');
   p.emit('patch',{id:1,patch:{photo:{id:'photo-1',title:'t'},form:null,shape:null}});await p.run(2500);assert.equal(p.stage.thing.kind,'photo');
+});
+test('A sentence on its own that is taken back comes later as a new scene, and one told to wait for its picture after all waits',async()=>{
+  const p=await page();p.emit('hello',hello());p.emit('step',scene(1));await until(p,1);p.emit('step',bare(2,{alone:true,photo:null,done:true}));p.emit('step',scene(3));p.emit('drop',{id:2});p.emit('step',bare(4,{alone:true,photo:null,done:true}));p.emit('step',scene(5));
+  await until(p,4);assert.deepEqual(p.onAir(),[1,3,4,5]);assert.ok(!p.posts.some(([path,b])=>path==='trouble'&&b.kind==='left out'));
+  p.emit('step',bare(6,{alone:true}));p.emit('patch',{id:6,patch:{alone:null}});await p.run(9000);assert.deepEqual(p.onAir(),[1,3,4,5],'it does not go on air empty');
+  p.emit('patch',{id:6,patch:{photo:{id:'photo-6',title:'t'},done:true}});await until(p,5);assert.equal(p.stage.thing.kind,'photo');
+});
+// A press as the page hears it: first the page, on the way down, then the control itself does what it does.
+const press=(p,what,does=()=>{},place='')=>{const b={textContent:what,closest:s=>s.startsWith('button')||place&&s.includes(place)?b:null};for(const f of p.heard.click)f({target:b,clientX:p.T,clientY:0});does()};
+const dead=p=>p.posts.filter(([path,b])=>path==='trouble'&&b.kind==='dead press').map(([,b])=>b.what);
+const pressed=async()=>{const p=await page();p.emit('hello',hello());p.emit('step',scene(1));await until(p,1);await p.run(1000);const view=on=>()=>{p.stage.opened=on};view(true)();return {p,view}};
+test('A press that changed something is not told as dead, also when the screen is back as it was by the end of its time',async()=>{
+  for(const between of [0,100,1000,2800]){
+    const {p,view}=await pressed();press(p,'Photograph',view(false));if(between)await p.run(between);press(p,'Scene',view(true));await p.run(8000);assert.deepEqual(dead(p),[],'pressed there and back within '+between+' ms');
+  }
+  // It goes back with no second press: a sheet closed with Esc, an offer that ends on the scene it began from.
+  for(const [place,back,end] of [['',700,5000],['.offers',9000,30000]]){
+    const {p,view}=await pressed();press(p,'Closer',view(false),place);await p.run(back);view(true)();await p.run(end);assert.deepEqual(dead(p),[]);
+  }
+});
+test('A press that changes nothing is told as dead when its time is over, and of several in a row only the last',async()=>{
+  for(const [place,time] of [['',3000],['.offers',25000]]){
+    const {p}=await pressed();press(p,'Nothing',undefined,place);await p.run(time-300);assert.deepEqual(dead(p),[]);await p.run(500);assert.deepEqual(dead(p),['Nothing']);
+  }
+  const {p,view}=await pressed();press(p,'One');await p.run(1000);press(p,'Two');await p.run(8000);assert.deepEqual(dead(p),['Two']);
+  // One that works excuses the one before it, not the one after it.
+  press(p,'Photograph',view(false));await p.run(1000);press(p,'Three');await p.run(8000);assert.deepEqual(dead(p),['Two','Three']);
+});
+// What the server does about it is tested in repair.test.js; its scene has a number between those of its neighbours.
+// The server marks its first scene with what it mends: only so is it told from the first scene of any other answer.
+test('The repair of something that did not work goes on air next, before its picture if need be, and what waited follows it',async()=>{
+  const p=await page();p.emit('hello',hello());for(const i of [1,2,3,4])p.emit('step',scene(i));await until(p,1);await p.run(1000);
+  p.emit('step',bare(1.5,{from:'hand',first:true,mends:1}));p.emit('step',scene(1.75,{from:'hand'}));p.emit('step',scene(5));await until(p,2);await p.run(700);assert.equal(p.stage.thing.kind,'open');
+  p.emit('patch',{id:1.5,patch:{photo:{id:'photo-r',title:'t'},done:true}});await until(p,7);assert.deepEqual(p.onAir(),[1,1.5,1.75,2,3,4,5]);assert.deepEqual(p.posts.filter(([path])=>path==='air').map(([,b])=>b.id),[1,1.5,1.75,2,3,4,5]);
+  // A scene that was passed because it was not ready does not come before it either.
+  const q=await page();q.emit('hello',hello());q.emit('step',scene(1));await until(q,1);q.emit('step',bare(2));q.emit('step',scene(3));await until(q,2);assert.deepEqual(q.onAir(),[1,3]);
+  q.emit('step',scene(4));q.emit('patch',{id:2,patch:{photo:{id:'photo-2',title:'t'},done:true}});q.emit('step',scene(3.5,{from:'hand',first:true,mends:3}));await until(q,5);assert.deepEqual(q.onAir(),[1,3,3.5,2,4]);
+});
+test('The first scene of an answer that mends nothing keeps its place by its number, behind what the viewer opened just before it',async()=>{
+  // Live in the page suite: the basket was pressed, its card (98) came, and Hand's first scene after it (99) went on air instead.
+  const p=await page();p.emit('hello',hello());p.emit('step',scene(1));await until(p,1);
+  p.emit('turn',{era:1,after:1});p.emit('step',bare(2,{from:'viewer'}));p.emit('step',scene(3,{from:'hand'}));
+  p.emit('patch',{id:2,patch:{photo:{id:'photo-2',title:'t'},done:true}});await until(p,3);assert.deepEqual(p.onAir(),[1,2,3]);
+});
+test('A repair written while the connection was lost still comes before the scenes that waited, also on a page opened anew',async()=>{
+  const all=[1,1.5,2,3].map(i=>scene(i)),p=await page();p.emit('hello',hello());for(const s of [all[0],all[2],all[3]])p.emit('step',s);await until(p,1);p.emit('hello',hello(all,1));await until(p,4);assert.deepEqual(p.onAir(),[1,1.5,2,3]);
+  // The repair stands on the screen and the page is loaded again: what waited behind it is still to come.
+  const q=await page();q.emit('hello',hello(all,1.5));await until(q,2);assert.deepEqual(q.onAir(),[2,3]);
+});
+// What stays open until the viewer leaves it: a card, a place.
+const open={card:{things:[{id:'a',name:'Bread'}],card:{item:{id:'a',name:'Bread'},facts:[],actions:[],ready:true}},place:{things:[{id:'a',name:'Bread'}],place:{tabs:[{label:'All'}],sorts:[]}}};
+const stuck=async kind=>{const p=await page();Object.assign(p.g,{grid:()=>({size:6}),token:()=>({}),arrange:()=>({canvas:{},spots:[[0,0]],cell:[.2]})});p.emit('hello',hello());p.emit('step',scene(1,{photo:null,...open[kind]}));p.emit('step',scene(2));await until(p,1);await p.run(20000);assert.deepEqual(p.onAir(),[1],'what is open stays');return p};
+test('The repair of what did not work on a card or in a place comes over it by itself, and what is open can be gone back to',async()=>{
+  for(const kind of ['card','place']){
+    const p=await stuck(kind);p.emit('step',bare(1.5,{from:'hand',first:true,mends:1}));const took=await until(p,2,6000);assert.deepEqual(p.onAir(),[1,1.5]);assert.ok(took<2000,took+' ms');
+    for(const f of p.heard.keydown)f({key:'ArrowLeft',target:{}});await p.run(3000);assert.equal(p.state.now,1,'the '+kind+' is lost');
+    // One that has to be loaded first is not passed by what waits: that would close the card for a scene nobody asked for.
+    const q=await stuck(kind);q.emit('step',bare(1.5,{from:'hand',first:true,mends:1,things:[],place:{tabs:[{label:'All'}],sorts:[]}}));await q.run(9000);assert.deepEqual(q.onAir(),[1]);
+    q.emit('patch',{id:1.5,patch:{photo:null,things:[{id:'b',name:'Rye'}],done:true}});await until(q,2,4000);assert.deepEqual(q.onAir(),[1,1.5]);
+  }
+});
+test('A repair does not come over a card the viewer went on to, nor while they hold the stream, nor does any other scene',async()=>{
+  const p=await stuck('card');p.emit('step',bare(1.5,{from:'hand',first:true,mends:0}));await p.run(20000);assert.deepEqual(p.onAir(),[1]);
+  // The first scene of what Hand writes after it has filled a card is no repair.
+  const q=await stuck('card');q.emit('turn',{era:1,after:1});q.emit('step',scene(3,{from:'hand',era:1}));await q.run(20000);assert.deepEqual(q.onAir(),[1]);
+  const r=await stuck('card');for(const f of r.heard.keydown)f({key:' ',preventDefault(){},target:{}});r.emit('step',bare(1.5,{from:'hand',first:true,mends:1}));await r.run(5000);assert.deepEqual(r.onAir(),[1]);
+  for(const f of r.heard.keydown)f({key:' ',preventDefault(){},target:{}});await until(r,2,3000);assert.deepEqual(r.onAir(),[1,1.5]);
+});
+test('Presses that work on a card and in a shop are not told as trouble: an order, more things, a link, one more and one more',async()=>{
+  const wrong=p=>p.posts.filter(([path,b])=>path==='trouble'&&/press/.test(b.kind)).map(([,b])=>b.kind+' '+b.what);
+  // An order: its code comes after six seconds and then stands there.
+  {const p=await stuck('card'),real=p.g.fetch,on=p.cast.step;p.g.makeSheet=(step,given)=>given;p.g.fetch=(u,o)=>u==='act'&&/"order"/.test(o.body)?new Promise(r=>p.g.setTimeout(()=>r({ok:true,json:async()=>({link:'https://shop.example.com/b/1'})}),6000)):real(u,o);
+    const {order}=p.cast.given.sheet(on);press(p,'Order',()=>order(on),'.order');await p.run(1000);assert.equal(on.order.busy,true);press(p,'Preparing',()=>order(on),'.order');await p.run(40000);assert.ok(on.order.link);assert.deepEqual(wrong(p),[])}
+  // More of a shop takes as long as its source does; one that never comes is told.
+  {const p=await stuck('place');let names=['Rye'];p.doc.querySelectorAll=q=>/thing/.test(q)?names.map(textContent=>({textContent})):[];
+    press(p,'More',undefined,'.more');await p.run(8000);names=['Oats'];await p.run(30000);assert.deepEqual(wrong(p),[]);press(p,'More',undefined,'.more');await p.run(30000);assert.deepEqual(wrong(p),['dead press More'])}
+  // A link opens elsewhere: nothing changes here.
+  {const p=await stuck('card'),a={textContent:'Open the order',closest:s=>s.split(',').includes('a')?a:null};for(const f of p.heard.click)f({target:a,clientX:1,clientY:1});await p.run(5000);assert.deepEqual(wrong(p),[])}
+  // Five of the same, taken one by one, and four presses that bring nothing.
+  const times=async(n,does)=>{const p=await stuck('card'),b={textContent:'+',closest:s=>s.startsWith('button')?b:null};p.doc.elementFromPoint=()=>b;for(let i=0;i<n;i++){for(const f of p.heard.click)f({target:b,clientX:1,clientY:1});does?.(p,i);await p.run(200)}await p.run(5000);return wrong(p)};
+  assert.deepEqual(await times(5,(p,i)=>{p.els.basket.textContent='Basket · '+i}),[]);assert.equal((await times(4))[0],'repeated presses +');
 });

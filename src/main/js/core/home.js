@@ -17,6 +17,7 @@ function close(path){
   if(s.isDirectory())try{for(const name of fs.readdirSync(path))close(join(path,name))}catch{}
   if(s.mode&0o077)try{fs.chmodSync(path,s.mode&0o700)}catch{}
 }
+// Windows has no modes: there the owner is told what that means instead (privacy in system.js).
 function secure(folder){
   if(shut.has(folder)||process.platform==='win32')return;shut.add(folder);
   try{

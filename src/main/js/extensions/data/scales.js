@@ -2,7 +2,7 @@
 // certain. A unit's own sign (K, mi, t) is a unit, a scale after "per" belongs to what is divided by, and a word that means
 // different amounts in the languages it may be in ("billion" in German) is not certain: whoever asks must not rescale by it.
 import {fold} from './store.js';
-// One table for the fourteen languages the page offers, in the forms that stand in a unit. Several of these in a row are
+// One table for the thirteen languages the page offers, in the forms that stand in a unit. Several of these in a row are
 // multiplied: "mil millones", "тыс. млн", "mille miliardi".
 const table={
   en:{1e3:'thousand thousands k',1e6:'million millions mln mn mio m',1e9:'billion billions bn bln b',1e12:'trillion trillions trn'},
@@ -15,7 +15,6 @@ const table={
   pl:{1e3:'tysiąc tysiące tysięcy tysiącach tys',1e6:'milion miliony milionów milionach mln',1e9:'miliard miliardy miliardów miliardach mld',1e12:'bilion biliony bilionów bilionach bln'},
   tr:{1e3:'bin b',1e6:'milyon mn',1e9:'milyar mr mlr',1e12:'trilyon'},
   ru:{1e3:'тысяча тысячи тысяч тысячах тыс',1e6:'миллион миллионы миллиона миллионов миллионах млн',1e9:'миллиард миллиарды миллиарда миллиардов миллиардах млрд',1e12:'триллион триллионы триллиона триллионов триллионах трлн'},
-  uk:{1e3:'тисяча тисячі тисяч тисячах тис',1e6:'мільйон мільйони мільйона мільйонів мільйонах млн',1e9:'мільярд мільярди мільярда мільярдів мільярдах млрд',1e12:'трильйон трильйони трильйона трильйонів трильйонах трлн'},
   // Signs, not words: each is a number, and those side by side are multiplied (十亿, 백만). 兆 is a million or a million millions in Chinese.
   zh:{10:'十',100:'百',1e3:'千',1e4:'万 萬',1e8:'亿 億',0:'兆'},
   ja:{10:'十',100:'百',1e3:'千',1e4:'万',1e8:'億',1e12:'兆'},
@@ -24,7 +23,7 @@ const table={
 // Scale words that are the names of units as well count only before "of" or beside money: "miles de toneladas", "US$ mi".
 const twins=new Set(['mi','miles']),of=new Set(['de','di','of','von','van']),
   // What may stand before a scale without taking it for its own: "US$ billion", "in Millionen", "в миллионах".
-  money=/^(us|usd|eur|gbp|jpy|cny|rub|euros?|dollars?|current|constant|international|\p{Sc})$/u,lead=new Set(['in','en','em','w','в','у']),
+  money=/^(us|usd|eur|gbp|jpy|cny|rub|euros?|dollars?|current|constant|international|\p{Sc})$/u,lead=new Set(['in','en','em','w','в']),
   divided=/(^|[^\p{L}])(per|pro|par|por|je|na|на|başına|başı)(?!\p{L})|[每毎당]|あたり|当たり|に対|につき/u;
 const books=new Map();
 function readings(language){

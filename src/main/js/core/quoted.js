@@ -7,9 +7,19 @@ import * as voices from './voices.js';
 import * as mechanisms from '../extensions/builders/drivers/mechanisms.voices.js';
 import {builderPrompt} from '../extensions/builders/drivers/solids.js';
 const RUN=8;
+// Languages written without spaces have no words to count: of them, SIGNS characters in a row are compared.
+const SIGNS=24,unspaced=/[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}\p{scx=Tibt}]/u;
 // Words alone: no case, no punctuation, no spaces. What is written as an escape inside a stored program is read as meant.
 const words=text=>String(text).replace(/\\u([\da-f]{4})/gi,(m,h)=>String.fromCharCode(parseInt(h,16))).replace(/\\[nrt]/g,' ').normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[];
-const runs=text=>{const w=words(text),out=new Set();for(let i=0;i+RUN<=w.length;i++)out.add(w.slice(i,i+RUN).join(' '));return out};
+// The same words as one row of characters, where a space stands only between two words that need one. A stretch counts when
+// at least half of it is such a script: a name or a number in another one belongs to the sentence round it.
+function signsOf(w){
+  const row=[];for(const one of w){const c=[...one];if(row.length&&!unspaced.test(row.at(-1))&&!unspaced.test(c[0]))row.push(' ');row.push(...c)}
+  const out=[],own=row.map(c=>unspaced.test(c)?1:0);let n=0;
+  for(let i=0;i<row.length;i++){n+=own[i]-(own[i-SIGNS]||0);if(i>=SIGNS-1&&n*2>=SIGNS)out.push(row.slice(i-SIGNS+1,i+1).join(''))}
+  return out;
+}
+const runs=text=>{const w=words(text),out=new Set(signsOf(w));for(let i=0;i+RUN<=w.length;i++)out.add(w.slice(i,i+RUN).join(' '));return out};
 // Everything a scene says, in order, as one text: a quotation may go on from one row or label to the next. What the
 // viewer typed themselves is theirs to send.
 function told(scene){

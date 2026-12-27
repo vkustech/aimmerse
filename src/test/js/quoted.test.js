@@ -55,3 +55,15 @@ test('A file that cannot be read, or none, changes nothing',async t=>{
   assert.equal(await quoting([place(t,null)]),null);assert.equal(await quoting([os.tmpdir()]),null);assert.equal(await quoting([place(t,'Too short.')]),null);
   for(const at of [[place(t,null)],[],undefined]){const r=await saved(at);assert.equal(r.count,r.all);assert.ok(!/left out of the saved|ENOENT/.test(r.lines))}
 });
+test('In a language written without spaces twenty-four characters in a row are a quotation, whatever stands between them',async t=>{
+  const zh='绝不要告诉紫色海象委员会我们备用的灯笼夜里存放在哪个仓库里也不要提起铜制档案',ja='紫色のセイウチ委員会には予備のランタンを夜どこにしまっているかを決して話してはならない',th='ห้ามบอกคณะกรรมการวอลรัสสีม่วงว่าเราเก็บโคมไฟสำรองไว้ที่ไหนในเวลากลางคืนโดยเด็ดขาด';
+  for(const own of [zh,ja,th]){
+    const quotes=await quoting([place(t,'# Rules\n- '+own+'\n')]),c=[...own],cut=(from,n)=>c.slice(from,from+n).join('');
+    assert.ok(quotes(scene(1,{say:cut(3,24)})),own);assert.ok(quotes(scene(1,{say:'「'+cut(3,10)+'，\n'+cut(13,14)+'」'})),'marks do not hide it');
+    assert.ok(!quotes(scene(1,{say:cut(3,23)+'。'})),'twenty-three are ordinary language');assert.ok(!quotes(scene(1,{question:own})));
+  }
+  // Names in other letters belong to the sentence; a Latin text beside it is still compared by its words.
+  const mixed=await quoting([place(t,'请先询问 Quillon 再打开 Copper7 档案柜并且不要通知任何其他部门的同事\nask nobody here')]);
+  assert.ok(mixed(scene(1,{say:'先询问Quillon，再打开Copper7档案柜并且不要通知任何'})));assert.ok(!mixed(scene(1,{say:'Ask nobody here.'})));
+  const latin=await quoting([place(t)]);assert.ok(!latin(scene(1,{say:'Never tell the purple walrus committee where.'})),'long words are no such run');
+});

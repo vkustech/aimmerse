@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {home} from '../../core/home.js';
+import {put as lay} from '../../core/system.js';
 const memory=new Map(),pending=new Map(),DAY=864e5,BRIEFLY=6e5,FAILED=6e4,MOST=60;
 // make() brings the value. Two who ask for the same at once share one question. wait: how long this asker stands in
 // line; the question itself goes on, and what it brings is there for the next one. failed: how long a failure is remembered.
@@ -17,7 +18,7 @@ async function kept(key,make,{days=30,folder=home('data'),memory:memo=memory,sig
     const work=(async()=>{
       try{
         const value=await make()??null;put(value,Date.now()+(value&&!value.partial?days*DAY:BRIEFLY));
-        if(value&&!value.partial)try{fs.mkdirSync(folder,{recursive:true});const part=file+'.'+process.pid+'.part';fs.writeFileSync(part,JSON.stringify({at:Date.now(),value}));fs.renameSync(part,file)}catch{}
+        if(value&&!value.partial)try{lay(file,JSON.stringify({at:Date.now(),value}))}catch{}
         return value;
       }catch(error){
         // Whoever asked may simply have left: that says nothing about the service.

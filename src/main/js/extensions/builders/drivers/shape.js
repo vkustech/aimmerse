@@ -1,6 +1,7 @@
 // Models describe geometry as four scalar expressions of (a, b, t). They are
 // parsed here into a tree and re-emitted, so no model text ever reaches the GPU
 // compiler or the JavaScript engine.
+import {legible} from '../../../core/plain.js';
 const arity={sin:1,cos:1,tan:1,abs:1,sqrt:1,exp:1,log:1,fract:1,floor:1,sign:1,pow:2,mod:2,step:2,min:2,max:2,mix:3,smoothstep:3,clamp:3,atan:0};
 // The other scalar built-ins of the language the page compiles (GLSL ES 3.00): how each is written there and what it is
 // worth here. Where the language leaves a value undefined or too large, both keep the argument inside.
@@ -25,12 +26,22 @@ const fits=(name,n)=>name==='atan'?n<3:name==='min'||name==='max'?n>1:n===arity[
 // and the words around it) and what is allowed there. Nothing is guessed and mended here.
 function parse(source,limit=1400){
   if(typeof source!=='string')throw Error('An expression is missing');
+  // The signs of print stand for those of a keyboard.
+  source=legible(source).replace(/[−–×·∙÷≤≥π]/g,c=>({'−':'-','–':'-','×':'*','·':'*','∙':'*','÷':'/','≤':'<=','≥':'>='}[c]||'pi'));
   if(source.length>6000)throw Error('An expression is too long: '+source.length+' characters');
-  const found=[...source.matchAll(/\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?|[a-zA-Z_]\w*|\S/g)],tokens=found.map(m=>m[0]);
+  const found=[...source.matchAll(/\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?|[a-zA-Z_]\w*|[<>]=|\S/g)],tokens=found.map(m=>m[0]);
   let at=0,nodes=0;
   const where=i=>i<found.length?'at character '+(found[i].index+1)+', in "'+source.slice(Math.max(0,found[i].index-24),found[i].index+16)+'"':'after "'+source.slice(-24)+'"';
   const shown=i=>tokens[i]===undefined?'the end':tokens[i].slice(0,24);
   const node=(...n)=>{if(++nodes>limit)throw Error('An expression is too complex');return n};
+  // A comparison binds weakest and is worth 1 or 0; step(edge,u) is 1 from the edge on, the edge included.
+  const compares=t=>/^[<>]=?$/.test(t||'');
+  function whole(){
+    const l=sum(),sign=tokens[at];if(!compares(sign))return l;
+    at++;const r=sum(),up=sign[0]==='>';
+    if(compares(tokens[at]))throw Error('Two comparisons in a row, near '+tokens[at]+' '+where(at)+': a range is (l<u)*(u<h)');
+    return sign.length>1?node('step',up?r:l,up?l:r):node('-',node('num',1),node('step',up?l:r,up?r:l));
+  }
   function sum(){let l=product();while(tokens[at]==='+'||tokens[at]==='-')l=node(tokens[at++],l,product());return l}
   function product(){let l=unary();while(tokens[at]==='*'||tokens[at]==='/')l=node(tokens[at++],l,unary());return l}
   function unary(){
@@ -39,7 +50,7 @@ function parse(source,limit=1400){
     return atom();
   }
   // What stands where only an operator, a comma or a bracket could.
-  const stray=()=>tokens[at]==='^'?': there is no ^, a power is pow(u,v)':/^[<>=!?:&|%]$/.test(tokens[at]||'')?': there are no comparisons or conditions, only + - * / and the functions; a switch is step(edge,u)':'';
+  const stray=()=>tokens[at]==='^'?': there is no ^, a power is pow(u,v)':/^[=!?:&|%]$/.test(tokens[at]||'')?': there are no conditions, only + - * /, the functions and the comparisons < > <= >=, each worth 1 or 0; p?u:v is mix(v,u,p), "and" is *, a remainder is mod(u,v)':'';
   // The bracket opened at `open`, by a function or alone, must close here.
   function shut(open,name,count){
     if(tokens[at]===')'){at++;return}
@@ -49,7 +60,7 @@ function parse(source,limit=1400){
   }
   function atom(){
     const open=at,token=tokens[at++];
-    if(token==='('){const v=sum();shut(open);return v}
+    if(token==='('){const v=whole();shut(open);return v}
     if(/^[\d.]/.test(token||'')){const n=Number(token);if(!Number.isFinite(n))throw Error('Bad number '+token.slice(0,24)+' '+where(open));return node('num',n)}
     const name=token?.toLowerCase();
     if(names.has(name)&&tokens[at]!=='(')return node('var',name);
@@ -58,14 +69,14 @@ function parse(source,limit=1400){
     if(tokens[at]!=='(')throw Error('Expected ( after '+name+' '+where(at));
     at++;
     if(tokens[at]===')')throw Error('Wrong arguments for '+name+' '+where(open)+': it takes '+wants(name)+', here it has none');
-    const args=[sum()];
-    while(tokens[at]===','){at++;args.push(sum())}
+    const args=[whole()];
+    while(tokens[at]===','){at++;args.push(whole())}
     shut(open,name,args.length);
     if(!fits(name,args.length))throw Error('Wrong arguments for '+name+' '+where(open)+': it takes '+wants(name)+', here it has '+args.length+' and closes at character '+(found[at-1].index+1));
     if(name==='min'||name==='max')return args.reduce((l,r)=>node(name,l,r));
     return node(name,...args);
   }
-  const tree=sum();
+  const tree=whole();
   if(at!==tokens.length)throw Error('Unexpected '+shown(at)+' '+where(at)+(stray()||(tokens[at]===')'?': one ) too many':'')));
   return tree;
 }

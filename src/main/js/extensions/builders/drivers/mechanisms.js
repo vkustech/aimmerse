@@ -9,14 +9,15 @@ import {rows} from '../../../core/rows.js';
 import kit from './mechanism.cjs';
 import * as voices from './mechanisms.voices.js';
 import {home} from '../../../core/home.js';
+import {reserved} from '../../../core/system.js';
 import {extensionsOf} from '../../../core/extensions.js';
 import {registryOf} from '../../../core/contract.js';
 import {defaults} from '../../../core/entrypoints.js';
 import {guard} from '../../../core/net.js';
-import {creator,retag} from '../../../core/plain.js';
+import {creator,retag,tidy} from '../../../core/plain.js';
 const clean=(s,max=200)=>retag(String(s||''),'<').replace(/\s+/g,' ').trim().slice(0,max);
 // A name in another script leaves nothing here to tell it from the next one: a mark made from the whole name goes with it.
-const slug=s=>{const name=clean(s,80).toLowerCase(),plain=name.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),mark=/(?!\p{Script=Latin})\p{L}/u.test(name)?createHash('sha1').update(name).digest('hex').slice(0,12):'';return [plain,mark].filter(Boolean).join('-')||'thing'};
+const slug=s=>{const name=clean(s,80).toLowerCase(),plain=name.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),mark=/(?!\p{Script=Latin})\p{L}/u.test(name)?createHash('sha1').update(name).digest('hex').slice(0,12):'';const out=[plain,mark].filter(Boolean).join('-')||'thing';return reserved(out)?'thing-'+out:out};
 // Wikipedia is asked through the one line the whole program shares, with its
 // count per minute and its pauses; studies wait behind the pictures on screen.
 // Every answer is kept on disk. Switched off by the owner, it answers nothing.
@@ -24,14 +25,17 @@ function wikipedia(folder,reach=defaults()){
   // The line is the pictures extension's own; it is reached through the host (extensions.js use), never imported.
   // The registry already made for this table holds the owner's drivers: a new one made here would take its place.
   const shared=(registryOf(reach)||extensionsOf(reach)).use('pictures','line');
-  const file=join(folder,'wikipedia.json');let book;try{book=new Map(JSON.parse(fs.readFileSync(file,'utf8')))}catch{book=new Map()}
-  const save=()=>{try{fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(file,JSON.stringify([...book].slice(-400)))}catch{}};
-  return function ask(params,signal,order=1e6){
+  const file=join(folder,'wikipedia.json');const book=new Map(),young=at=>Date.now()-at<30*864e5;
+  // Each answer lies beside the question that was asked, so it goes after thirty days, like the past searches (library.js).
+  try{for(const [url,body,at] of JSON.parse(fs.readFileSync(file,'utf8')))if(young(at))book.set(url,{body,at})}catch{}
+  const save=()=>{try{fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(file,JSON.stringify([...book].filter(([,v])=>young(v.at)).slice(-400).map(([url,{body,at}])=>[url,body,at])))}catch{}};
+  if(fs.existsSync(file))save();
+  return Object.assign(function ask(params,signal,order=1e6){
     if(!reach.on('wikipedia')||!shared)return Promise.resolve(null);
     const url=reach.entry('wikipedia','api')+'?'+new URLSearchParams({format:'json',formatversion:'2',origin:'*',maxlag:'5',...params});
-    if(book.has(url))return Promise.resolve(book.get(url));
-    return shared(url,signal,order).then(body=>{if(body){book.set(url,body);save()}return body});
-  };
+    if(young(book.get(url)?.at))return Promise.resolve(book.get(url).body);
+    return shared(url,signal,order).then(body=>{if(body){book.delete(url);book.set(url,{body,at:Date.now()});save()}return body});
+  },{forget:()=>book.clear()});
 }
 // The article about the thing, as plain text, and its diagrams with authors.
 async function wiki(ask,subject,signal,request='',reach=defaults(),order){
@@ -150,13 +154,15 @@ function studio({models,pictures,render,folder=home('mechanisms'),names={},debug
   }
   function cached(subject){
     const read=f=>{try{const c=JSON.parse(fs.readFileSync(f,'utf8'));return c.approved?credited(c):null}catch{return null}};
-    const exact=read(cacheFile(nameOf(subject)));if(exact)return exact;
-    let best=null,score=0;
+    // The time of its last use is what it is kept by (core/shelves.js).
+    const used=(f,c)=>{try{fs.utimesSync(f,new Date(),new Date())}catch{}return c};
+    const exact=read(cacheFile(nameOf(subject)));if(exact)return used(cacheFile(nameOf(subject)),exact);
+    let best=null,score=0,from;
     for(const f of (()=>{try{return fs.readdirSync(folder).filter(f=>f.endsWith('.json')&&!['wikipedia.json','openverse.json'].includes(f))}catch{return []}})()){
       const c=read(join(folder,f));if(!c)continue;
-      const v=matches(subject,c.subject);if(v>score){score=v;best=c}
+      const v=matches(subject,c.subject);if(v>score){score=v;best=c;from=join(folder,f)}
     }
-    return best;
+    return best&&used(from,best);
   }
   // Several scenes may ask for one machine while it is being built: it is built once, for all of them, and stops only
   // when none of them waits any more.
@@ -204,7 +210,7 @@ function studio({models,pictures,render,folder=home('mechanisms'),names={},debug
       const told=wrong&&(talk.kept?'':'Build: '+brief+'\nYour description:\n'+text+'\n\n')+wrong+'\nCorrect it: reply only with the lines that change.';
       const input=[{type:'text',text:told||'Build: '+brief+(kept.length?'\nThe pictures you were studied from follow.':'')},...(wrong?[]:images(kept))];
       const whole=await builder.ask(input,{signal,talk,text:d=>{out+=d;onText(d,tries)}});if(!out)out=String(whole||'');
-      out=out.replace(/^```\w*\n?|```\s*$/gm,'').trim();if(wrong)out=amend(text,out);
+      out=tidy(out.replace(/^```\w*\n?|```\s*$/gm,'').trim());if(wrong)out=amend(text,out);
       try{out=kit.settle(out)}catch{/* what cannot be read is told by the check */}
       drafts.push(out);return out;
     }
@@ -253,8 +259,14 @@ function studio({models,pictures,render,folder=home('mechanisms'),names={},debug
   }
   const ready=()=>{try{return fs.readdirSync(folder).filter(f=>f.endsWith('.json')&&!['wikipedia.json','openverse.json'].includes(f)).map(f=>{try{const c=JSON.parse(fs.readFileSync(join(folder,f),'utf8'));return c.approved&&c.subject}catch{return null}}).filter(Boolean).slice(0,40)}catch{return []}};
   // Whether two requests name one machine, as make() takes them.
-  const same=(a,b)=>slug(nameOf(a))===slug(nameOf(b));
-  return {make,cached,ready,gather,same,warm(){look.warm();builder.warm();judge.warm()}};
+  // One machine goes under several names while it is built as when it is stored ("burr grinder" is the burr coffee grinder), and
+  // under the same words in another order, joined or apart: "rye handmill", "hand mill for rye".
+  const same=(a,b)=>{
+    const [x,y]=[a,b].map(t=>words(nameOf(t)).filter(w=>!['for','and','with','from'].includes(w))),[p,q]=[x.join(''),y.join('')];
+    return slug(nameOf(a))===slug(nameOf(b))||matches(a,nameOf(b))>0||matches(b,nameOf(a))>0||p.length>0&&p.length===q.length&&x.every(w=>q.includes(w))&&y.every(w=>p.includes(w));
+  };
+  // forget: what is remembered of Wikipedia's answers, when the viewer has emptied the folder.
+  return {make,cached,ready,gather,same,forget(){ask.forget?.()},warm(){look.warm();builder.warm();judge.warm()}};
 }
 export {studio,amend,wiki,wikipedia,slug,creditOf,credited};
 // What this driver is to its extension: its id, its kind and its calls, and that it declares no outside address.

@@ -2,8 +2,8 @@
 // them at once, while the writers get ready, and the stream goes on from them. The last scenes that were seen are kept
 // as words only, for the writers to know what has been told; the page never gets them again.
 import fs from 'node:fs';
-import {dirname} from 'node:path';
-import {known,tongue,written} from './languages.js';
+import {fits,written} from './languages.js';
+import {put} from './system.js';
 const DAYS=7,AHEAD=9,TOLD=3;
 // Words that tie a sentence to the moment it was written.
 // Words that stand by themselves, language by language. "hier" is "here" in German and Dutch, "nu" is a nude in French,
@@ -18,7 +18,6 @@ const words=[
   String.raw`vandaag|gisteren|van(?:ochtend|morgen|middag|avond|nacht)|(?:juist|precies|net) nu|nu (?:is|zijn|staat|ligt|valt|waait|schijnt|gaat|komt|bloeit|bloeien)|op dit moment|deze (?:ochtend|avond|nacht|week|maand|lente|zomer|herfst|winter)|dit (?:weekend|jaar|voorjaar|najaar)`,
   String.raw`dziś|dzisiaj|dzisiejsz\p{L}*|teraz|wczoraj\p{L}*|jutro|jutrzejsz\p{L}*|w tej chwili|(?:w )?tym (?:tygodniu|miesiącu|roku)|(?:w )?ten weekend|tego (?:ranka|wieczoru|tygodnia|miesiąca|roku|lata)|tej (?:nocy|wiosny|jesieni|zimy)`,
   String.raw`bugün\p{L}*|şimdi\p{L}*|şu an(?:da|ki)?|dün(?:kü|den)?|yarın(?:ki|dan|a)?|bu (?:sabah|akşam|gece|hafta sonu|hafta|ay|yıl|sene|ilkbahar|sonbahar|bahar|yaz|güz|kış)(?:ki|nın|nin|ın|in|un|ün)?`,
-  String.raw`сьогодн\p{L}*|зараз|щойно|[ву]чора\p{L}*|цього (?:ранку|вечора|тижня|місяця|року|літа)|цієї (?:ночі|миті|весни|осені|зими)|цими вихідними`,
 ];
 // Korean words take their particles without a space, so only their beginning is a boundary. Chinese and Japanese have
 // none at all: what stands before or after tells 现在 (now) from 出现在 (appears in), 本周 (this week) from 日本周边.
@@ -41,7 +40,7 @@ const complete=s=>!!s.say&&(!!s.done||s.photo===undefined)&&!!(s.photo||s.shape|
 const offersOf=s=>{const left=(s.offers||[]).filter(o=>!/^join\b/i.test(o.means||''));return left.length?left:undefined};
 // A scene is kept in the language it carries, unless its script is another one's. One that carries none is kept only if its
 // sentence tells: brought back to a page of another language it would be foreign there.
-const languageOf=(s,page)=>known(s.language)&&tongue(s.say,s.language)===s.language?s.language:written(s.say,page);
+const languageOf=(s,page)=>fits(s.say,s.language)?s.language:written(s.say,page);
 const pictured=s=>[s.photo?.id,s.versus?.photo?.id].filter(Boolean);
 // seen, ahead: scenes; brief: how a scene is told to the writers; address: where a picture comes from.
 // rest: kept scenes of other languages, as they lie in the file; they stay there until they expire.
@@ -64,9 +63,5 @@ function unpack(raw,{version,language='en',adopt,stored=()=>true,now=Date.now()}
 }
 const read=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))}catch{return null}};
 // Written aside and put in place at once: two instances on one folder may replace each other's list, never tear it.
-let count=0;
-function write(file,data){
-  const part=file+'.'+process.pid+'.'+(++count)+'.part';
-  try{fs.mkdirSync(dirname(file),{recursive:true,mode:0o700});fs.writeFileSync(part,JSON.stringify(data),{mode:0o600});fs.renameSync(part,file)}catch{try{fs.rmSync(part,{force:true})}catch{}}
-}
+function write(file,data){try{put(file,JSON.stringify(data))}catch{}}
 export {pack,unpack,read,write};

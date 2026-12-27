@@ -1,6 +1,6 @@
 // Where a photograph comes from: the article the writer names, the open archive, and what both say about a file: who made
 // it, under what licence, how large it is, and whether it is a view or a sheet.
-import './home.js';
+import {nowhere} from './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gallery,reachable} from './closing.js';
@@ -18,7 +18,7 @@ const world=(articles,known,found=[])=>u=>{
   if(/wikipedia/.test(u.host)&&q.get('titles'))return answer({query:{pages:Object.fromEntries([...titles.filter(t=>articles[t]).map((t,i)=>({pageid:i+1,title:t,extract:t+' is a thing.',images:articles[t].map(n=>({title:'File:'+n}))})),...known.filter(f=>titles.includes(f.title)).map(f=>({imagerepository:'shared',...f}))].map((p,i)=>[i+1,p]))}});
   return answer({});
 };
-const open=(o={reach:reachable()})=>gallery({book:'/dev/null/never.json',count:false,...o}),soon=()=>within(9000);
+const open=(o={reach:reachable()})=>gallery({book:nowhere,count:false,...o}),soon=()=>within(9000);
 
 // First in this file: without a contact nine questions a minute are all there are, and it counts them.
 test('a search that is overloaded does not hold up what needs no search; what is left of a minute is spread for the scenes further on',()=>fetching(u=>u.searchParams.get('generator')?answer({error:{code:'cirrussearch-too-busy-error'}}):world({G:['Korb.jpg'],H:[],I:[],J:[],K:[]},[file('Korb.jpg')])(u),async seen=>{

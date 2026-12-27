@@ -1,4 +1,5 @@
-import './home.js';
+import {nowhere} from './home.js';
+import {links} from './program.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,8 +26,8 @@ test('every Flow on this computer keeps one count, on disk',()=>fetching(()=>ans
     assert.equal(fs.readFileSync(join(dir,'twin.log'),'utf8').trim().split('\n').length,2);
   }finally{counting(null);fs.rmSync(dir,{recursive:true,force:true})}
 }));
-test('the count is kept in the data folder, private, and a link planted in its place is replaced, not followed',()=>fetching(()=>answer({ok:1}),async()=>{
-  gallery({book:'/dev/null/never.json'}).close();
+test('the count is kept in the data folder, private, and a link planted in its place is replaced, not followed',{skip:!links(process.env.AIMMERSE_HOME)&&'this account may make no links'},()=>fetching(()=>answer({ok:1}),async()=>{
+  gallery({book:nowhere}).close();
   const dir=join(process.env.AIMMERSE_HOME,'asked'),log=join(dir,'planted.log'),theirs=join(fs.mkdtempSync(join(tmpdir(),'flow-theirs-')),'diary.txt'),lines=()=>fs.readFileSync(log,'utf8').trim().split('\n').length;
   try{
     fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(theirs,'p '+(Date.now()+60000)+'\nmine\n');const was=fs.readFileSync(theirs,'utf8');fs.symlinkSync(theirs,log);
@@ -42,7 +43,7 @@ test('the count is kept in the data folder, private, and a link planted in its p
 test('a naturalist\'s photograph only for the very creature asked for',()=>fetching(()=>answer({results:[
   {taxon:{preferred_common_name:'Painted Oil-digger-Cuckoo',name:'Oil cuckoo'},uri:'https://www.inaturalist.org/observations/1',photos:[{url:'https://inaturalist-open-data.s3.amazonaws.com/photos/1/square.jpg',license_code:'cc-by',attribution:'(c) A'}]},
   {taxon:{preferred_common_name:'Snowy Owl',name:'Bubo scandiacus'},uri:'https://www.inaturalist.org/observations/2',photos:[{url:'https://inaturalist-open-data.s3.amazonaws.com/photos/2/square.jpg',license_code:'cc-by',attribution:'(c) B'}]}]}),async()=>{
-  const g=gallery({book:'/dev/null/never.json',count:false});
+  const g=gallery({book:nowhere,count:false});
   try{assert.deepEqual(await g.house('nature','oil paint'),[]);assert.deepEqual((await g.house('nature','snowy owls')).map(p=>p.title),['Snowy Owl'])}finally{g.close()}
 }));
 test('where questions are counted, one asked twice is asked once, and whoever wants it sooner moves it forward',()=>fetching(async u=>{await new Promise(r=>setTimeout(r,20));return answer({at:u})},async seen=>{
@@ -71,7 +72,7 @@ test('of photographs that fit equally well the clearly larger comes first; one t
   if(/openverse/.test(u))return answer({results:[shot('a','Red fox in snow',1400,900),shot('b','Red fox at dawn',4000,3000),shot('c','A fox',6000,4000),shot('d','Red fox resting',1500,950)]});
   return answer({});
 },async()=>{
-  const g=gallery({book:'/dev/null/never.json',count:false});
+  const g=gallery({book:nowhere,count:false});
   try{
     const list=await g.search('red fox',AbortSignal.timeout(9000),1);
     assert.deepEqual(list.map(p=>p.id),['b','a','d','c'],'b is larger than a and d and fits as well; c is the largest but names only the fox');
@@ -85,7 +86,7 @@ test('a copy whose original size is unknown is asked for large first, and smalle
   if(/1280px-Fox/.test(u))return new Response(Buffer.from([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,17,8,0x02,0xd0,0x05,0x00,3,0,0,0,0,0,0,0,0,0,0]),{status:200,headers:{'content-type':'image/jpeg'}});
   return answer({});
 },async seen=>{
-  const g=gallery({book:'/dev/null/never.json',count:false});
+  const g=gallery({book:nowhere,count:false});
   try{
     const [p]=await g.album('Fox',AbortSignal.timeout(9000),1);
     assert.match(p.url,/\/1920px-Fox\.jpg$/);assert.equal(g.share(p).less,undefined);
@@ -106,7 +107,7 @@ function editions({width=368,own={ru:{width:2000,height:1474}}}={}){
 }
 const asked=seen=>seen.map(([u])=>new URL(u)).filter(u=>u.searchParams.get('prop')==='pageimages').map(u=>u.host.split('.')[0]);
 test('a small copy of a work is replaced by a larger one of another edition, credited there, and asked for once',()=>fetching(editions(),async seen=>{
-  const g=gallery({book:'/dev/null/never.json',reach:reachable('https://example.org/flow'),count:false});
+  const g=gallery({book:nowhere,reach:reachable('https://example.org/flow'),count:false});
   try{
     const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'en');
     assert.equal(a.image.url,'https://upload.wikimedia.org/wikipedia/ru/d/dd/The_Persistence_of_Memory.jpg');assert.equal(a.image.w,2000);
@@ -118,7 +119,7 @@ test('a small copy of a work is replaced by a larger one of another edition, cre
 }));
 test('editions without a larger copy change nothing, at most three are asked, the viewer\'s own first; a large copy asks none',async()=>{
   await fetching(editions({own:{de:{width:400,height:300},it:{width:3000,height:2200}}}),async seen=>{
-    const g=gallery({book:'/dev/null/never.json',reach:reachable('https://example.org/flow'),count:false});
+    const g=gallery({book:nowhere,reach:reachable('https://example.org/flow'),count:false});
     try{
       const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'es');
       assert.match(a.image.url,/wikipedia\/en\//,'no image, or a smaller one, changes nothing');assert.equal(a.image.href,undefined);
@@ -126,7 +127,7 @@ test('editions without a larger copy change nothing, at most three are asked, th
     }finally{g.close()}
   });
   await fetching(editions({width:1800}),async seen=>{
-    const g=gallery({book:'/dev/null/never.json',reach:reachable('https://example.org/flow'),count:false});
+    const g=gallery({book:nowhere,reach:reachable('https://example.org/flow'),count:false});
     try{
       const a=await g.work('The Persistence of Memory\tSalvador Dalí',AbortSignal.timeout(9000),1,'ru');
       assert.match(a.image.url,/wikipedia\/en\//);assert.ok(!seen.some(([u])=>/langlinks|pageimages&/.test(u)||!/en\.wikipedia/.test(u)),'a large copy asks no other edition: '+seen.map(([u])=>u).join(' '));
@@ -139,7 +140,7 @@ test('when the library rests, the encyclopedia shows its articles',()=>fetching(
   if(/pageimages/.test(u))return answer({query:{pages:{1:{index:1,title:'Snowflake',pageimage:'Snowflake_(lumehelves).jpg',original:{source:'https://upload.wikimedia.org/a/b/Snowflake.jpg',width:1400,height:1000}},2:{index:2,title:'Map of snow',pageimage:'Snow_map.jpg',original:{source:'https://upload.wikimedia.org/a/b/Map.jpg',width:1400,height:1000}},3:{index:3,title:'Elsewhere',pageimage:'x.jpg',original:{source:'https://evil.example/x.jpg',width:1400,height:1000}}}}});
   return answer({results:[]});
 },async seen=>{
-  const g=gallery({book:'/dev/null/never.json',reach:reachable('https://example.org/flow'),count:false});
+  const g=gallery({book:nowhere,reach:reachable('https://example.org/flow'),count:false});
   try{const list=await g.search('snow crystal',AbortSignal.timeout(9000),1);assert.deepEqual(list.map(p=>p.title),['Snowflake: Snowflake (lumehelves)']);assert.ok(seen.filter(([u])=>/wiki/.test(u)).every(([,o])=>/example\.org\/flow/.test(o.headers['User-Agent'])),'the contact is named when the owner gave one');assert.ok(seen.filter(([u])=>!/wiki/.test(u)).every(([,o])=>!/example\.org/.test(o.headers['User-Agent']||'')),'and only to Wikimedia')}finally{g.close()}
 }));
 test('photographs found before are remembered by their titles',()=>{
@@ -168,7 +169,7 @@ test('open museums are asked side by side, and one that fails costs nothing',()=
   if(/vam\.ac\.uk/.test(u))return answer({records:[{_primaryTitle:'Abstract composition',_primaryMaker:{name:'Kandinsky, Wassily'},_primaryDate:'1925',systemNumber:'O1',_images:{_iiif_image_base_url:'https://framemark.vam.ac.uk/collections/2006AB1/'}}]});
   return answer({});
 },async()=>{
-  const g=gallery({book:'/dev/null/never.json',count:false});
+  const g=gallery({book:nowhere,count:false});
   try{
     const list=await g.house('museum','Kandinsky');
     assert.deepEqual(list.map(p=>[new URL(p.url).host,p.license]),[['api.smk.dk','public domain'],['framemark.vam.ac.uk','© V&A, non-commercial']]);
@@ -194,13 +195,13 @@ test('A close look is cut from the largest copy the archive makes, and falls bac
   const jpeg=(w,h)=>new Response(Buffer.from([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,17,8,h>>8,h&255,w>>8,w&255,3,0,0,0,0,0,0,0,0,0,0]),{status:200,headers:{'content-type':'image/jpeg'}});
   return /3840px-Big/.test(u)?jpeg(3840,2580):/1920px-/.test(u)?jpeg(1920,1290):new Response('no such size',{status:400});
 },async()=>{
-  const g=gallery({book:'/dev/null/never.json',count:false}),of=n=>g.adopt({id:'sharp'+n,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/'+n+'.jpg/1920px-'+n+'.jpg'});
+  const g=gallery({book:nowhere,count:false}),of=n=>g.adopt({id:'sharp'+n,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/'+n+'.jpg/1920px-'+n+'.jpg'});
   try{assert.deepEqual(await g.sharp(of('Big'+process.pid)),{w:3840,h:2580});assert.deepEqual(await g.sharp(of('Small'+process.pid)),{w:1920,h:1290});assert.equal(await g.sharp('unknown1'),null)}finally{g.close()}
 }));
 test('of a NASA picture the copy that is really there is fetched, and one that is too small is left out',()=>fetching(()=>{
   const of=(id,...copies)=>({data:[{title:id,nasa_id:id,center:'JPL'}],links:copies.map(([kind,w,h,size=9e5])=>({href:'https://images-assets.nasa.gov/image/'+id+'/'+id+'~'+kind+'.jpg',rel:kind==='thumb'?'preview':'canonical',width:w,height:h,size}))});
   return answer({collection:{items:[of('Rings',['thumb',640,400],['orig',2800,1700]),of('Small',['thumb',451,447],['orig',451,447]),of('Vast',['thumb',640,400],['large',1920,1200],['orig',12000,8000,4e7]),{data:[{title:'Old',nasa_id:'Old'}],links:[{rel:'preview',href:'https://images-assets.nasa.gov/image/Old/Old~thumb.jpg'}]}]}});
 },async()=>{
-  const g=gallery({book:'/dev/null/never.json',count:false});
+  const g=gallery({book:nowhere,count:false});
   try{assert.deepEqual((await g.house('nasa','rings')).map(p=>p.url.split('/').at(-1)),['Rings~orig.jpg','Vast~large.jpg','Old~large.jpg'])}finally{g.close()}
 }));

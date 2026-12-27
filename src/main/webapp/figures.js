@@ -89,6 +89,14 @@ const Figures=(()=>{
   let pen;
   const wide=(text,size,weight=500)=>{pen??=new OffscreenCanvas(8,8).getContext('2d');pen.font=weight+' '+size+'px '+getComputedStyle(document.body).fontFamily;return pen.measureText(text).width};
 
+  // Names along an axis, in their order, each with the room it takes (lo..hi): the first and the last stay, one between
+  // them only where it is clear of its neighbours. The two ends are given first: on the page, where the figure may stand
+  // smaller than it was laid out while its names keep their size, they take their places and the others (free) give way.
+  function apart(list,gap){
+    const ends=list.length>1?[list[0],list.at(-1)]:list;for(const t of ends)t.end=true;if(list.length<3)return ends;
+    const last=ends[1],out=[list[0]];for(const t of list.slice(1,-1))if(t.lo>=out.at(-1).hi+gap&&t.hi<=last.lo-gap)out.push(t);
+    return [...ends,...out.slice(1)];
+  }
   // px: how many units one page pixel takes.
   function layout(f,{form,path=[],w,h,px,say,show,own:lead}){
     // What the numbers are of stands over the figure, once, and has its line there; in a ring it stands in the middle.
@@ -186,9 +194,14 @@ const Figures=(()=>{
       const xs=f.series.flatMap(s=>s.points.map(p=>p[0])),ys=f.series.flatMap(s=>s.points.map(p=>p[1])),a=Math.min(...xs),b=Math.max(...xs),top=Math.max(...ys),bottom=Math.min(...ys),from=bottom>=0&&bottom<top*.62?0:bottom;
       const ends=f.series.length>1?Math.min(w*.26,Math.max(...f.series.map(s=>wide(s.name,14,600)))*px+14*px):8*px,st=nice((top-from)||1,4),lo=Math.floor(from/st)*st,hi=Math.ceil(top/st)*st,left=Math.max(wide(show(hi),13),wide(show(lo),13))*px+12*px,x0=-w/2+left,x1=w/2-ends,yy0=-h/2+24*px,yy1=h/2-10*px;
       const X=v=>x0+(v-a)/((b-a)||1)*(x1-x0),Y=v=>yy0+(v-lo)/((hi-lo)||1)*(yy1-yy0);
-      for(let v=lo;v<=hi+st*.01;v+=st){mark(LINE,[x0,Y(v),x1,Y(v),.5*px],rgb('#8a8880'),null,{alpha:.42,quiet:true,weight:.02});text(show(v),x0-8*px,Y(v),{size:13,dim:true,ax:-1})}
+      const steps=[];for(let v=lo;v<=hi+st*.01;v+=st){mark(LINE,[x0,Y(v),x1,Y(v),.5*px],rgb('#8a8880'),null,{alpha:.42,quiet:true,weight:.02});steps.push({v,lo:Y(v)-7.5*px,hi:Y(v)+7.5*px})}
+      for(const {v,end} of apart(steps,2*px))text(show(v),x0-8*px,Y(v),{size:13,dim:true,ax:-1,free:!end});
       const ticks=[...new Set([a,...Array.from({length:3},(_,i)=>{const t=a+(b-a)*(i+1)/4;return xs.reduce((p,q)=>Math.abs(q-t)<Math.abs(p-t)?q:p)}),b])];
-      for(const t of ticks)text(String(f.years===false?show(t):t),X(t),yy0-8*px,{size:13,dim:true,ay:0,ax:t===a?0:t===b?-1:-.5,free:t!==a&&t!==b});
+      const named=ticks.sort((p,q)=>p-q).map(t=>{const s=String(f.years===false?show(t):t),W=wide(s,13)*px;return {t,s,W,ax:a===b?-.5:t===a?0:t===b?-1:-.5}});
+      // Where even the first and the last have no room side by side, each stands under its own end, half outside.
+      if(named.length>1&&named[0].W+named.at(-1).W+8*px>x1-x0)for(const q of named)q.ax=-.5;
+      for(const q of named){q.lo=X(q.t)+q.ax*q.W;q.hi=q.lo+q.W}
+      for(const q of apart(named,8*px))text(q.s,X(q.t),yy0-8*px,{size:13,dim:true,ay:0,ax:q.ax,free:!q.end});
       const tags=[];
       for(const [n,s] of f.series.entries()){
         const c=rgb(hues[n]||grey);
@@ -206,7 +219,8 @@ const Figures=(()=>{
     }
     if(form==='scatter'){
       const xs=still?top.xs:f.points.map(p=>p.x),ys=still?top.ys:f.points.map(p=>p.y),pad=(l,r)=>[l-(r-l)*.06,r+(r-l)*.06],[a,b]=pad(Math.min(...xs),Math.max(...xs)),[c,d]=pad(Math.min(...ys),Math.max(...ys)),left=64*px,x0=-w/2+left,y0=-h/2+50*px,x1=w/2-10*px,y1=h/2-24*px,X=v=>x0+(v-a)/((b-a)||1)*(x1-x0),Y=v=>y0+(v-c)/((d-c)||1)*(y1-y0),big=still?top.size:Math.max(...f.points.map(p=>p.size||0));
-      for(const [s,e,at,vertical] of [[a,b,X,false],[c,d,Y,true]]){const st=nice((e-s)||1,4);for(let v=Math.ceil(s/st)*st+0;v<=e;v=Math.round((v+st)/st)*st+0){vertical?mark(LINE,[x0,at(v),x1,at(v),.5*px],rgb('#8a8880'),null,{alpha:.36,quiet:true,weight:.02}):0;vertical?text(show(v,''),x0-8*px,at(v),{size:13,dim:true,ax:-1}):text(show(v,''),at(v),y0-8*px,{size:13,dim:true,ay:0})}}
+      for(const [s,e,at,vertical] of [[a,b,X,false],[c,d,Y,true]]){const st=nice((e-s)||1,4),steps=[];for(let v=Math.ceil(s/st)*st+0;v<=e;v=Math.round((v+st)/st)*st+0){const t=show(v,''),W=vertical?15*px:wide(t,13)*px;steps.push({v,t,lo:at(v)-W/2,hi:at(v)+W/2});if(vertical)mark(LINE,[x0,at(v),x1,at(v),.5*px],rgb('#8a8880'),null,{alpha:.36,quiet:true,weight:.02})}
+        for(const {v,t,end} of apart(steps,vertical?2*px:8*px))vertical?text(t,x0-8*px,at(v),{size:13,dim:true,ax:-1,free:!end}):text(t,at(v),y0-8*px,{size:13,dim:true,ay:0,free:!end})}
       text(f.y,x0,y1+20*px,{size:14,ax:0,dim:true});text(f.x,x1,-h/2+9*px,{size:14,ax:-1,dim:true});
       for(const p of [...f.points].sort((q,r)=>(r.size||0)-(q.size||0))){const r=(big?5+15*Math.sqrt((p.size||0)/big):6)*px,k=mark(DISC,[X(p.x),Y(p.y),r],rgb(hues[0]),{name:p.n,dot:true,rows:[[f.x,show(p.x,'')],[f.y,show(p.y,'')],...(p.size?[[f.sizeName||'',show(p.size,'')]]:[])]},{weight:2});text(p.n,X(p.x)+r+6*px,Y(p.y),{size:13,ax:0,mark:k,free:true})}
     }

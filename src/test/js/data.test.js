@@ -1,4 +1,4 @@
-import './home.js';
+import {nowhere} from './home.js';
 import test,{afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -136,7 +136,6 @@ test('a right figure stays right whatever language names its scale: every word o
     zh:[['千人',1e3],['万美元',1e4],['百万美元',1e6],['亿美元',1e8],['十亿美元',1e9],['万亿美元',1e12],['国内生产总值（亿美元）',1e8]],
     ja:[['千人',1e3],['万ドル',1e4],['百万ドル',1e6],['億ドル',1e8],['十億ドル',1e9],['兆ドル',1e12]],
     ko:[['천 명',1e3],['만 달러',1e4],['백만 달러',1e6],['억 달러',1e8],['십억 달러',1e9],['조 달러',1e12]],
-    uk:[['тис. доларів',1e3],['мільйони доларів',1e6],['мільярди доларів',1e9],['млрд доларів',1e9],['трильйони доларів',1e12]],
     ru:[['тысячи долларов',1e3],['тыс. долларов',1e3],['миллионы долларов',1e6],['миллиарды долларов',1e9],['млрд долларов',1e9],['в миллиардах долларов',1e9],['триллионы долларов',1e12]]};
   assert.deepEqual(Object.keys(units).sort(),Object.keys(scaleTable).sort());
   for(const [language,list] of Object.entries(units))await t.test(language,()=>{for(const [unit,by] of list)same(unit,language,by)});
@@ -242,7 +241,7 @@ test('the owner\'s contact goes to Wikidata as to the pictures\' Wikimedia, and 
   // Nine questions of this minute were asked by the pictures, or by another instance.
   const run=async reach=>{
     const count=fs.mkdtempSync(path.join(os.tmpdir(),'flow-count-')),book=path.join(count,'wikimedia.log');fs.writeFileSync(book,('t '+Date.now()+'\n').repeat(9));
-    const g=gallery({book:'/dev/null/never.json',count,reach});try{return [await find('height',{things:['Tall Tower'],reach,wait:1500,...fresh()}).then(t=>t.rows,e=>e.message),fs.readFileSync(book,'utf8').trim().split('\n').length]}finally{g.close()}
+    const g=gallery({book:nowhere,count,reach});try{return [await find('height',{things:['Tall Tower'],reach,wait:1500,...fresh()}).then(t=>t.rows,e=>e.message),fs.readFileSync(book,'utf8').trim().split('\n').length]}finally{g.close()}
   };
   try{
     assert.deepEqual(await run(reachable()),[[['Tall Tower',828]],10],'it is written into the same count');assert.deepEqual(seen,[clientName({contact:true},'tests@example.org')]);

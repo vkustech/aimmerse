@@ -1,4 +1,4 @@
-import './home.js';
+import {nowhere} from './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import {quick} from './clock.js';
 const jpeg=(w,h,pad=0)=>Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,17,8,h>>8,h&255,w>>8,w&255,3,0,0,0,0,0,0,0,0,0,0]),Buffer.alloc(pad)]);
 const picture=(w,h,{pad=0,status=200,head={}}={})=>new Response(jpeg(w,h,pad),{status,headers:{'content-type':'image/jpeg',...head}}),json=b=>new Response(JSON.stringify(b),{headers:{'content-type':'application/json'}});
 async function fetching(reply,run){const real=globalThis.fetch,seen=[];globalThis.fetch=async(u,o)=>{u=String(u);seen.push(u);return reply(u,o)||new Response('none',{status:404})};try{return await run(seen)}finally{globalThis.fetch=real}}
-const opened=o=>gallery({book:'/dev/null/never.json',count:false,...o});let n=0;const fresh=()=>'t'+process.pid+'n'+n++;
+const opened=o=>gallery({book:nowhere,count:false,...o});let n=0;const fresh=()=>'t'+process.pid+'n'+n++;
 
 test('an image service is asked for the part itself, at the wanted size and never above its real pixels',()=>{
   const base=serviceOf('https://framemark.vam.ac.uk/collections/2016JR4703/full/!1920,1920/0/default.jpg');assert.equal(base,'https://framemark.vam.ac.uk/collections/2016JR4703');

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {start} from './closing.js';
 import {unanswered} from './shut.js';
@@ -57,6 +57,23 @@ test('off adds nothing, tells nothing and empties nothing; the owner\'s no is fo
   const before=fs.readFileSync(file,'utf8'),no=keeper({file,allowed:false});assert.equal(no.feed('Oats','typed'),false);no.clear();no.remember(false);assert.equal(no.told(),undefined);assert.deepEqual(no.shown(),{allowed:false,on:false,subjects:[]});assert.equal(fs.readFileSync(file,'utf8'),before);
   const fresh=keeper({file,fresh:true});assert.equal(fresh.told(),undefined);fresh.feed('Oats','typed');fresh.remember(false);assert.deepEqual(names(fresh),['Oats']);assert.equal(fs.readFileSync(file,'utf8'),before);
   fresh.clear();assert.deepEqual(lies(file),{on:true,subjects:[]},'what the viewer wants forgotten is forgotten everywhere');
+});
+test('a --fresh run of a viewer who has switched remembering off gathers and tells nothing',t=>{
+  const file=path.join(folder(t),'interests.json');keeper({file}).remember(false);const k=keeper({file,fresh:true});k.feed('Rye','typed');
+  assert.deepEqual(k.shown(),{allowed:true,on:false,subjects:[]});assert.equal(k.told(),undefined);k.remember(true);k.feed('Rye','typed');assert.deepEqual(k.told(),['Rye'],'until they switch it on');assert.equal(lies(file).on,false,'for this run only');
+});
+test('a name written with a dot is a subject, a file or a site is not',()=>{
+  for(const good of ['Node.js','Vue.js','St.Petersburg','Mt.Fuji','history of Node.js'])assert.equal(plain(good),good);
+  for(const bad of ['main.js','App.js','node.js.org','src/node.js','Example.org','St.Petersburg.pdf','report.Final.txt'])assert.equal(plain(bad),undefined,bad);
+});
+test('the lock of a run that has crashed costs no change, however young it is; one that somebody else has just made is left alone',t=>{
+  const file=path.join(folder(t),'interests.json'),lock=file+'.lock',gone=spawnSync(process.execPath,['-e','']).pid;
+  fs.writeFileSync(lock,String(gone));const k=keeper({file});k.feed('Rye','typed');k.close();assert.deepEqual(lies(file).subjects.map(s=>s.subject),['Rye']);
+  fs.writeFileSync(lock,String(process.ppid));const held=keeper({file});held.feed('Oats','typed');assert.ok(fs.existsSync(lock),'one of a process that lives');fs.rmSync(lock);
+  // Two find the same old lock; the other one has cleared it and made its own by the time this one takes it away.
+  fs.writeFileSync(lock,'');const old=new Date(Date.now()-9000);fs.utimesSync(lock,old,old);const read=fs.readFileSync;let swapped=false;
+  t.mock.method(fs,'readFileSync',(f,...a)=>{const said=read(f,...a);if(f===lock&&!swapped){swapped=true;fs.writeFileSync(lock+'.new',String(process.ppid));fs.renameSync(lock+'.new',lock)}return said});
+  const late=keeper({file});late.feed('Wheat','typed');assert.ok(swapped);assert.equal(read(lock,'utf8'),String(process.ppid),'the new lock stands');assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(),['interests.json','interests.json.lock']);fs.rmSync(lock);late.close();held.close();
 });
 test('a forgotten subject does not come back by being looked at, only by the viewer\'s own word',t=>{
   const k=keeper({file:path.join(folder(t),'interests.json')});k.feed('Rye','typed');k.feed('Oats','typed');
@@ -121,11 +138,35 @@ test('both writers hear the strongest, and nothing when there is nothing; the jo
   const none=studio({hand:answers({}),mind:five}),d=none.open({interests:recorder()});d.connect('en');await tick(30);assert.ok(none.log.length&&none.log.every(a=>!('viewerInterests' in Object(a.said))));d.close();
 });
 
-test('the subject the writer names for the whole question is kept, the first scene\'s focus only without one',async()=>{
+test('the subject the writer names for the whole question is kept, the first scene\'s focus only where no line said what they want',async()=>{
   let subject;const interests=recorder(),s=studio({hand:async(q,send)=>send((q.viewerSays?JSON.stringify({wants:'Explain how a wristwatch keeps time, and not only how its hands move.',see:'wristwatch',...(subject?{subject}:{})})+'\n':'')+row({focus:'Balance wheel'})),mind:five}),c=s.open({interests});c.connect('en');
   subject='wristwatch';await c.say('how does a wristwatch keep time');await tick(20);assert.deepEqual(interests.fed.pop(),['wristwatch','typed']);
-  for(subject of [undefined,'https://a.example/x','a whole long sentence of nine words is no subject']){await c.say('how does a wristwatch keep time');await tick(20);assert.deepEqual(interests.fed.pop(),['Balance wheel','typed'],String(subject))}
+  for(subject of ['https://a.example/x','a whole long sentence of nine words is no subject',undefined]){await c.say('how does a wristwatch keep time');await tick(20);assert.deepEqual(interests.fed,[],String(subject))}
   c.close();
+  const old=studio({hand:answers({focus:'Balance wheel'}),mind:five}),d=old.open({interests});d.connect('en');await d.say('how does a wristwatch keep time');await tick(20);d.close();assert.deepEqual(interests.fed,[['Balance wheel','typed']],'a writer that sends no such line');
+});
+test('where the writer leaves the subject out nothing of that turn is learned, by any act, until another subject begins',()=>clocked(async pass=>{
+  const map={at:[38.7,-9.1],span:20},dial={name:'Hours',min:1,max:8,step:1,at:2,ask:'how long'},offers=[['Rest','how to rest']],line='why does my migraine come back every week',wants=(o={})=>JSON.stringify({wants:'Help with it.',...o})+'\n';
+  const paths={
+    line:async()=>{},zoom:(c,x)=>c.act({kind:'into',id:x.id}),mark:(c,x)=>c.act({kind:'marked',id:x.id,what:'aura'}),dial:async(c,x)=>{await c.act({kind:'set',id:x.id,index:4});await tick(20);await c.act({kind:'into',id:x.id})},
+    offer:async(c,x)=>{await c.act({kind:'offer',id:x.id,index:0});await tick(20);const y=c.snapshot().steps.findLast(s=>s.focus==='A quiet room');assert.ok(y);c.air(y.id);await c.act({kind:'into',id:y.id})},
+    hold:async(c,x)=>{pass(1000*(stands(x)*1.5+20));c.air(c.snapshot().steps.find(s=>s.id>x.id).id)},
+    'close view':async(c,x)=>{assert.equal(await c.look(x.id,[.5,.5],undefined,true,[.3,.3,.3,.3]),'detail');await tick(20);const y=c.snapshot().steps.at(-1);c.air(y.id);await c.act({kind:'into',id:y.id})},
+  };
+  for(const merged of [false,true])for(const [name,act] of Object.entries(paths)){
+    const view=name==='close view',photo={id:'dinner',url:'https://x.example/d.jpg',title:'D',author:'A',license:'CC0'},interests=recorder(),first={focus:'Dinner tonight',...(view?{see:'dinner'}:{map}),dial,offers};
+    const s=studio({async hand(q,send){if(/quicksort/.test(q.viewerSays))send(wants({subject:'quicksort'})+row({focus:'Sorting',map}));else if(q.viewerSays)send(merged?row({...first,wants:'Help with it.'}):wants()+row(first));else if(q.viewerPressed||q.viewerSet||q.viewerZoomsInto)send(row({focus:'A quiet room',map}))},
+      async mind(q,send){if(q.viewerSays)send(row({focus:'Migraine diary',map}))},async eye(q,send){send('{"pick":1,"core":[500,500],"true":"unclear"}\n')},async closer(q,send){send('{"box":[300,300,300,300],"name":"Plate","say":"A plate of rice."}\n')}},
+      {search:async()=>[photo],file:async()=>import.meta.filename,share:({url,...rest})=>rest,address:id=>({id,url:photo.url}),size:()=>({w:4000,h:3000})}),c=s.open({interests,reserve:20});
+    c.connect('en',{quiet:true});await c.say(line);const on=()=>c.snapshot().steps.find(x=>x.focus==='Dinner tonight');for(let t=0;t<200&&!(on()&&(!view||on().photo));t++)await tick(5);await tick(10);
+    c.air(on().id);await act(c,on());await tick(20);assert.deepEqual(interests.fed,[],name);
+    await c.say('how does quicksort work');await tick(20);assert.deepEqual(interests.fed,[['quicksort','typed']],name+': another subject');c.close();
+  }
+}));
+test('a scene that a dial fills anew with such an answer is theirs from then on, though it began as another subject',async()=>{
+  const map={at:[38.7,-9.1],span:20},interests=recorder(),s=studio({async hand(q,send){if(q.viewerSays)send('{"wants":"x","subject":"walking"}\n'+row({focus:'Walking',map,dial:{name:'Weight',min:40,max:90,step:1,at:60,ask:'for which weight'}}));if(q.viewerSet)send('{"wants":"x"}\n'+row({inPlace:true,focus:'Losing weight',say:'Eighty steps a minute at first.'}))},async mind(){}}),c=s.open({interests});
+  c.connect('en',{quiet:true});await c.say('walking');await tick(20);const {id}=c.snapshot().steps.at(-1);c.air(id);await c.act({kind:'set',id,index:80});await tick(30);interests.fed.length=0;
+  assert.equal(c.snapshot().steps.find(x=>x.id===id).focus,'Losing weight');await c.act({kind:'into',id});c.close();assert.deepEqual(interests.fed,[]);
 });
 test('after three scenes near what they like the stream writer is told to leave, for a dozen scenes; a typed line ends the count',async()=>{
   const map={at:[38.7,-9.1],span:20},s=studio({hand:answers({map}),mind:async(q,send)=>{send(Array.from({length:q.writeNext},()=>row({map})).join(''))}}),c=s.open({interests:recorder(['Falconry','Rye'])});

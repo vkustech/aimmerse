@@ -1,4 +1,5 @@
-import './home.js';
+import {nowhere} from './home.js';
+import {program} from './program.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -58,7 +59,7 @@ test('A mechanism is studied behind the pictures of the scenes, and a scene that
   const orders=[],shop=workshop({models:{role:()=>({ask:async()=>'{}',warm(){}})},pictures:{search:async(q,s,order)=>{orders.push(order);return []}},ask:async()=>null,folder:fs.mkdtempSync(path.join(os.tmpdir(),'flow-shop-'))});
   await shop.gather('sextant',AbortSignal.timeout(2000));assert.ok(orders.length&&orders.every(o=>o>=1e6),orders.join());
   const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(String(u).at(-1));await tick(15);return new Response('{}',{headers:{'content-type':'application/json'}})};
-  const g=gallery({book:'/dev/null/never.json',count:false});
+  const g=gallery({book:nowhere,count:false});
   try{
     g.passed(5);const ask=service('Passed',0),of=k=>'https://a.example/'+k;
     await Promise.all([ask(of(0),undefined,9),ask(of(3),undefined,3),ask(of(6),undefined,6),ask(of(5),undefined,5),ask(of(8),undefined,-1)]);
@@ -140,7 +141,7 @@ test('A looser match waits for Eye as before; a picture Eye refuses is taken bac
 });
 test('For a scene near the screen whose motion is the point the question about films goes first, and may take the last of a minute',async()=>{
   const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(new URL(u).searchParams.get('k'));return new Response('{}',{headers:{'content-type':'application/json'}})};
-  const g=gallery({book:'/dev/null/never.json',count:false}),stop=new AbortController();
+  const g=gallery({book:nowhere,count:false}),stop=new AbortController();
   try{
     const ask=service('Films',0,undefined,()=>6,{shared:true}),of=(k,order,more='')=>ask('https://a.example/?generator=search&k='+k+more,stop.signal,order).catch(()=>{}),film='&prop=videoinfo';
     g.passed(4,[5,7],[7]);for(let i=0;i<4;i++)of('now'+i,4);await tick(60);assert.equal(seen.length,4);
@@ -150,7 +151,7 @@ test('For a scene near the screen whose motion is the point the question about f
 });
 test('While the question about films waits out the rest of the archive\'s search, the last question of the minute is left for it',async()=>{
   const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{const k=new URL(u).searchParams.get('k');seen.push(k);return new Response(k==='busy'?'{"error":{"code":"cirrussearch-too-busy-error"}}':'{}',{headers:{'content-type':'application/json'}})};
-  const g=gallery({book:'/dev/null/never.json',count:false}),stop=new AbortController();
+  const g=gallery({book:nowhere,count:false}),stop=new AbortController();
   try{
     const ask=service('Left',0,undefined,()=>4,{shared:true}),of=(k,order,more='')=>ask('https://a.example/?k='+k+more,stop.signal,order).catch(()=>{});
     g.passed(4,[5,7],[7]);of('busy',4,'&generator=search');await tick(20);of('film',7,'&generator=search&prop=videoinfo');for(let i=0;i<4;i++)of('now'+i,4);await tick(80);
@@ -159,7 +160,7 @@ test('While the question about films waits out the rest of the archive\'s search
 });
 test('Of a minute\'s questions the last three are kept for the scenes on and next to the screen',async()=>{
   const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(new URL(u).pathname.slice(1));return new Response('{}',{headers:{'content-type':'application/json'}})};
-  const g=gallery({book:'/dev/null/never.json',count:false}),stop=new AbortController();
+  const g=gallery({book:nowhere,count:false}),stop=new AbortController();
   try{
     g.passed(4,[5,7]);const ask=service('Kept',0,undefined,()=>6,{shared:true}),of=(k,order)=>ask('https://a.example/'+k,stop.signal,order).catch(()=>{});
     for(let i=0;i<4;i++)of('far'+i,20+i);of('study',1e6);await tick(80);
@@ -176,7 +177,7 @@ test('When no file of a search can be fetched, the next source is asked before a
   const c=s.open({});c.connect('en');await tick(10);c.say('a fox');await tick(60);const step=c.snapshot().steps.find(x=>x.see==='fox');c.close();
   assert.deepEqual(asked,[['fox',['down1']]]);assert.equal(step.photo.id,'up1');assert.equal(s.of('shape').length,0,'nobody sculpts');assert.equal(s.of('eye').length,1,'and Eye is not asked about nothing');
   const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(new URL(u).hostname);return new Response('{}',{headers:{'content-type':'application/json'}})};
-  const g=gallery({book:'/dev/null/never.json',count:false});
+  const g=gallery({book:nowhere,count:false});
   try{await g.next('red fox',[{id:'x',url:'https://api.openverse.org/v1/images/x/thumb/'}],AbortSignal.timeout(5000),1);assert.ok(seen.length&&!seen.includes('api.openverse.org'),seen.join())}finally{g.close();globalThis.fetch=real}
 });
 test('Mind starts while Hand is still looking things up, told what Hand has written so far, and never repeats what Hand writes then',async()=>{
@@ -212,10 +213,10 @@ test('Mind still starts at once when Hand is done sooner, once; and a new line s
   d.connect('en');await tick(5);d.say('one');await tick(70);d.say('two');await tick(10);
   assert.ok(long.of('hand').find(a=>a.said.viewerSays==='one').cut,'Hand');assert.ok(long.of('mind').find(a=>a.said.viewerSays==='one').cut,'Mind');d.close();
 });
-test('The Codex writer primes one conversation, not two, when the first question comes before it is ready',{skip:process.platform==='win32'},async()=>{
+test('The Codex writer primes one conversation, not two, when the first question comes before it is ready',async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'flow-codex-')),cli=path.join(dir,'codex'),told=path.join(dir,'told');
   // A stand-in for the app-server: a question takes 400 ms.
-  const script=path.join(dir,'server.cjs');fs.writeFileSync(cli,'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'"\n',{mode:0o755});
+  const script=path.join(dir,'server.cjs');program(cli,script);
   fs.writeFileSync(script,`const fs=require('node:fs'),say=m=>process.stdout.write(JSON.stringify(m)+'\\n');let n=0;
 require('node:readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);
   if(m.method==='initialize'||m.method==='config/read')say({id:m.id,result:{}});
@@ -233,7 +234,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{co
 // An app-server that says no to threads without tools: at once ('thread'), or only when the first question is asked ('turn').
 function server(no){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'flow-codex-')),cli=path.join(dir,'codex'),told=path.join(dir,'told'),script=path.join(dir,'server.cjs');fs.writeFileSync(told,'');
-  fs.writeFileSync(cli,'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'"\n',{mode:0o755});
+  program(cli,script);
   fs.writeFileSync(script,`const fs=require('node:fs'),say=m=>process.stdout.write(JSON.stringify(m)+'\\n'),slim=new Set();let n=0;
 require('node:readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l),p=m.params,note=t=>fs.appendFileSync(${JSON.stringify(told)},t+'\\n');
   if(m.method==='initialize'||m.method==='config/read')say({id:m.id,result:{}});
@@ -243,7 +244,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',l=>{co
     if(!bad)say({method:'item/agentMessage/delta',params:{threadId,delta:'ok'}});say({method:'turn/completed',params:{threadId,turn:bad?{status:'failed',error:{message:'bad options'}}:{status:'completed'}}})}});`);
   return {cli,told:()=>fs.readFileSync(told,'utf8').trim().split('\n'),clear:()=>fs.writeFileSync(told,''),gone:()=>fs.rmSync(dir,{recursive:true,force:true})};
 }
-test('Codex threads carry no tools where that works, and the usual options for the rest of the process where it does not and the owner allows that',{skip:process.platform==='win32'},async()=>{
+test('Codex threads carry no tools where that works, and the usual options for the rest of the process where it does not and the owner allows that',async()=>{
   for(const no of ['','thread','turn']){
     const s=server(no),m=codex.models({cli:s.cli,open:true});
     try{

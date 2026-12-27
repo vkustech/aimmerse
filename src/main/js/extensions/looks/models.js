@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {home} from '../../core/home.js';
+import {put} from '../../core/system.js';
 import {defaults} from '../../core/entrypoints.js';
 
 // Where each file comes from is in the table of entry points (entrypoints.js): `from` names the source there.
@@ -54,7 +55,7 @@ function outliner({folder=home('outline'),fetcher=download,say=text=>console.log
         if(!told){told=true;say(need.telling)}
         const data=await fetcher(reach.entry(p.from.id,'file',{file:name}));
         if(!right(name,data))throw Error(name+' is not the file that was expected');
-        fs.writeFileSync(file+'.part',data);fs.renameSync(file+'.part',file);
+        put(file,data);
       }
       return true;
     })().catch(error=>{s.ready=undefined;s.failedAt=Date.now();say(need.sorry+error.message);return false});

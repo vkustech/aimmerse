@@ -36,3 +36,8 @@ test('a refusal that a program swallowed fails the file it happened in, unless a
   const bad=run('');assert.equal(bad.status,1);assert.match(bad.stderr,/quiet\.test\.mjs was kept from asking b\.example\.org/);
   const good=run("expected('b.example.org');");assert.equal(good.status,0);assert.doesNotMatch(good.stderr,/kept from/);
 });
+test('the guard also stands where all files run in one process, whatever was started',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'flow-shut-')),{NODE_TEST_CONTEXT,...env}=process.env;t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  fs.writeFileSync(path.join(dir,'quiet.test.mjs'),"import test from 'node:test';import "+JSON.stringify(new URL('shut.js',import.meta.url).href)+";test('x',async()=>{await fetch('https://b.example.org/').catch(()=>{})});");
+  const one=spawnSync(process.execPath,['--test','--test-isolation=none'],{env,cwd:dir,encoding:'utf8',timeout:20000});if(one.status===9)return t.skip('this Node.js has no such option');assert.match(one.stderr,/was kept from asking b\.example\.org/);
+});

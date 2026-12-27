@@ -28,7 +28,7 @@ main{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 /* What is being said. It stands where the picture dissolves, above the line. */
 .leaf{position:absolute;left:var(--side);bottom:calc(var(--foot) + 2.2vh);max-width:min(14em,64vw);
   font:var(--weight,600) calc(clamp(27px,min(3.5vw,6.1vh),60px)*var(--scale,1))/calc(1.09 + .34*var(--soft,0)) var(--display);
-  letter-spacing:var(--tracking,-.021em);text-wrap:balance;transform-origin:30% 0;transition:transform 1.1s cubic-bezier(.5,0,.9,.5),opacity 1s ease-in}
+  letter-spacing:var(--tracking,-.021em);text-wrap:balance;transform-origin:30% 0}
 .leaf>.line{margin:0}
 .leaf:not(.sheet){translate:var(--px,0px) var(--py,0px)}
 .leaf.listed{max-width:min(21em,84vw);font-size:calc(clamp(22px,min(2.5vw,4.4vh),40px)*var(--scale,1))}
@@ -43,7 +43,8 @@ main{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 .list li>b{font-weight:600}.list li>b:only-child{grid-column:1/-1}.list li>span{color:var(--dim);color:color-mix(in srgb,var(--ink) 78%,transparent)}
 .list:is(ol) li{counter-increment:n;grid-template-columns:1.4em minmax(6em,auto) 1fr}.list:is(ol) li::before{content:counter(n);color:var(--accent-text,var(--accent));font-weight:600}.list:is(ol) li>b:only-child{grid-column:2/-1}
 @media (max-width:600px){.list li{grid-template-columns:1fr}.list:is(ol) li{grid-template-columns:1.4em 1fr}.list:is(ol) li>span{grid-column:2}}
-.leaf.gone{transform:scale(1.12) translateY(2vh);opacity:0}
+/* Its words and rows leave by themselves (words.js, dissolve); after that nothing of it can be seen. */
+.leaf.gone{opacity:0;transition:opacity 0s .44s}
 /* A long list or code that would leave the window: rows closer, a long list in two columns, all of it smaller, then the list scrolls. */
 .fit-probe{position:fixed;top:max(2.6vh,env(safe-area-inset-top));left:0;width:0;height:var(--foot);visibility:hidden;pointer-events:none}
 .leaf.fit-1 .w{font-size:.88em}.leaf.fit-1 .list{font-size:clamp(13px,1.1vw,17px)}.leaf.fit-1 .list li{padding:.2em 0}.leaf.fit-1 .code{font-size:clamp(12px,1vw,15px);line-height:1.45}
@@ -51,9 +52,14 @@ html .leaf.listed.fit-2:not(.sheet,.quiet){max-width:min(36em,62vw)}
 .leaf.fit-2 .list{columns:2;column-gap:1.6em}.leaf.fit-2 .list li{break-inside:avoid}
 .leaf.fit-3 .w{font-size:calc(.88em*var(--fit,1))}.leaf.fit-3 .list{font-size:calc(clamp(13px,1.1vw,17px)*var(--fit,1))}.leaf.fit-3 .code{font-size:calc(clamp(12px,1vw,15px)*var(--fit,1))}
 .leaf.fit-4 :is(.list,.code){max-height:var(--room);overflow-y:auto;scrollbar-width:none}
-.leaf .w{display:inline-block;white-space:pre;opacity:0;transform:translateY(.42em) scale(.97);filter:blur(9px);
+/* Words that stay on one line while they fit there; a single word too long for any line breaks inside itself. */
+.leaf .whole{display:inline-block;max-width:100%}.leaf .whole.long{display:inline}
+/* Japanese, Chinese and their kin break where phrases.js says, Korean at its spaces; a run too long for its line breaks anyway. */
+.laid{word-break:keep-all;overflow-wrap:anywhere}
+.leaf .w{display:inline-block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;opacity:0;transform:translateY(.42em) scale(.97);
   animation:arrive .78s cubic-bezier(.16,.8,.3,1) forwards;animation-delay:calc(var(--i)*52ms + 60ms)}
-@keyframes arrive{to{opacity:1;transform:none;filter:blur(0)}}
+/* (Words come sharp from their first frame: they rise and clear, and are never seen through a blur.) */
+@keyframes arrive{to{opacity:1;transform:none}}
 .source{height:1.45em;align-content:flex-start;display:flex;flex-wrap:wrap;gap:2px 1.3em;margin:.95em 0 0;font:400 13px/1.45 var(--text);
   letter-spacing:.002em;color:var(--dim);opacity:0;animation:show .45s forwards;pointer-events:auto}
 /* The room of a row that is still to come (words.js, keepRows). */
@@ -75,7 +81,10 @@ html .leaf.listed.fit-2:not(.sheet,.quiet){max-width:min(36em,62vw)}
 .mark:before{content:"";position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px color-mix(in srgb,var(--glint) 20%,transparent)}
 .mark:after{content:"";position:absolute;left:0;top:0;width:1px;height:26px;background:var(--ink);opacity:.75;transform-origin:0 0;transform:scaleY(0) ;transition:transform .5s .2s}
 .mark.on:after{transform:scaleY(1)}
-.mark b{position:absolute;left:-1px;top:29px;font-weight:500}
+.mark b{position:absolute;left:-1px;top:29px;font-weight:500;width:max-content}
+/* A name is as wide as its words: a mark itself has no width, and a name without spaces would end its line at every phrase.
+   A long one of that kind folds where phrases.js says; a town's stays on its line. */
+.mark b.folds{max-width:11em;white-space:normal}.mark.town b.folds{max-width:none}
 .mark.left b{left:auto;right:0}
 /* On a map: what is spoken of, and what is simply there. */
 .mark.here{font-size:17px;font-weight:600}.mark.here:before{background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--glint) 22%,transparent),0 0 16px 4px var(--accent)}
@@ -132,6 +141,7 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 .tag.body.dark{color:#15181d;text-shadow:0 0 3px rgba(255,255,255,.5)}
 /* A part of a graph is named in words: under it, in the ink of the page. */
 .tag.body.under{font-weight:450;letter-spacing:.01em;font-size:calc(14.5px*var(--near,1));color:var(--ink);text-shadow:0 0 8px var(--halo),0 0 3px var(--halo),0 1px 2px var(--halo)}
+.tag.body.angle{font-weight:650}.tag.body.plane{opacity:0}.tag.body.plane.on{opacity:.8}
 /* The short thread from a name to its body, where the name found no room right beside it. */
 .tag.body:after{content:'';position:absolute;left:var(--fx,0);top:var(--fy,0);width:var(--far,0);height:1px;background:var(--ink);opacity:.55;transform-origin:0 50%;rotate:var(--fa,0rad)}
 /* The lines of a city lie on its map, over the land and under every word (transit.js). */
@@ -183,9 +193,9 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 /* Something opened: the thing floats beside, the words stand here. */
 .sheet.leaf{font:400 calc(16px*var(--scale,1))/1.42 var(--text);letter-spacing:0;text-wrap:pretty;max-width:min(30em,43vw);width:100%;pointer-events:auto;
   max-height:calc(100dvh - var(--foot) - 5vh);overflow-y:auto;scrollbar-width:none;padding-bottom:20px;mask-image:linear-gradient(#000 calc(100% - 22px),transparent);animation:rise .7s cubic-bezier(.16,.8,.3,1) both;text-shadow:0 0 8px color-mix(in srgb,var(--halo) 90%,transparent),0 0 20px color-mix(in srgb,var(--halo) 60%,transparent)}
-@keyframes rise{from{opacity:0;transform:translateY(18px);filter:blur(8px)}}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}}
 .sheet.leaf.gone{animation:sheet-out .6s ease-in forwards}
-@keyframes sheet-out{from{opacity:1;transform:none;filter:blur(0)}to{opacity:0;transform:translateY(-12px);filter:blur(6px)}}
+@keyframes sheet-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(-12px)}}
 .sheet button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-shadow:inherit}
 .sheet .back{min-height:44px;padding-right:20px;font-size:17px;color:var(--ink);opacity:.82}.sheet .back:hover{color:var(--ink)}
 .sheet h2{margin:.1em 0 .25em;font:600 clamp(24px,2.5vw,40px)/1.1 var(--display);letter-spacing:-.02em;text-wrap:balance}
@@ -250,6 +260,11 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 #setup .pick button{min-height:40px;font:500 1.22em/1.2 var(--display);opacity:.6;transition:opacity .2s}
 #setup .pick button:hover{opacity:1}
 #setup .pick button[aria-pressed=true]{opacity:1;font-weight:600;color:var(--accent-text,var(--accent));text-decoration:underline;text-decoration-thickness:calc(var(--line,1.5px) + .5px);text-underline-offset:8px}
+/* The languages are codes of two letters, seven to a line; the one in use is lit. */
+#setup .language{display:grid;grid-template-columns:repeat(7,44px);gap:0;margin-left:-11px}
+#setup .language button{height:44px;font:500 13px/1 var(--text);letter-spacing:.06em;opacity:.75}
+#setup .language button[aria-pressed=true]{font-weight:700;text-decoration:none;background:linear-gradient(var(--accent),var(--accent)) 50% calc(100% - 11px)/20px 1.5px no-repeat}
+@media (max-width:1000px){#setup section:has(.language){grid-template-columns:minmax(0,1fr)}#setup .language{grid-template-columns:repeat(7,minmax(0,52px));margin-left:-14px}}
 #setup .row{display:flex;align-items:center;gap:.75em;min-height:40px}
 #setup .row>span:first-child{flex:none;min-width:4.6em;color:var(--dim)}
 #setup .row b{font-weight:600;font-variant-numeric:tabular-nums}
@@ -377,10 +392,12 @@ form:has(textarea:focus-visible):after{height:2px;background:var(--accent);box-s
   .mark,.tag{font-size:21px}.mark.here{font-size:24px}.mark.town{font-size:18px}.source,#state{font-size:18px}textarea,form .point{font-size:23px}
 }
 #doing{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#ahead{white-space:nowrap}
-@media (prefers-reduced-motion:reduce){
-  .leaf,.leaf.gone{transition:opacity .4s;transform:none;filter:none}
-  .leaf .w{animation:show .5s forwards;transform:none;filter:none}.door:before{animation:none}
-}
+/* Where the page keeps still (the system asks for it, or the viewer chose it: stage.js, flowCalm). */
+html[data-motion=calm] :is(.leaf,.leaf.gone){transition:opacity .4s;transform:none;filter:none}
+html[data-motion=calm] .leaf .w{animation:show .5s forwards;transform:none;filter:none}html[data-motion=calm] .door:before{animation:none}
+/* The note that says so, under the line of what is being done: small, and its way to full motion a plain word. */
+#motion{width:var(--measure);margin:-8px 0 max(10px,env(safe-area-inset-bottom));font-size:12px;line-height:1.35;color:var(--dim);display:flex;gap:.6em;flex-wrap:wrap}
+#motion[hidden]{display:none}#motion button{pointer-events:auto;font:inherit;color:var(--accent-text,var(--accent));background:none;border:0;padding:6px 0;margin:-6px 0;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
 
 /* The look of the screen, as the viewer or a model has set it. */
 /* Colours of text come from the ground, computed in main.js; only the kind of surface is named here. */

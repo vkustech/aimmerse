@@ -1,6 +1,17 @@
 // What the writers may know about the viewer's screen and pace: coarse, true, and nothing that tells who they are.
 // The page measures its screen; the server keeps only values from a fixed list, numbers clamped, the rest dropped.
+// The page's own count of how long a sentence is to a reader, whatever script it is written in (webapp/phrases.js).
+import '../../webapp/phrases.js';
+const reading=globalThis.flowReading;
 const shapes={'phone-upright':'phone, upright','phone-side':'phone, on its side',tablet:'tablet',desktop:'desktop',wide:'wide desktop'};
+// The pixels such a screen has on its two sides, dense as most are: the page tells its shape and not its size.
+const pixels={'phone, upright':[1290,2796],'phone, on its side':[2796,1290],tablet:[2360,1640],desktop:[2880,1800],'wide desktop':[3840,2160]};
+// How many pixels the long side of a picture of this ratio is drawn with there, as the page lays it out; none if the
+// page has told nothing.
+function shownAt(shape,ratio){
+  const s=Object.hasOwn(pixels,shape||'')&&pixels[shape];if(!s||!(ratio>0))return;
+  const [W,H]=s,w=W<H?W:Math.min(W*.86,H*.9*ratio);return Math.ceil(Math.max(w,w/ratio));
+}
 const whole=(v,min,max)=>Number.isFinite(v)?Math.min(max,Math.max(min,Math.round(v))):undefined;
 // The page's report, as the writers will read it, or null when nothing in it is usable.
 function screenOf(raw){
@@ -16,7 +27,7 @@ function screenOf(raw){
 }
 // How long a scene would hold a viewer who simply reads along, in seconds: the page's own pacing, roughly.
 function expected(step){
-  const say=String(step?.say||'').length;
+  const say=reading(step?.say);
   if(step?.map||step?.fig&&step.fig.kind!=='share')return 11;
   if(step?.mechanism||step?.mech||step?.build||step?.solid)return 14;
   if(step?.list)return Math.min(16,2.3+say*.047+2.4+(step.list.rows?.length||0)*1.1);
@@ -32,4 +43,10 @@ function paceOf(samples){
   const pace=ratio>=1.6||ratio>=1&&acts>=1?'lingers':ratio<=.6&&acts<.5?'hurries':'steady';
   return {pace,secondsPerScene:seconds};
 }
-export {screenOf,paceOf,expected,shapes};
+// The moment, as the writers hear it: the date, the weekday and the hour of this computer's clock, which is all that a
+// scene needs to suit the hour. Not the minute, and never the name of the time zone or how far it is from others.
+function momentOf(date=new Date()){
+  const hour=date.getHours(),clock=h=>String(h%24).padStart(2,'0')+':00';
+  return date.toLocaleString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+', between '+clock(hour)+' and '+clock(hour+1);
+}
+export {reading,shownAt,momentOf,screenOf,paceOf,expected,shapes};

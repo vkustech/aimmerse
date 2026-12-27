@@ -7,6 +7,8 @@
 import zlib from 'node:zlib';
 import {createHash} from 'node:crypto';
 import * as languages from './languages.js';
+import {reserved} from './system.js';
+import {barer} from './bare.js';
 // What a journey may do, wherever it is opened: nothing that is not named here. No address outside itself is ever asked;
 // its workers and pictures are made from what it carries (blob:, data:); it has no form and no other base for its links.
 // scripts: which scripts may run. The styles of the page are set by its own scripts, so they stand in the page.
@@ -44,6 +46,9 @@ function still(step){
   if(kept.photo){const {opens,film,...photo}=kept.photo;kept.photo=photo}
   // Files counted from a repository keep the address their links would start from (base): the page draws no links.
   if(kept.fig?.base){const {base,...fig}=kept.fig;kept.fig=fig}
+  // A way onward that a writer offered asks the flow, which is not here: it stays behind. One that means nothing but a public
+  // address stays as a link (sealed looks at it as at every other).
+  const ways=(step.offers||[]).filter(o=>/^https?:\/\/\S+$/.test(o?.means||'')).map(o=>({label:o.label,href:o.means}));if(ways.length)kept.offers=ways;
   kept.done=true;
   return kept;
 }
@@ -107,6 +112,7 @@ function sealed(scene,own=[]){
     delete s.source;
     if(s.things)s.things=s.things.map(({href,...t})=>t);
   }
+  if(s.offers){s.offers=s.offers.filter(o=>o.href);if(!s.offers.length)delete s.offers}
   if(s.question!==undefined){const q=questionOf(s.question,own);if(q)s.question=q;else delete s.question}
   return s;
 }
@@ -122,7 +128,7 @@ function tilesFor(scenes,tiles={},asked=[],valid=()=>true){
   }
   return [...out];
 }
-// The page's table of words (languages.js) speaks fourteen languages; a journey needs English, the one it was watched in and
+// The page's table of words (languages.js) speaks thirteen languages; a journey needs English, the one it was watched in and
 // those of its scenes. The others are taken out by the shape of the file: a line "xx:{" opens a language, the next line
 // "}," that stands as deep ends it. What is left must still load and hold every language that was to stay: a table written
 // in another way goes whole, as it always did.
@@ -146,7 +152,8 @@ function wordsOf(source,keep){
 // read(name): one of the page's own files, as the server gives it.
 async function journey({steps,look,language='en',version='',own=[],pictures,tile=async()=>null,tiles={},asked=[],valid,quotes,read,most=90e6}){
   const all=steps.map(still).filter(Boolean).map(s=>sealed(s,own)),scenes=quotes?all.filter(s=>!quotes(s)):all,photos={},masks={},depths={},maps={};let bytes=0;
-  const b64=data=>{bytes+=data.length;return Buffer.from(data).toString('base64')};
+  // Every file goes in without what its camera, its source or the viewer's own computer wrote into it (bare.js).
+  const strip=barer(),b64=file=>{const data=strip(file);bytes+=data.length;return Buffer.from(data).toString('base64')};
   const take=async id=>{
     if(!id||photos[id]!==undefined||bytes>most)return;
     const file=await Promise.resolve(pictures.get(id)).catch(()=>null);
@@ -196,8 +203,11 @@ async function journey({steps,look,language='en',version='',own=[],pictures,tile
     photos:Object.fromEntries(Object.entries(photos).filter(([,v])=>v)),
     // An outline that was looked for and is not there is kept as 0: the page then knows it asked for nothing unforeseen.
     masks:Object.fromEntries(Object.entries(masks).map(([k,v])=>[k,v||0])),depths,tiles:maps};
-  const spoken=new Set(['en',language,...shown.map(s=>s.language)]);
-  // The page itself, with everything it loads written into it.
+  return {html:page(data,read),title,scenes:shown.length,left:all.length-shown.length,lost,quoted:all.length-scenes.length,unstripped:strip.whole,pictures:Object.keys(data.photos).length};
+}
+// The page itself, with everything it loads written into it, round what a journey holds (data).
+function page(data,read){
+  const {title,language,version}=data,spoken=new Set(['en',language,...data.steps.map(s=>s.language),...Object.keys(data.words||{})]);
   let html=read('index.html');
   // Only the scripts written here may run, each known by its hash: one that got in with a word of a scene would not.
   const allowed=[],script=text=>{allowed.push("'sha256-"+createHash('sha256').update(text).digest('base64')+"'");return text};
@@ -213,7 +223,51 @@ async function journey({steps,look,language='en',version='',own=[],pictures,tile
     +scripts.map(name=>'<script id="js:'+name+'">'+script(inline(name==='languages.js'?wordsOf(read(name),spoken):read(name)))+'</script>').join('\n')+'\n</html>\n';
   // The policy stands before everything it holds for, so it is filled in last.
   html=html.replace('http-equiv="Content-Security-Policy" content="\n"',()=>'http-equiv="Content-Security-Policy" content="'+policy(allowed.join(' '))+'"');
-  return {html,title,scenes:shown.length,left:all.length-shown.length,lost,quoted:all.length-scenes.length,pictures:Object.keys(data.photos).length};
+  return html;
+}
+// ---- one journey in several languages. Its scenes, pictures and forms stand in the file once, in the language they were seen
+// in. For each other language the file holds only the strings that differ, by their place in the scene:
+//   words: {ru: {title, steps: [{say, focus, list: {rows: {0: {1: '…'}}}}, 0, …]}}   (0: nothing differs)
+// The page lays them over the scenes and shows a switch (webapp journey.js); a journey without them has neither.
+// Which strings are read by the viewer is told by their names, at any depth; an array is read as its name says. All else
+// (kinds, colours, programs, handles, addresses, the makers of pictures) is no language and is left alone.
+const heard=new Set(['say','focus','key','question','title','unit','label','labels','text','note','ask','stops','rows','beats','items','parts','n','name','x','y']);
+// f gets each string that is read and gives the one to stand there; the scene itself is not touched.
+function worded(scene,f){
+  const walk=(v,k,fig)=>typeof v==='string'?(heard.has(k)||fig&&/^(from|to|at)$/.test(k))&&v.trim()?f(v):v
+    :Array.isArray(v)?v.map((x,i)=>typeof x==='string'&&i!==1&&Number.isFinite(v[0])?x:walk(x,k,fig))
+    :v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,k==='photo'?pictured(x):k==='mechanism'?built(x):walk(x,k,fig||k==='fig')])):v;
+  // Of a picture: its marks and the stops of a walk through it. Its title and its author stay as they are.
+  const pictured=p=>p&&{...p,...(p.marks?{marks:walk(p.marks,'marks')}:{}),...(p.tour?{tour:walk(p.tour,'tour')}:{})};
+  // Of a mechanism, whose program is a line of JSON for each part: the names of the parts and what is said at a moment,
+  // [seconds, "words", part].
+  const told=v=>Array.isArray(v)?v.map((x,i)=>i===1&&typeof x==='string'&&Number.isFinite(v[0])?f(x):told(x)):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,k==='label'&&typeof x==='string'&&x.trim()?f(x):told(x)])):v;
+  const built=m=>m&&{...m,...(m.beats?{beats:walk(m.beats,'beats')}:{}),text:String(m.text).split('\n').map(l=>{try{return JSON.stringify(told(JSON.parse(l)))}catch{return l}}).join('\n')};
+  return walk(scene,'');
+}
+// What of b differs from a, of the same shape; undefined if nothing does.
+function differing(a,b){
+  if(typeof b==='string')return a===b?undefined:b;
+  if(!b||typeof b!=='object')return;
+  const out={};for(const k of Object.keys(b)){const d=differing(a[k],b[k]);if(d!==undefined)out[k]=d}
+  return Object.keys(out).length?out:undefined;
+}
+// A saved journey told in more languages, or only put again into the pages of this version. html: the file as it was saved.
+// words: for each language what stands for each string of its scenes, {ru: {'The Moon': 'Луна', …}}; without it the file keeps
+// the words it had. unsaid: strings that a language has nothing for: they stay as they were.
+function retold(html,words,read){
+  const held=/<script>window\.FLOW_JOURNEY=([^]*?)<\/script>/.exec(html);if(!held)throw Error('this is not a saved journey');
+  const data=JSON.parse(held[1]),unsaid=[];
+  if(words){
+    delete data.words;const all={};
+    for(const [to,book] of Object.entries(words)){
+      if(to===data.language||!languages.known(to))continue;
+      const say=text=>{if(Object.hasOwn(book,text))return book[text];if(/\p{L}/u.test(text)&&!unsaid.some(u=>u[0]===to&&u[1]===text))unsaid.push([to,text]);return text};
+      all[to]={title:say(data.title),steps:data.steps.map(s=>differing(s,worded(s,say))||0)};
+    }
+    if(Object.keys(all).length)data.words=all;
+  }
+  return {html:page(data,read),data,unsaid};
 }
 // A line the viewer typed, as a journey shows it: of an address only its host is kept, so that nothing from a
 // path or a query goes into a file people send.
@@ -228,7 +282,6 @@ function slug(title){
   const all=String(title).normalize('NFC').toLowerCase().normalize('NFC').replace(/[\u00ad\u200c\u200d]/g,'').replace(/[^\p{L}\p{N}\p{M}]+/gu,'-').replace(/(^|-)\p{M}+/gu,'$1').replace(/-+/g,'-').replace(/^-/,'');
   let out='';for(const {segment} of letters.segment(all.slice(0,400))){if(out.length+segment.length>48)break;out+=segment}
   out=out.replace(/-$/,'')||'journey';
-  // Windows keeps these few names for its devices, whatever stands after the dot.
-  return /^(con|prn|aux|nul|com\d|lpt\d)$/.test(out)?'journey-'+out:out;
+  return reserved(out)?'journey-'+out:out;
 }
-export {journey,wordsOf,policy,still,sealed,linkOf,slug,questionOf,tilesFor};
+export {journey,retold,worded,wordsOf,policy,still,sealed,linkOf,slug,questionOf,tilesFor};

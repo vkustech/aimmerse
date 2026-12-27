@@ -3,6 +3,7 @@
 import {digest} from '../../../core/digest.js';
 import {retag,unlink,tame} from '../../../core/plain.js';
 import {post,outside} from '../../pages/drivers/open-web.js';
+import {client} from '../../../core/contact.js';
 const version='2025-03-26';
 // A source the viewer has just named has no owner's list of operations. Then
 // only those that plainly read are used, and pictures only from its own domain.
@@ -61,7 +62,7 @@ function source({url,allow,imageHosts,headers,private:inside}){
     return answer.result;
   }
   const open=()=>ready??=(async()=>{
-    const info=await rpc('initialize',{protocolVersion:version,capabilities:{},clientInfo:{name:'flow',version:'0.1'}});
+    const info=await rpc('initialize',{protocolVersion:version,capabilities:{},clientInfo:client});
     await rpc('notifications/initialized',{},undefined,true);
     const {tools}=await rpc('tools/list',{});
     order=tools.find(prepares);

@@ -2,6 +2,7 @@
 // Codex. A lasting role keeps its conversation, so the path so far stays in its
 // memory; the conversation is cached, so only new words are paid in full.
 import fs from 'node:fs';
+import {told} from '../told.js';
 
 // Which Claude plays which part: the voices that write and build, and the
 // quick eyes that look at pictures, read pages and name things.
@@ -88,7 +89,7 @@ export {models,chosen};
 // What this driver declares for the table of entry points (entrypoints.js), assembled there with all the others.
 export const declares=[
   {id:'anthropic',provider:'anthropic',settled:true,name:'Anthropic API',kind:'models',purpose:'Writes the channel with Claude (--llm claude).',entry:{api:'https://api.anthropic.com'},
-    rule:'Through the Anthropic SDK; ANTHROPIC_BASE_URL in the environment points it at a gateway instead.',sends:'the conversation with the viewer, pictures it looks at, and what sources answered',key:'ANTHROPIC_API_KEY in the environment, or the sign-in of `ant auth login`'}
+    rule:'Through the Anthropic SDK; ANTHROPIC_BASE_URL in the environment points it at a gateway instead.',sends:told,key:'ANTHROPIC_API_KEY in the environment, or the sign-in of `ant auth login`'}
 ];
 // What this driver is to its extension: its id, its kind and its calls.
 export const id='anthropic',kind='model',calls={models};

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import {join} from 'node:path';
-import {say,credit,known,tongue,written,streamed,nameOf,keeper} from '../../main/js/core/languages.js';
+import {say,credit,known,tongue,fits,foreign,written,streamed,nameOf,keeper} from '../../main/js/core/languages.js';
 import {journey,wordsOf} from '../../main/js/core/journey.js';
 import {pack} from '../../main/js/core/reserve.js';
 import {start} from './closing.js';
@@ -14,7 +14,7 @@ const Figures=new Function(read('webapp/figures.js')+'\nreturn Figures')();
 const page={};new Function('self',read('webapp/languages.js'))(page);
 const pages=page.flowLanguages,server=JSON.parse(read('resources/languages.json')),others=Object.keys(server).filter(l=>l!=='en');
 // What each function of the page's table is called with. A key that takes a value has its samples here.
-const samples={ahead:[[1,0],[1,5],[4,2]],minutes:[[7]],journeySaved:[[1,'8 MB'],[3,'8 MB'],[5,'8 MB']],journeyKept:[['/a/b.html']],journeyLost:[[1],[3],[5]],photoBy:[['Ada Pine, CC0']],filmBy:[['Ada Pine, CC0']],via:[['Flickr']],licence:[['public domain']],
+const samples={ahead:[[1,0],[1,5],[4,2]],minutes:[[7]],journeySaved:[[1,'8 MB'],[3,'8 MB'],[5,'8 MB']],journeyKept:[['/a/b.html']],journeyLost:[[1],[3],[5]],photoBy:[['Ada Pine, CC0']],drawnBy:[['Ada Pine, CC0']],filmBy:[['Ada Pine, CC0']],via:[['Flickr']],licence:[['public domain']],
   wikipedia:[['Sextant']],mapCredit:[['© OpenStreetMap contributors, OpenFreeMap; Terrain Tiles']],width:[['300']],raised:[[2],[5]],
   labelled:[['Basket','3']],percent:[[50]],interestsMore:[[2],[5]]};
 // These two reword what they are given; every other function must show each of its values as it came.
@@ -23,7 +23,7 @@ const reworded=new Set(['licence','mapCredit']);
 // words that are spelled alike, and "Wikipedia:", "via" and "50%" where that is how the language writes them.
 const everywhere=new Set(['kb','mb','bytes','comma','labelled','percent']);
 const same=new Set(['es.original','es.whole','es.total','es.wikipedia','pt.original','pt.whole','pt.total','pt.via','fr.original','fr.whole','fr.total','fr.via',
-  'fr.form_radial','fr.form_scatter','de.textSize','de.original','de.wikipedia','it.wikipedia','it.minutes','es.minutes','pt.minutes','fr.minutes','nl.minutes','pl.minutes','nl.via','nl.wikipedia','pl.wikipedia']);
+  'fr.form_radial','fr.form_scatter','de.textSize','de.drawnBy','de.original','de.wikipedia','it.wikipedia','it.minutes','es.minutes','pt.minutes','fr.minutes','nl.minutes','pl.minutes','nl.via','nl.wikipedia','pl.wikipedia']);
 const alike=(l,k)=>everywhere.has(k)||same.has(l+'.'+k);
 const forms=v=>typeof v==='string'?[v]:Object.values(v),holes=s=>[...s.matchAll(/\{(\w+)\}/g)].map(m=>m[1]).sort().join();
 const every=(text,re)=>[...text.matchAll(re)].map(m=>m[1]);
@@ -65,7 +65,7 @@ test('Every key the code looks up exists, and every key is looked up somewhere',
   const figures=[{kind:'lines'},{kind:'scatter'},{kind:'flow'},{items:[{n:'a',v:1}]},{items:[{n:'a',v:1,c:[{n:'b',v:1},{n:'c',v:1}]}]}].flatMap(f=>Figures.forms(f));
   const busy=list('line.js',/order=\[([^\]]*)\],busy/),tones=list('setup.js',/for\(const t of \[([^\]]*)\]\)/);
   assert.ok(busy.length>4&&tones.length===2,'the dynamic lookups have moved: follow them here');
-  const used=new Set([...from('main.js',/\bwords\.(\w+)/g),...from('line.js',/\bwords\.(\w+)/g),...from('setup.js',/\b(?:w|say\(\))\.(\w+)/g),...from('setup.js',/\bt\.(name)\b/g),
+  const used=new Set([...from('main.js',/\bwords\.(\w+)/g),...from('line.js',/\bwords\.(\w+)/g),...from('setup.js',/\b(?:w|say\(\))\.(\w+)/g),...from('setup.js',/flowLanguages\[l\]\.(name)\b/g),
     ...['words.js','sheet.js','figures.js'].flatMap(f=>from(f,/(?<![.\w])say\.(\w+)/g)),...busy,...tones,...figures.map(f=>'form_'+f)]);
   assert.deepEqual([...used].filter(k=>!Object.hasOwn(pages.en,k)),[],'looked up and not in webapp/languages.js');
   assert.deepEqual(Object.keys(pages.en).filter(k=>!used.has(k)),[],'in webapp/languages.js and never looked up');
@@ -79,9 +79,11 @@ test('No words for the viewer are written into the scripts of the page',()=>{
   for(const f of fs.readdirSync(new URL('webapp/',main)).filter(f=>f.endsWith('.js')&&f!=='languages.js'))
     assert.deepEqual(every(read('webapp/'+f),/((?:textContent|ariaLabel|\.title|placeholder)\s*=\s*'[A-Z][a-z]+[^']*')/g),[],f);
 });
-test('The settings offer exactly the languages of the tables, each named in itself',()=>{
+test('The settings offer exactly the languages of the tables, each by its code and named in itself',()=>{
   // The list is made from the table itself, whole: no language is named in the settings' own code.
-  const setup=read('webapp/setup.js');assert.match(setup,/for\(const \[l,t\] of Object\.entries\(self\.flowLanguages\)\)[^\n]*\bt\.name\b[^\n]*language:l\b/);
+  const setup=read('webapp/setup.js');assert.match(setup,/for\(const l of self\.flowChoice\(Object\.keys\(self\.flowLanguages\)\)\)[^\n]*language:l\b[^\n]*flowLanguages\[l\]\.name\b/);
+  const order=mine=>{const p={};new Function('self','navigator',read('webapp/languages.js'))(p,{languages:mine});return p.flowChoice(Object.keys(pages))};
+  assert.deepEqual(order([]).toSorted(),Object.keys(pages).toSorted());assert.deepEqual(order(['ja-JP','ru','xx']).slice(0,4),['ja','ru','en','de'],'those of the browser come first');
   const names=Object.values(pages).map(t=>t.name);assert.equal(new Set(names).size,names.length);
   for(const [l,t] of Object.entries(pages)){
     const own=new Intl.DisplayNames([l],{type:'language'}).of(l).toLocaleLowerCase(l);
@@ -90,24 +92,40 @@ test('The settings offer exactly the languages of the tables, each named in itse
   }
 });
 test('The language of a text: the one it is thought to be in, unless its script says otherwise; the page and the server agree',()=>{
-  const cases=[['The river bends.','de','de'],['The river bends.','ru','en'],['Река поворачивает.','en','ru'],['Річка повертає.','uk','uk'],['Река Sputnik поворачивает.','en','ru'],['The word Спутник means a companion.','fr','fr'],
+  const cases=[['The river bends.','de','de'],['The river bends.','ru','en'],['Река поворачивает.','en','ru'],['Река Sputnik поворачивает.','en','ru'],['The word Спутник means a companion.','fr','fr'],
     ['川が曲がる。','en','ja'],['河流转弯。','en','zh'],['東京都','ja','ja'],['강이 굽어요.','zh','ko'],['1812','pl','pl'],['','tr','tr'],[undefined,'it','it']];
   for(const [text,hint,want] of cases){assert.equal(tongue(text,hint),want,text);assert.equal(page.flowTongue(text,hint),want,'the page: '+text)}
   assert.equal(streamed('de','en'),'de');const typed=(line,page)=>streamed('the one the viewer wrote in: "'+line+'"',page);
-  assert.equal(typed('ein Schloss','de'),'de');assert.equal(typed('Как устроен замок и что в нём','uk'),'ru');assert.equal(typed('як працює замок','ru'),'uk');
+  assert.equal(typed('ein Schloss','de'),'de');assert.equal(typed('Как устроен замок и что в нём','de'),'ru');assert.equal(typed('Как устроен замок и что в нём','ru'),'ru');
   // An English line on a German page is English, and one that tells nothing is nobody's: no language is made up for it.
-  assert.equal(typed('How long do people live in Germany and Japan?','de'),'en');for(const [line,page] of [['покажи замок','uk'],['El Niño','en'],['São Paulo','en'],['Mount Fuji','de'],['1',undefined],['東京都','en']])assert.equal(typed(line,page),undefined,line);
+  assert.equal(typed('How long do people live in Germany and Japan?','de'),'en');for(const [line,page] of [['покажи замок','ru'],['покажи замок','en'],['El Niño','en'],['São Paulo','en'],['Mount Fuji','de'],['1',undefined],['東京都','en']])assert.equal(typed(line,page),undefined,line);
   assert.equal(streamed('sv','en'),undefined);assert.equal(streamed(undefined,'de'),undefined);
   // Among languages of different scripts the letters are enough.
   for(const [text,want] of [['강이 굽어요.','ko'],['川が曲がる。','ja'],['河流在这里转弯了。','zh'],['Der Fluss ist hier nicht tief.','de'],['Le fleuve est ici dans une vallée.','fr'],['El río es ancho y las orillas son bajas.','es'],['O rio é largo e as margens são baixas.','pt'],['Il fiume è largo e le rive sono basse.','it'],['De rivier is hier niet diep.','nl'],['Rzeka jest tu szeroka i nie jest głęboka.','pl'],['Bu nehir çok geniş ve derin.','tr']])assert.equal(written(text),want,text);
   assert.deepEqual(['de','zh','xx'].map(nameOf),['German','Simplified Chinese','English']);
+});
+test('A line in Ukrainian, which is not offered, is told from Russian and is never taken for it, by the server and by the page',()=>{
+  assert.ok(!known('uk')&&!Object.hasOwn(pages,'uk')&&!Object.hasOwn(server,'uk'));
+  for(const line of ['як працює замок','Річка повертає.','покажи мені їжака і лисицю','що це'])for(const at of ['en','ru','de']){
+    assert.equal(written(line,at),undefined,line);assert.equal(streamed('the one the viewer wrote in: "'+line+'"',at),undefined,line);
+    assert.equal(tongue(line,at),'en',line);assert.equal(page.flowTongue(line,at),'en','the page: '+line);
+    assert.ok(foreign(line)&&!fits(line,at),line+' is in no offered language, not even in the one it is named by');
+  }
+  // Russian is what it was, also where a line has no telling word or letter.
+  for(const [line,at,want] of [['Как устроен замок и что в нём','en','ru'],['Венское метро','en','ru'],['покажи замок','de','ru'],['покажи замок','ru','ru'],['Как пройти на улицу Київ','ru','ru']]){
+    assert.equal(tongue(line,at),want,line);assert.equal(page.flowTongue(line,at),want,'the page: '+line);assert.ok(!foreign(line),line);
+  }
+  assert.ok(fits('покажи замок','ru')&&!fits('покажи замок','en')&&fits('1812','de')&&!fits('1812','uk'));
+  // A browser that prefers it gets the next one it names, and the choice in the settings does not put Russian first for it.
+  const choice={};new Function('self','navigator',read('webapp/languages.js'))(choice,{languages:['uk-UA','pl','ru']});assert.deepEqual(choice.flowChoice(Object.keys(pages)).slice(0,3),['pl','ru','en']);
+  const main=read('webapp/main.js');assert.match(main,/navigator\.languages[^\n]*\.find\(l=>Object\.hasOwn\(languages,l\)\)\|\|'en'/);
 });
 test('The chosen language is kept in its own file, and only one that is offered',()=>{
   const dir=fs.mkdtempSync(join(os.tmpdir(),'flow-language-')),file=join(dir,'deep','language.json');
   try{
     const one=keeper(file);assert.equal(one.get(),null);one.set('xx');one.set(undefined);assert.equal(one.get(),null);assert.ok(!fs.existsSync(file));
     one.set('ja');assert.equal(keeper(file).get(),'ja');
-    fs.writeFileSync(file,'{"language":"constructor"}');assert.equal(keeper(file).get(),null);fs.writeFileSync(file,'not json');assert.equal(keeper(file).get(),null);
+    fs.writeFileSync(file,'{"language":"constructor"}');assert.equal(keeper(file).get(),null);fs.writeFileSync(file,'{"language":"uk"}');assert.equal(keeper(file).get(),null,'a choice of an earlier version that is no longer offered');fs.writeFileSync(file,'not json');assert.equal(keeper(file).get(),null);
     const none=keeper(null);none.set('ko');assert.equal(none.get(),'ko');
   }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
@@ -135,7 +153,6 @@ test('Numbers take the right form of the word beside them',()=>{
   assert.deepEqual([1,3,14].map(n=>/читать (.*)\./.exec(reads('ru',n))[1]),['1 вид данных','3 вида данных','14 видов данных']);
   const saved=(l,ns)=>ns.map(n=>plain(pages[l].journeySaved(n,'8 MB')).replace(/, 8 MB$/,''));
   assert.deepEqual(saved('pl',[1,2,5,22]),['Zapisano 1 scenę','Zapisano 2 sceny','Zapisano 5 scen','Zapisano 22 sceny']);
-  assert.deepEqual(saved('uk',[1,3,11,21]),['Збережено 1 сцену','Збережено 3 сцени','Збережено 11 сцен','Збережено 21 сцену']);
   assert.deepEqual([...saved('es',[1,2]),...saved('it',[1,2]),...saved('fr',[1,2]),...saved('pt',[1,2]),...saved('nl',[1,2]),...saved('de',[1,2])],['1 escena guardada','2 escenas guardadas','1 scena salvata','2 scene salvate',
     '1 scène enregistrée','2 scènes enregistrées','1 cena salva','2 cenas salvas','1 scène opgeslagen','2 scènes opgeslagen','1 Szene gespeichert','2 Szenen gespeichert']);
   assert.deepEqual([pages.de.width('16.000'),pages.de.width('2.5'),pages.ja.width('2.5')].map(plain),['Kartenbreite 16.000 km','Kartenbreite 2,5 km','地図の幅 2.5 km']);
@@ -167,7 +184,6 @@ test('A sentence tied to its moment is not kept for the next run, in any languag
     zh:[['今天奥斯陆下雪。','月亮现在很圆。','本周樱花盛开。'],['这种鸟出现在海边。','日本周边有许多岛屿。','明朝的瓷器很薄。']],
     ja:[['今日のオスロは雪。','今は満ち潮だ。','この冬は暖かい。'],['鳥が海辺にいました。','明日香村には古墳が多い。']],
     ko:[['오늘은 오슬로에 눈이 와요.','지금도 물이 차오르고 있어요.','이번 주에는 벚꽃이 펴요.'],['이번 주인공은 고래예요.','강은 빙하에서 시작돼요.']],
-    uk:[['Сьогодні в Осло сніг.','Цієї ночі повний місяць.','Зараз приплив.'],['Річка витікає з льодовика.']],
     ru:[['Сегодня в Осло снег.','Листья краснеют на этой неделе.','В этом месяце цветёт сирень.','Только что прошёл дождь.','В этом году зима мягкая.'],['Река вытекает из ледника.']],
   };
   assert.deepEqual(Object.keys(cases).sort(),Object.keys(pages).sort(),'every offered language has its sentences');
@@ -175,7 +191,7 @@ test('A sentence tied to its moment is not kept for the next run, in any languag
 });
 test('The words of the moment are looked for in time that grows with the text, whatever it is',()=>{
   const took=text=>{let best=1e9;for(let i=0;i<3;i++){const t=performance.now();pack({ahead:[{say:text,photo:{id:'p'},done:true}]},{version:'1',brief:s=>s,address:()=>'a'});best=Math.min(best,performance.now()-t)}return best};
-  for(const part of ['dzisiejs','сьогод','bu ','est','今','出现在','이번 ','a',' ','diese ','la mañana ','nu ','ce mois-là '])
+  for(const part of ['dzisiejs','сегод','bu ','est','今','出现在','이번 ','a',' ','diese ','la mañana ','nu ','ce mois-là '])
     assert.ok(took(part.repeat(Math.ceil(2e5/part.length)))<1000,'200,000 characters of "'+part+'"');
 });
 test('A saved journey carries only the languages it is seen in, and its words load',async()=>{

@@ -5,6 +5,8 @@ import './shut.js';
 import fs from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+// A place where nobody can write, not even root, on any system: inside a file, as if it were a folder.
+export const nowhere=join(import.meta.filename,'never.json');
 if(!process.env.AIMMERSE_HOME){
   const dir=fs.mkdtempSync(join(tmpdir(),'aimmerse-test-'));
   process.env.AIMMERSE_HOME=dir;

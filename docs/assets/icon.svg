@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="aimmerse">
+  <defs>
+    <linearGradient id="aimmerse-icon-transparent" gradientUnits="userSpaceOnUse" x1="10" y1="29" x2="150" y2="145">
+      <stop offset="0%" stop-color="#D2AEFF"/>
+      <stop offset="48%" stop-color="#AA82FF"/>
+      <stop offset="100%" stop-color="#7861FC"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(36.8 38) scale(.8)" fill="url(#aimmerse-icon-transparent)">
+    <circle cx="17" cy="20" r="15"/>
+    <path d="M4 150V50H29V61C36 52 46 48 56 48C70 48 80 54 86 65C94 54 106 48 120 48C143 48 156 64 156 89V150H130V92C130 78 124 71 112 71C101 71 93 79 93 94V150H67V92C67 78 61 71 49 71C38 71 30 79 30 94V150Z"/>
+  </g>
+</svg>

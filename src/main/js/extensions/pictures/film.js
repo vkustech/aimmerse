@@ -3,7 +3,8 @@
 // it asks nobody by itself: the library gives its guarded fetch and its place in the line of Wikimedia's shared count.
 import fs from 'node:fs';
 import {join} from 'node:path';
-import {createHash,randomBytes} from 'node:crypto';
+import {put} from '../../core/system.js';
+import {createHash} from 'node:crypto';
 // Seconds: shorter than two is a twitch, longer than forty is a story with a beginning, not a motion that can loop.
 const SHORT=2,LONG=40;
 // Bytes of one film. The heaviest 480p copy of forty seconds in the survey of December 2026 had 6 MB, so 12 MB leaves
@@ -81,8 +82,7 @@ function reel({folder,fetcher,turn=async()=>{},pauses,kept=KEPT,heaviest=HEAVIES
     try{for await(const part of res.body){size+=part.length;if(size>heaviest)break;parts.push(part)}}catch(error){throw no('The film broke off: '+error.message,60000)}
     if(size>heaviest)throw no('The film is too large');
     const data=Buffer.concat(parts);if(!begins[film.kind](data))throw no('What came is no film');
-    const part=file+'.'+process.pid+'.'+randomBytes(4).toString('hex')+'.part';
-    try{fs.mkdirSync(folder,{recursive:true,mode:0o700});fs.writeFileSync(part,data,{mode:0o600,flag:'wx'});fs.renameSync(part,file)}catch(error){fs.rmSync(part,{force:true});throw new NoFilm('The film cannot be kept: '+error.code)}
+    try{put(file,data)}catch(error){throw new NoFilm('The film cannot be kept: '+error.code)}
     trim(file);return {file,type:types[film.kind],bytes:data.length};
   }
   // {file,type,bytes} of a film, fetched on first use; two who want it at once share one download. A film over a cap is

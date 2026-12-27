@@ -45,3 +45,9 @@ test('Neither a long row nor a heap of open braces keeps the program busy',()=>{
   const long=JSON.stringify({n:1,...Object.fromEntries(Array.from({length:6000},(_,i)=>['k'+i,'v'.repeat(20)]))});
   assert.ok(time(long)<500);assert.ok(time('{"a":\n'.repeat(20000))<1500);assert.ok(time('{"a":[\n'+'{"b":1},\n'.repeat(20000))<1500);
 });
+test('Characters that nobody sees and odd spaces do not cost a row; words keep the joiners they are spelled with',()=>{
+  const got=[],lost=[],r=rows({row:v=>got.push(v),bad:e=>lost.push(e)});
+  r.write('\u200b{\u00a0"n"\u200b:\u20601,\u200b"o":\u200b{"x":\ufeff"sin(f\u200b\u200bloor(b))"}}\u200b\n{"n":2,"say":"co\u00adop\u200d \u0645\u06cc\u200c\u0631\u0648\u062f \ud83d\udc69\u200d\ud83d\ude80 1\u00a0km"}\n');r.end();
+  assert.equal(lost.length,0);assert.deepEqual(got[0],{n:1,o:{x:'sin(floor(b))'}});assert.equal(got[1].say,'coop \u0645\u06cc\u200c\u0631\u0648\u062f \ud83d\udc69\u200d\ud83d\ude80 1\u00a0km');
+  const t=performance.now();for(const s of ['\u200b','"\u200b','\\\u200b','"a"\u200b'])read('{"a":'+s.repeat(60000)+'}\n');assert.ok(performance.now()-t<2000);
+});

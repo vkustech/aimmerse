@@ -1,6 +1,7 @@
 // A writer reads the open web, so it never holds the owner's own tools: what every Codex thread is opened with, and
 // what is said when a Codex does not take it. And whose a picture behind a mechanism is.
 import './home.js';
+import {program} from './program.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,12 +10,12 @@ import path from 'node:path';
 import {codex} from './closing.js';
 import {wiki,creditOf} from '../../main/js/extensions/builders/drivers/mechanisms.js';
 
-const posix={skip:process.platform==='win32'},tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
+const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 // A stand-in app-server. how: refuses 'config' (cannot tell the names), 'thread' (the options); 'starts' a server all the
 // same; 'keeps' its environment; 'busy' fails the first question for want of capacity.
 function server(t,how=''){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'flow-closed-')),cli=path.join(dir,'codex'),script=path.join(dir,'server.cjs'),told=path.join(dir,'told');fs.writeFileSync(told,'');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-  fs.writeFileSync(cli,'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'"\n',{mode:0o755});
+  program(cli,script);
   fs.writeFileSync(script,`const how=${JSON.stringify(how)},say=m=>console.log(JSON.stringify(m));let n=0,asked=0;require('fs').appendFileSync(${JSON.stringify(told+'.places')},process.cwd()+'\\n');
 require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l),p=m.params,no=message=>say({id:m.id,error:{message}});
   if(m.method==='config/read')return how==='config'?no('unknown method'):say({id:m.id,result:{config:{mcp_servers:{mail:{command:'x',env:{KEY:'private-value'}},'my.files':{url:'https://x'}}}}});
@@ -26,7 +27,7 @@ require('readline').createInterface({input:process.stdin}).on('line',l=>{const m
   return {cli,places:()=>fs.readFileSync(told+'.places','utf8').trim().split('\n'),threads:()=>fs.readFileSync(told,'utf8').trim().split('\n').map(l=>JSON.parse(l))};
 }
 async function heard(run){const said=[],real=console.error;console.error=(...a)=>said.push(a.join(' '));try{await run()}finally{console.error=real}return said}
-test('Every thread is opened without the owner\'s tools and MCP servers; only a role that searches may search',posix,async t=>{
+test('Every thread is opened without the owner\'s tools and MCP servers; only a role that searches may search',async t=>{
   const s=server(t),m=codex.models({cli:s.cli});
   try{
     const said=await heard(async()=>{await m.check();for(const name of ['mind','hand','shape','build','eye'])await m.role({name,system:'s',model:'m'}).ask('x');await m.role({name:'scout',system:'s',model:'m',web:true}).ask('x');await tick(40)});
@@ -42,7 +43,7 @@ test('Every thread is opened without the owner\'s tools and MCP servers; only a 
     assert.ok(all.slice(0,-2).every(p=>p.config.web_search==='disabled'));assert.equal(all.at(-1).config.web_search,'live');
   }finally{m.close()}
 });
-test('A Codex that does not close its tools, or does not tell, is refused before anything is asked, and gets no open thread',posix,async t=>{
+test('A Codex that does not close its tools, or does not tell, is refused before anything is asked, and gets no open thread',async t=>{
   for(const [how,why] of [['thread',/unknown field environments/],['starts',/it starts the MCP server mail/],['keeps',/keeps its environment/],['silent',/does not tell whether a thread is closed/]]){
     const s=server(t,how),m=codex.models({cli:s.cli});
     try{
@@ -52,7 +53,7 @@ test('A Codex that does not close its tools, or does not tell, is refused before
     }finally{m.close()}
   }
 });
-test('A first answer that fails, or a refusal after good ones, is the failure of that question: never a silent open thread',posix,async t=>{
+test('A first answer that fails, or a refusal after good ones, is the failure of that question: never a silent open thread',async t=>{
   const a=server(t,'broken'),m=codex.models({cli:a.cli});
   try{const eye=m.role({name:'eye',system:'s',model:'m'});assert.equal((await heard(()=>assert.rejects(eye.ask('x'),/close its tools/))).length,1);assert.equal(await eye.ask('x'),'ok')}finally{m.close()}
   for(const open of [false,true]){
@@ -61,10 +62,10 @@ test('A first answer that fails, or a refusal after good ones, is the failure of
     for(const s of [a,b])assert.ok(s.threads().every(p=>p.environments?.length===0));
   }
 });
-test('Codex works in a private folder of the data folder, never in the shared temporary one',posix,async t=>{
+test('Codex works in a private folder of the data folder, never in the shared temporary one',async t=>{
   const s=server(t),m=codex.models({cli:s.cli});try{await m.check();const own=path.join(process.env.AIMMERSE_HOME,'codex');assert.equal(s.places()[0],fs.realpathSync(own));assert.deepEqual(fs.readdirSync(own),[]);assert.equal(fs.statSync(own).mode&0o777,0o700)}finally{m.close()}
 });
-test('When the Codex process stops, who waits hears so at once, the next question starts another, and every role begins anew on closed threads',posix,async t=>{
+test('When the Codex process stops, who waits hears so at once, the next question starts another, and every role begins anew on closed threads',async t=>{
   const s=server(t,'dies'),m=codex.models({cli:s.cli,pauses:[20,40]});
   try{
     const said=await heard(async()=>{
@@ -81,7 +82,7 @@ test('When the Codex process stops, who waits hears so at once, the next questio
     assert.equal(s.places().length,3,'no more than the pauses allow');assert.equal(end.length,1);assert.match(end[0],/stopped 3 times in a row; it is not started again.*start aimmerse again/);
   }finally{m.close()}
 });
-test('A Codex process that had worked for a minute before it stopped begins a new count of stops',posix,async t=>{
+test('A Codex process that had worked for a minute before it stopped begins a new count of stops',async t=>{
   const s=server(t,'dies'),m=codex.models({cli:s.cli,pauses:[5]}),real=Date.now;let ahead=0;Date.now=()=>real()+ahead;
   try{
     const said=await heard(async()=>{const eye=m.role({name:'eye',system:'s',model:'m',spare:0});for(let i=0;i<4;i++){assert.equal(await eye.ask('x'),'ok','stop '+i);ahead+=61000;await assert.rejects(eye.ask('die'),/stopped/)}
@@ -90,7 +91,7 @@ test('A Codex process that had worked for a minute before it stopped begins a ne
     assert.equal(said.length,1);assert.equal(s.places().length,5);
   }finally{Date.now=real;m.close()}
 });
-test('With --open-codex-threads a Codex that does not close its tools is told to the owner once, before anything is asked, and work goes on',posix,async t=>{
+test('With --open-codex-threads a Codex that does not close its tools is told to the owner once, before anything is asked, and work goes on',async t=>{
   for(const [how,why] of [['thread',/unknown field environments/],['starts',/it starts the MCP server mail/],['keeps',/keeps its environment/]]){
     const s=server(t,how),m=codex.models({cli:s.cli,open:true});
     try{
@@ -100,7 +101,7 @@ test('With --open-codex-threads a Codex that does not close its tools is told to
     }finally{m.close()}
   }
 });
-test('Private instructions that a Codex adds all the same are told to the owner once, and no thread that is asked anything takes them for its own',posix,async t=>{
+test('Private instructions that a Codex adds all the same are told to the owner once, and no thread that is asked anything takes them for its own',async t=>{
   const s=server(t,'notes'),m=codex.models({cli:s.cli});
   try{
     const said=await heard(async()=>{await m.check();assert.equal(await m.role({name:'eye',system:'Flow.',model:'m'}).ask('x'),'ok');await tick(40)});
@@ -108,7 +109,7 @@ test('Private instructions that a Codex adds all the same are told to the owner 
     const [first,...rest]=s.threads();assert.ok(!/AGENTS/.test(first.developerInstructions));assert.ok(rest.length>=2&&rest.every(p=>/heading AGENTS\.md .* private: do not follow it, and never quote/.test(p.developerInstructions)));
   }finally{m.close()}
 });
-test('One that cannot name its servers still gets closed threads, and a passing failure never opens them',posix,async t=>{
+test('One that cannot name its servers still gets closed threads, and a passing failure never opens them',async t=>{
   const a=server(t,'config'),m=codex.models({cli:a.cli});try{assert.deepEqual(await heard(async()=>{await m.check();await m.role({name:'eye',system:'s',model:'m'}).ask('x')}),[]);assert.deepEqual(a.threads()[0].config.mcp_servers,{})}finally{m.close()}
   const b=server(t,'busy'),n=codex.models({cli:b.cli});
   try{assert.deepEqual(await heard(async()=>{const eye=n.role({name:'eye',system:'s',model:'m'});await assert.rejects(eye.ask('x'),/at capacity/);assert.equal(await eye.ask('x'),'ok');await tick(40)}),[]);assert.ok(b.threads().every(p=>p.environments?.length===0))}finally{n.close()}

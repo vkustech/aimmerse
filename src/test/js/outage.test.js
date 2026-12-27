@@ -1,5 +1,5 @@
 // When no picture source can be reached. A file of its own: a service that rests after another test would be waited for here.
-import './home.js';
+import {nowhere} from './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gallery,channel,reachable} from './closing.js';
@@ -15,7 +15,7 @@ test('That no picture source can be reached is told once for an outage, to the t
       if(name==='hand'){if(JSON.parse(input).viewerSays){text(row());text(row())}return ''}
       if(name==='mind')asked.push(JSON.parse(input));return name==='mind'?'':'{}';
     }})};
-    const g=gallery({book:'/dev/null/never.json',reach:reachable(),count:false}),c=channel({models,pictures:g,publish:(e,d)=>events.push([e,d]),brands:async()=>null}),told=()=>events.filter(([e,d])=>e==='pulse'&&d.role==='pictures').map(([,d])=>d.phase);
+    const g=gallery({book:nowhere,reach:reachable(),count:false}),c=channel({models,pictures:g,publish:(e,d)=>events.push([e,d]),brands:async()=>null}),told=()=>events.filter(([e,d])=>e==='pulse'&&d.role==='pictures').map(([,d])=>d.phase);
     try{
       c.connect('en');await tick(10);await c.say('foxes');
       for(let i=0;i<120&&!told().length;i++)await tick(100);

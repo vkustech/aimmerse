@@ -31,6 +31,8 @@ Each key is the id of a service. `false` switches it off:
 {"entrypoints": {"nasa": false}}
 ```
 
+`"web-search": false` takes the web search from the writing model, whichever it is, and `"open-web": false` stops the reading of pages; each leaves the other as it is.
+
 An object changes a service: `entry` (its addresses by role, one or a list of up to eight), `purpose`, and `key`, the name of the environment variable its key is read from.
 
 ```json

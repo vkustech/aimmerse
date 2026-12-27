@@ -1,5 +1,5 @@
 // Lifts subjects off their background with the model built into macOS. Nothing
-// leaves the machine. Elsewhere, or without Swift, pictures simply stay whole.
+// leaves the machine. Elsewhere, or without Swift, a small model in the page does it instead (models.js).
 import {spawn,execFile} from 'node:child_process';
 import fs from 'node:fs';
 import {join} from 'node:path';
@@ -21,14 +21,20 @@ function pixels(file){
   }catch{}
   return NaN;
 }
-function lifter({folder=home(),source=join(import.meta.dirname,'..','..','..','..','swift','lift.swift')}={}){
-  const tool=join(folder,'lift');let child,ready;const waiting=[];
+// platform, ask: the system and how one of its programs is run (tests give their own).
+function lifter({platform=process.platform,ask=execFile,folder=home(),source=join(import.meta.dirname,'..','..','..','..','swift','lift.swift')}={}){
+  const tool=join(folder,'lift');let child,ready,why;const waiting=[];
   function build(){
     return ready??=new Promise(resolve=>{
-      if(process.platform!=='darwin')return resolve(false);
+      if(platform!=='darwin')return resolve(false);
+      const no=text=>{why=text+' A small model in the page lifts subjects off their backgrounds instead.';resolve(false)};
       try{if(fs.statSync(tool).mtimeMs>=fs.statSync(source).mtimeMs)return resolve(true)}catch{}
-      fs.mkdirSync(folder,{recursive:true});
-      execFile('/usr/bin/swiftc',['-O',source,'-o',tool],{timeout:120000},error=>resolve(!error));
+      try{fs.mkdirSync(folder,{recursive:true})}catch(error){return no('Nothing can be written to '+folder+' ('+error.code+').')}
+      // Every Mac has a /usr/bin/swiftc; without the command line tools it only opens a window that offers to install them.
+      ask('/usr/bin/xcode-select',['-p'],{timeout:10000},error=>{
+        if(error)return no('This Mac has no Swift compiler; xcode-select --install brings one.');
+        ask('/usr/bin/swiftc',['-O',source,'-o',tool],{timeout:120000},error=>error?no('The Swift compiler of this Mac could not build the tool that lifts subjects ('+(error.killed?'it took too long':'swiftc ended with '+error.code)+').'):resolve(true));
+      });
     });
   }
   function start(){
@@ -39,6 +45,8 @@ function lifter({folder=home(),source=join(import.meta.dirname,'..','..','..','.
     readline.createInterface({input:child.stdout}).on('line',line=>waiting.shift()?.(line));
   }
   return {build,
+    // Why this Mac cannot do it itself; undefined where it can, and on other systems, where nobody expects it to.
+    get why(){return why},
     // Resolves to the share of the picture the subject takes, or null.
     async lift(input,output,part){
       if(!await build()||/[\t\n]/.test(input+output)||!(pixels(input)<=VAST))return null;

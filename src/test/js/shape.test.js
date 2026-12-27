@@ -1,5 +1,6 @@
 // The checker of a sculpted form: what it lets through, what it refuses and how it says why, and how an answer is mended.
 import './home.js';
+import {program} from './program.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,7 +28,7 @@ test('The added built-ins stay finite where the language leaves them undefined, 
   assert.match(why('tanh(a,b)'),/Wrong arguments for tanh at character 1.*it takes 1 argument, here it has 2/);
 });
 test('What the language has beyond scalars, and everything else, is refused as before',()=>{
-  for(const e of ['texture(a)','dFdx(a)','vec3(a)','a;b','a.x','a[0]','gl_Position','constructor(a)','__proto__','toString()','a?b:t','a<b','a^2','a=b'])why(e);
+  for(const e of ['texture(a)','dFdx(a)','vec3(a)','a;b','a.x','a[0]','gl_Position','constructor(a)','__proto__','toString()','a?b:t','a<b?1:0','a<b<t','a==b','a!=b','a<','<a','a<>b','a^2','a=b'])why(e);
   assert.throws(()=>parse('a+'.repeat(1500)+'a'),/too complex/);assert.throws(()=>parse('a'.repeat(6001)),/too long/);
 });
 test('A refusal names the place and what is allowed there',()=>{
@@ -36,10 +37,23 @@ test('A refusal names the place and what is allowed there',()=>{
   assert.match(why('cos()'),/cos at character 1.*takes 1 argument, here it has none/);
   assert.match(why('2*(a,b)'),/near , at character 5.*holds one value/);
   assert.match(why('sin(a^2)'),/near \^ at character 6.*a power is pow\(u,v\)/);assert.match(why('a^2'),/a power is pow/);
-  assert.match(why('step(a>b,1)'),/no comparisons.*step\(edge,u\)/);
+  assert.match(why('a>b?1:0'),/no conditions.*p\?u:v is mix\(v,u,p\)/);assert.match(why('.2<b<.4'),/Two comparisons in a row, near < at character 5.*\(l<u\)\*\(u<h\)/);
   assert.match(why('.27*y'),/^Unknown name y at character 5.*cannot use another one.*Allowed: the values a, b, t, pi and the functions sin .*tanh/);
   assert.match(why('ceilplaceholder(a)'),/^Unknown name ceilplaceholder at character 1.*Allowed: /);
   assert.match(why('a+b)'),/^Unexpected \) at character 4.*one \) too many/);assert.match(why('a*'),/^Expected a value near the end/);assert.match(why('sin a'),/^Expected \( after sin/);
+});
+test('A comparison is worth 1 or 0, on the edge too, and binds weaker than arithmetic',()=>{
+  const at=(e,a,b=.5)=>value(parse(e),{a,b,t:1});
+  for(const a of [.4,.5,.6])for(const [sign,f] of [['<',(x,y)=>x<y],['>',(x,y)=>x>y],['<=',(x,y)=>x<=y],['>=',(x,y)=>x>=y]])assert.equal(at('a'+sign+'b',a),+f(a,.5),a+sign);
+  assert.equal(at('a+1>b*2',.2),1);assert.equal(at('a*(b<.6)+2',.25),2.25);assert.equal(at('mix(3,4,a>b)',.6),4);assert.equal(at('-a<b',.1),1);assert.equal(at('(.2<a)*(a<.4)',.3),1);
+  assert.equal(glsl(parse('a>=b')),'step(b,a)');assert.equal(glsl(parse('a<=b')),'step(a,b)');assert.equal(glsl(parse('a>b')),'(1.-step(a,b))');assert.equal(glsl(parse('a<b')),'(1.-step(b,a))');
+});
+test('Characters that nobody sees and signs of print do not spoil an expression',()=>{
+  for(const c of ['\u200b','\u200c','\u200d','\u2060','\ufeff','\u00ad','\u200b\u200b'])assert.equal(glsl(parse('.032*sin(211*f'+c+'loor(4000*b))')),glsl(parse('.032*sin(211*floor(4000*b))')));
+  assert.equal(glsl(parse('a\u00a0−\u202fb × π')),'(a-(b*3.14159265))');assert.equal(glsl(parse('a≤b')),'step(a,b)');
+});
+test('No expression of a hostile shape takes the reader more than a moment',()=>{
+  for(const s of ['<','a<','(a<','a<b*','<=','(','\u200b','−','a>b+','min(a<b,'])for(const n of [6000,300000]){const text=s.repeat(n/s.length),t=performance.now();why(text);assert.ok(performance.now()-t<500,s)}
 });
 test('All faults of an answer are told together, each with its expression',()=>{
   assert.throws(()=>shape({x:'tan(a',y:'b',z:'.3*y',c:undefined}),error=>/^"x": Expected \).*"z": Unknown name y.*"c": An expression is missing$/.test(error.message));
@@ -73,9 +87,9 @@ test('A writer that keeps no conversation is told the subject again with the rea
   const {asked}=await sculpted(['{"x":"a" "y":"b"}',good],false);
   assert.equal(asked.length,2);assert.match(asked[1].input,/^Subject: Trust[^]*Your previous answer failed: it is not valid JSON/);
 });
-test('Codex mends in the same thread; two conversations at once stay apart',{skip:process.platform==='win32'},async()=>{
+test('Codex mends in the same thread; two conversations at once stay apart',async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'flow-codex-')),cli=path.join(dir,'codex'),told=path.join(dir,'told'),script=path.join(dir,'server.cjs');
-  fs.writeFileSync(cli,'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'"\n',{mode:0o755});
+  program(cli,script);
   fs.writeFileSync(script,`const fs=require('fs');let n=0;const say=m=>console.log(JSON.stringify(m));
 require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);
   if(m.method==='thread/start')return say({id:m.id,result:{thread:{id:'t'+ ++n,environments:[]}}});

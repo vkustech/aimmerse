@@ -29,7 +29,7 @@ test('A machine outlives the scene that asked for it and comes as a scene of its
 });
 test('A new line lets go of a machine its answer does not ask for, keeps one it asks for; a wish about the screen keeps all',async()=>{
   for(const [line,left] of [['bread',true],['the same mill',false],['darker',false]]){
-    let cut=false;const {c,s}=open({async hand(q,send){if(q.viewerSays==='darker')send('{"look":{"theme":"dark"}}\n');else if(q.viewerSays)send(row({focus:'Mill',...(q.viewerSays==='bread'?{}:{mechanism:'rye quern: turning'})}))},
+    let cut=false;const {c,s}=open({async hand(q,send){if(q.viewerSays==='darker')send('{"look":{"theme":"dark"}}\n');else if(q.viewerSays)send(row(q.viewerSays==='bread'?{focus:'Loaf'}:{focus:'Mill',mechanism:'rye quern: turning'}))},
       build:(q,send,signal)=>new Promise((_,no)=>signal.addEventListener('abort',()=>{cut=true;no(signal.reason)},{once:true}))});
     await c.say('a mill');assert.ok(await until(()=>s.of('build').length));await c.say(line);await tick(40);assert.equal(cut,left,line);c.close();await tick(5);assert.equal(cut,true,'nothing is built once the flow is closed');
   }

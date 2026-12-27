@@ -21,7 +21,8 @@ function hostOf(target,options){
   return String(o.hostname||o.host||from.hostname||from.host||'localhost').replace(/^([^:[\]]+):\d+$/,'$1');
 }
 // Only the tests themselves are shut in: the page's runs and other programs that use home.js go on as they are.
-if(/\.test\.m?js$/.test(file)){
+// Run in one process (--test-isolation=none), the files are not what was started; the runner's own switch tells then.
+if(/\.test\.m?js$/.test(file)||process.execArgv.some(a=>/^--test(=|$)/.test(a))){
   const real=globalThis.fetch,look=dns.lookup;
   globalThis.fetch=async(target,options)=>{const u=new URL(target?.url??target);if(/^https?:$/.test(u.protocol)&&!near(u.hostname))throw refuse(u.hostname);return real(target,options)};
   // A test that has put its own dns.lookup in place says itself where a name leads: what is done with that is its subject.

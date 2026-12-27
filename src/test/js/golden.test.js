@@ -16,8 +16,8 @@ function systems(){
   return Object.fromEntries(Object.entries(seen).sort().map(([k,v])=>[k,v.map(hash).join(',')]));
 }
 const golden={
-  systems:{"build":"2cd552ca0ce7e6c6,ead54537cd7dde45","closer":"f83d7f3cb6ba2a90","eye":"c46ae9d73fde49f2","hand":"c774d0f295c2ce7d","judge":"2a16deeffdfa012a","look":"58e616dca8af4deb","mind":"e5ccc44a0efa886b","scout+web":"4807f43ced05548d","shape":"35c52c89df83ddcb","solid":"91a8c9f1763af2e8","study":"7b3d452f742dc26f","words":"ec310ba5245f0e9e"},
-  printed:{"table":"b628edbac57c51aa","registry":"f246a30ca8438734","answer":"5c9f14cc269e4f37"}};
+  systems:{"build":"3bba437c7abb1721,5880a45367feb441","closer":"f83d7f3cb6ba2a90","eye":"f2051297fae70463","hand":"8f9f91af7174a8fd","judge":"2a16deeffdfa012a","look":"58e616dca8af4deb","mind":"b4fb26accc7d6ec0","scout+web":"4807f43ced05548d","shape":"81c2dcc101cbd3b8","solid":"359c295c9b7eb4d5","study":"7b3d452f742dc26f","words":"a0f15cff6a5517a6"},
+  printed:{"table":"2b0733cc4a02c24c","registry":"f246a30ca8438734","answer":"5c9f14cc269e4f37"}};
 test('the instructions to every model are exactly as they were',()=>{
   const now=systems();
   if(process.env.GOLDEN_PRINT)console.log(JSON.stringify(now));

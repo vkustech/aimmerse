@@ -1,7 +1,7 @@
 {
   "name": "aimmerse",
   "version": "0.0.5",
-  "description": "An endless, AI-written visual channel in the browser: real pictures, live 3D, maps and charts that flow into each other",
+  "description": "An endless, AI-written visual channel in the browser",
   "license": "MIT",
   "repository": {
     "type": "git",

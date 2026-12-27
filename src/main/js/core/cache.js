@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {home} from './home.js';
+import {put} from './system.js';
 
 function cache({folder=home('files'),most=500e6}={}){
   const under=new Map();let written=0;
@@ -22,11 +23,7 @@ function cache({folder=home('files'),most=500e6}={}){
       const file=nameOf(url);
       try{const raw=fs.readFileSync(file),cut=raw.indexOf(10);if(cut>0){fs.utimes(file,new Date(),new Date(),()=>{});return {type:raw.toString('latin1',0,cut),data:raw.subarray(cut+1)}}}catch{}
       const got=await fetcher(url);
-      try{
-        fs.mkdirSync(folder,{recursive:true,mode:0o700});const part=file+'.'+process.pid+'.part';
-        fs.writeFileSync(part,Buffer.concat([Buffer.from(got.type+'\n','latin1'),got.data]),{mode:0o600});fs.renameSync(part,file);
-        if(++written%40===0)trim();
-      }catch{}
+      try{put(file,Buffer.concat([Buffer.from(got.type+'\n','latin1'),got.data]));if(++written%40===0)trim()}catch{}
       return got;
     })().finally(()=>under.delete(url));
     under.set(url,work);return work;

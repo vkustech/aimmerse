@@ -2,7 +2,8 @@
 // owner may give one address where they can be reached ("contact" in the configuration). It goes only to a service whose
 // entry in the table says that it takes one (`contact`), because its own terms ask for it; nothing is built in.
 import fs from 'node:fs';
-const product='aimmerse/'+JSON.parse(fs.readFileSync(new URL('../../../../package.json',import.meta.url),'utf8')).version,runtime='node/'+process.versions.node.split('.')[0];
+const client=Object.freeze({name:'aimmerse',version:JSON.parse(fs.readFileSync(new URL('../../../../package.json',import.meta.url),'utf8')).version});
+const product=client.name+'/'+client.version,runtime='node/'+process.versions.node.split('.')[0];
 // Neither may hold what would end the comment of a User-Agent it is written into: spaces, parentheses, a backslash.
 const sound=v=>typeof v==='string'&&/^[\x21-\x7e]{5,200}$/.test(v)&&!/[()<>"\\]/.test(v);
 const mail=v=>/^[^@,;:[\]]+@([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i.test(v);
@@ -31,4 +32,5 @@ function addressed(url,entry,contact){
   const [,head,hash]=/^([^#]*)(.*)$/s.exec(url);
   return head+(head.includes('?')?'&':'?')+entry.contact.query+'='+encodeURIComponent(contact)+hash;
 }
-export {contactOf,takes,clientName,addressed};
+// client: the same name for those who take it in a field of their own (Codex, live sources).
+export {contactOf,takes,client,clientName,addressed};

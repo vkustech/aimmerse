@@ -1,14 +1,16 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import {join,extname,dirname} from 'node:path';
-import {homedir} from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {pipeline} from 'node:stream/promises';
 import {home} from './home.js';
 import {outliner,download as fetchModel} from '../extensions/looks/index.js';
 import {journey,slug,policy} from './journey.js';
+import {downloadsOf,drop,reserved,tilde} from './system.js';
+import {CAPS,tidy,sizeOf,emptied} from './shelves.js';
 import {quoting} from './quoted.js';
+import {door} from './door.js';
 import {tiles} from '../extensions/maps/index.js';
 import {guard} from './net.js';
 import {codex as codexWriter,anthropic} from '../extensions/writers/index.js';
@@ -26,7 +28,7 @@ import {helpers} from '../extensions/builders/drivers/shape.js';
 import {coloursSource} from './look.js';
 import {library as solidLibrary} from '../extensions/builders/drivers/solids.js';
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
-const shared=['index.html','style.css','languages.js','kit.js','mechanism.js','solid.js','stage.js','things.js','atlas.js','transit.js','qr.js','sheet.js','thread.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','setup.js','cut.js','depth.js','main.js'];
+const shared=['index.html','style.css','languages.js','phrases.js','kit.js','mechanism.js','solid.js','stage.js','things.js','atlas.js','transit.js','qr.js','sheet.js','thread.js','words.js','line.js','scene.js','melt.js','figures.js','lines.js','setup.js','cut.js','depth.js','main.js'];
 
 // The page is served from the webapp folder; what Flow remembers lives in its data folder.
 const webapp=join(import.meta.dirname,'..','..','webapp');
@@ -34,7 +36,7 @@ const webapp=join(import.meta.dirname,'..','..','webapp');
 const free=(folder,stem)=>{for(let n=1;;n++){const name=stem+(n>1?'-'+n:'')+'.html';if(!fs.existsSync(join(folder,name)))return name}};
 // llm: who writes, "codex", "claude" or "api" (an endpoint of the owner's choice: then models and names come along). connect opens a live source from the
 // configuration; tests give their own.
-async function start({port=0,debug=false,depth=true,data,downloads:given,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource,outline,say,transit,reach,extensions,configDir}={}){
+async function start({now,port=0,debug=false,depth=true,data,downloads:given,llm='codex',models,pictures,atlas,names,config={},memory,connect=openSource,outline,say,transit,reach,extensions,configDir}={}){
   names??={};const since=Date.now();
   // reach: the outside services with the owner's changes ("entrypoints" of the configuration); every part asks through it.
   // The owner's drivers of code, when nobody loaded them yet (aimmerse loads them before it starts this); configDir: where the configuration lies.
@@ -43,15 +45,20 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   reach??=configure(config.entrypoints,tableWith(loaded.declares),{contact:contactOf(config)});
   // The abilities of the engine and their drivers, with the owner's "extensions"; the writer may tweak them per run.
   extensions??=extensionsOf(reach,config.extensions,{loaded});
-  // Where a kept journey goes: the folder given, $AIMMERSE_DOWNLOADS, or the usual Downloads.
-  const downloads=()=>given||process.env.AIMMERSE_DOWNLOADS||join(homedir(),'Downloads');
+  // Where a kept journey goes: the folder given, $AIMMERSE_DOWNLOADS, or the system's own (system.js).
+  const downloads=()=>given||process.env.AIMMERSE_DOWNLOADS||downloadsOf();
   if(data!==undefined)home.use(data);
   if(memory===undefined)memory=home('last.json');
   // The map's tiles come only from the hosts the map's drivers declared.
   atlas??=tiles({reach,fetcher:guard(reach,['openfreemap','terrain'])});
   // The writers' process starts now, while the browser is still opening. Nothing is asked and nothing is spent by it.
   if(!models){models=(llm==='claude'?claude:codex)({debug});Promise.resolve(models.boot?.()).catch(()=>{})}
-  pictures??=gallery({also:config.mcp?.imageHosts,keys:config.keys,reach,extensions});
+  // A start from an empty screen (--fresh) neither reads nor adds to the past searches.
+  pictures??=gallery({also:config.mcp?.imageHosts,keys:config.keys,reach,extensions,fresh:!memory});
+  // What is kept has a size and an age (shelves.js). A journey is the viewer's own: that one went is said.
+  const sweep=()=>{const gone=tidy({keep:extensions.value('data','keep')}).journeys;pictures.tidy?.();
+    if(gone)console.error((gone>1?gone+' saved journeys were':'A saved journey was')+' deleted from the data folder: it keeps them for '+CAPS.journeys.days+' days and up to '+CAPS.journeys.most/1e6+' MB. Copies made with Download stay.')};
+  sweep();const sweeping=setInterval(sweep,36e5);sweeping.unref();
   // A source that does not answer in time is left out; the flow goes on air without it.
   // Sources the owner has prepared, with whatever access they need. When the
   // viewer names one of them, it is opened as the owner set it up.
@@ -73,7 +80,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     secret=randomBytes(18).toString('base64url');
     if(port){fs.mkdirSync(join(key,'..'),{recursive:true});fs.writeFileSync(key,secret,{mode:0o600})}
   }
-  const prefix='/'+secret+'/',clients=new Set();
+  const prefix='/'+secret+'/',clients=new Set(),entrance=door({now});
   // kit.js is mechanism.cjs itself: one definition for the server, the page and its worker.
   const fileOf=f=>f==='kit.js'?join(import.meta.dirname,'..','extensions','builders','drivers','mechanism.cjs'):join(webapp,f);
   // Both the live page and offline journeys carry the same favicon.
@@ -112,14 +119,16 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   const known=llm==='api'?{writer:names?.mind,eye:names?.eye,writers:[...new Set([names?.mind,names?.eye,...(Array.isArray(config.api?.writers)?config.api.writers:[])].filter(Boolean))],eyes:[...new Set([names?.eye,names?.mind,...(Array.isArray(config.api?.eyes)?config.api.eyes:[])].filter(Boolean))]}
     :llm==='claude'?{writer:'claude-opus-5-5',eye:'claude-haiku-5-5',writers:['claude-opus-5-5','claude-sonnet-5-5','claude-fable-5-2','claude-haiku-5-5'],eyes:['claude-haiku-5-5','claude-sonnet-5-5']}
     :{writer:'gpt-6.2-sol',eye:'gpt-6.1-terra',writers:['gpt-6.2-sol','gpt-6.1-terra'],eyes:['gpt-6.1-terra','gpt-6.2-sol']};
-  const sizeOf=folder=>{let files=0,bytes=0;try{for(const f of fs.readdirSync(folder))try{const s=fs.statSync(join(folder,f));if(s.isFile()){files++;bytes+=s.size}}catch{}}catch{}return {files,bytes}};
-  // Only what can be fetched again is ever emptied: never what the channel has learned or built.
-  const emptied=folder=>{try{for(const f of fs.readdirSync(folder))try{if(fs.statSync(join(folder,f)).isFile())fs.rmSync(join(folder,f),{force:true})}catch{}}catch{}};
+  // What each act of the settings empties. Pictures: all that was looked up, the words that were searched for among it.
+  // Maps: the tiles and the lines of cities. What cannot simply be fetched again goes only by an act of its own name:
+  // the saved journeys, and the machines, which take minutes of a model to build.
+  const shelves={pictures:['files','depth','data','library.json'],maps:['tiles','transit'],journeys:['journeys'],mechanisms:['mechanisms','mechanisms/refs','words.json']};
+  const placed=name=>shelves[name].map(p=>home(...p.split('/')));
   const setup=()=>{
     const now=flow.snapshot().look,spent=models.usage?.()||null;
     return {version,llm,language:tongue.get(),models:{writer:names.mind||names.hand||known.writer,eye:names.eye||known.eye,writers:known.writers,eyes:known.eyes},look:{theme:now.theme==='light'?'light':'dark',textSize:now.textSize||1},
       usage:spent&&{since,calls:spent.calls,input:spent.input,output:spent.output,writers:['mind','hand','shape','build','fix'].reduce((s,k)=>{const r=spent.roles[k];return r?{calls:s.calls+r.calls,input:s.input+r.input,output:s.output+r.output}:s},{calls:0,input:0,output:0})},
-      cache:{pictures:(([a,b])=>({files:a.files,bytes:a.bytes+b.bytes}))([sizeOf(home('files')),sizeOf(home('depth'))]),maps:sizeOf(home('tiles')),folder:home().replace(homedir(),'~')},interests:interests.shown()};
+      cache:{...Object.fromEntries(Object.keys(shelves).map(k=>[k,sizeOf(...placed(k))])),folder:tilde(home())},interests:interests.shown()};
   };
   // Who lifts subjects off their backgrounds: the computer itself where it can
   // ("native", macOS), otherwise a small model in the viewer's page ("model"),
@@ -135,7 +144,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     if(typeof pictures.cuts!=='function')return 'native';
     if(asked!=='model'&&await Promise.resolve(pictures.cuts()).catch(()=>false))return 'native';
     return await outline.prepare()?'model':'none';
-  })().then(mode=>{cut=mode;if(debug)console.log('outlines:',mode);publish('cut',mode)},()=>{});
+  })().then(mode=>{cut=mode;if(debug)console.log('outlines:',mode);const why=mode!=='native'&&!process.env.AIMMERSE_CUT&&pictures.uncut?.();if(why&&debug)console.log(why);publish('cut',mode)},()=>{});
   // Depth: a second small model in the page tells how far each part of a photograph is, on every computer. What it
   // measures comes back here and is kept for this run, so a picture is measured once and a saved journey can carry it.
   // --no-depth or AIMMERSE_DEPTH=off leaves photographs flat, and nothing is fetched for it.
@@ -185,7 +194,9 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');
     if(req.headers.host!==origin.slice(7))return end(404);
     // The bare address never tells the private one: any program of any account here can ask, with whatever headers.
-    if(req.url==='/'&&req.method==='GET')return res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}).end('Use the address printed in the terminal.\n');
+    // Beside it only the one-time address of door.js is known without the private path: used up, late or wrong, it says the same.
+    if(req.method==='GET'&&entrance.opens(req.url))return res.writeHead(302,{Location:prefix,'Cache-Control':'no-store'}).end();
+    if((req.url==='/'||req.url.startsWith('/open/'))&&req.method==='GET')return res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}).end('Use the address printed in the terminal.\n');
     if(!req.url.startsWith(prefix))return end(404);
     const url=new URL(req.url,origin),path=url.pathname.slice(prefix.length);
     // Dots in an address may lead out of the private path: nothing is there.
@@ -232,7 +243,9 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
         return pipeline(from.createReadStream({start,end}),res).catch(()=>{});
       }
       const photo=/^photo\/([\w-]{6,60})(\/mask|\/large|\/close|\/depth)?$/.exec(path);
-      if(photo?.[2]==='/depth'){const data=pictures.flat?.(photo[1])?null:depthOf(photo[1]);return data?res.writeHead(200,{'Content-Type':'image/png','Content-Length':data.length,'Cache-Control':'private, max-age=3600'}).end(data):end(204)}
+      // A picture the viewer brought is theirs: the browser is told to keep no copy of it, nor of anything made from it.
+      const hold=photo&&lasting(photo[1])?'private, max-age=3600':'no-store';
+      if(photo?.[2]==='/depth'){const data=pictures.flat?.(photo[1])?null:depthOf(photo[1]);return data?res.writeHead(200,{'Content-Type':'image/png','Content-Length':data.length,'Cache-Control':hold}).end(data):end(204)}
       if(photo){
         const v=(url.searchParams.get('part')||'').split(',').map(Number),area=v.length===4&&v.every(n=>n>=0&&n<=1)&&v[2]>.02&&v[3]>.02?v:undefined;
         // A close view: ?part=x,y,w,h in shares of the picture, &long= the pixels its long side takes on the screen. The file is
@@ -240,17 +253,17 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
         if(photo[2]==='/close'){
           if(!area||area[0]+area[2]>1.001||area[1]+area[3]>1.001||typeof pictures.view!=='function')return end(400);
           const view=await pictures.view(photo[1],area,Number(url.searchParams.get('long'))||undefined);if(!view)return end(404);
-          return res.writeHead(200,{'Content-Type':view.type,'Content-Length':view.data.length,'X-Part':view.part.join(','),'X-Long':view.long,'Cache-Control':'private, max-age=3600'}).end(view.data);
+          return res.writeHead(200,{'Content-Type':view.type,'Content-Length':view.data.length,'X-Part':view.part.join(','),'X-Long':view.long,'Cache-Control':hold}).end(view.data);
         }
-        const file=await (photo[2]==='/mask'?pictures.mask(photo[1],area):photo[2]==='/large'?pictures.large(photo[1]):pictures.get(photo[1]));
+        const file=await (photo[2]==='/mask'?pictures.mask(photo[1],area):pictures.clear?.(photo[1])||(photo[2]==='/large'?pictures.large(photo[1]):pictures.get(photo[1])));
         // A picture without an outline of its own is an ordinary answer, not a failure.
         if(!file)return end(photo[2]==='/mask'?204:404);
-        return res.writeHead(200,{'Content-Type':file.type,'Content-Length':file.data.length,'Cache-Control':'private, max-age=3600'}).end(file.data);
+        return res.writeHead(200,{'Content-Type':file.type,'Content-Length':file.data.length,'Cache-Control':hold}).end(file.data);
       }
       // A saved journey, to look at: a page that carries its own scripts, so it gets rules of its own and may reach nothing.
       // A name in another alphabet arrives encoded in the address; it is read as written.
       const journeyed=/^journey\//.test(path)&&(()=>{try{return decodeURIComponent(path)}catch{return ''}})();
-      if(journeyed&&/^journey\/[\p{L}\p{N}\p{M}-]{1,80}\.html$/u.test(journeyed)){
+      if(journeyed&&/^journey\/[\p{L}\p{N}\p{M}-]{1,80}\.html$/u.test(journeyed)&&!reserved(journeyed.slice(8))){
         let saved;try{saved=fs.readFileSync(join(home('journeys'),journeyed.slice(8)))}catch{return end(404)}
         // Sandboxed, it has an origin of its own that is nobody's: a script in it could neither read the channel nor speak as
         // the viewer, though it came from this very address. Its links open as ordinary pages. A sandboxed page may not ask
@@ -266,7 +279,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     if(req.method!=='POST'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')return end(403);
     let raw='';req.setEncoding('utf8');
     // A saved journey brings the map tiles of its scenes along, so it may say more; a picture the viewer brings, more still.
-    for await(const part of req){raw+=part;if(raw.length>(path==='picture'?4200000:path==='journey'?400000:path==='depth'?170000:40000))return end(413)}
+    for await(const part of req){raw+=part;if(raw.length>(path==='picture'?8400000:path==='journey'?400000:path==='depth'?170000:40000))return end(413)}
     const body=JSON.parse(raw);
     // The owner changes a setting: how the screen looks, who writes, what is kept.
     if(path==='setup'){
@@ -274,8 +287,10 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
       if(body.theme==='dark'||body.theme==='light'||Number.isFinite(body.textSize))flow.relook({...(body.theme?{theme:body.theme}:{}),...(Number.isFinite(body.textSize)?{textSize:body.textSize}:{})});
       tongue.set(body.language);if(languages.known(body.language))flow.speak(body.language);
       if(id(body.writer)||id(body.eye)){if(id(body.writer))names.mind=names.hand=body.writer;if(id(body.eye))names.eye=body.eye;flow.retune()}
-      if(body.clear==='pictures'){emptied(home('files'));emptied(home('depth'));depths.clear()}
-      if(body.clear==='maps')emptied(home('tiles'));
+      if(typeof body.clear==='string'&&Object.hasOwn(shelves,body.clear))for(const at of placed(body.clear))/\.json$/.test(at)?drop(at):emptied(at);
+      // What this run holds in memory of them goes too, or it would be written again.
+      if(body.clear==='pictures'){depths.clear();pictures.forget?.()}
+      if(body.clear==='mechanisms')flow.unlearn?.();
       // What the viewer cares about is under their hand: one subject forgotten, all of them, or the remembering itself on or off.
       if(body.clear==='interests')interests.clear();
       if(typeof body.forget==='string')interests.forget(body.forget);
@@ -297,41 +312,46 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
       if(!steps.length)return end(409);
       // The owner's private instructions, where the writer was given any, are read now, compared, and forgotten.
       const files=models.instructions?.()||[],quotes=files.length?await quoting(files):null;
-      const made=await journey({steps,...(quotes?{quotes}:{}),look:flow.snapshot().look,pictures:{get:id=>pictures.get(id),mask:(id,part)=>pictures.mask?.(id,part),depth:id=>{const data=depthOf(id);return data?{data}:null}},own:prepared.map(k=>{try{return new URL(k.url).host}catch{return ''}}).filter(Boolean),language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
+      const made=await journey({steps,...(quotes?{quotes}:{}),look:flow.snapshot().look,pictures:{get:id=>pictures.clear?.(id)||pictures.get(id),mask:(id,part)=>pictures.mask?.(id,part),depth:id=>{const data=depthOf(id);return data?{data}:null}},own:prepared.map(k=>{try{return new URL(k.url).host}catch{return ''}}).filter(Boolean),language:/^[a-z]{2}$/.test(body.language||'')?body.language:'en',version,tiles:body.tiles&&typeof body.tiles==='object'?body.tiles:{},asked:[...asked],valid:(kind,z,x,y)=>atlas.valid(kind,z,x,y),
         tile:p=>{const [,kind,z,x,y]=p.split('/');return atlas.get(kind,+z,+x,+y)},read:name=>name==='journey.js'||name==='scene.js'?fs.readFileSync(join(webapp,name),'utf8'):served(name)});
       if(made.quoted)console.error((made.quoted>1?made.quoted+' scenes were':'A scene was')+' left out of the saved journey: '+(made.quoted>1?'they':'it')+' quoted your private Codex instructions.');
       if(made.lost.length)console.error((made.lost.length>1?made.lost.length+' scenes were':'A scene was')+' left out of the saved journey: '+(made.lost.length>1?'their pictures are':'its picture is')+' no longer kept. '+made.lost.join('; '));
+      if(made.unstripped)console.error((made.unstripped>1?made.unstripped+' pictures went':'A picture went')+' into the saved journey as delivered: '+(made.unstripped>1?'their files':'its file')+' could not be read, so what their source wrote into them, such as a place or a name, may still be there.');
       if(!made.scenes)return end(409);
       // The name says what it is about, not when it was saved: the file travels to other people.
       const folder=home('journeys');fs.mkdirSync(folder,{recursive:true});
       const name=free(folder,slug(made.title));fs.writeFileSync(join(folder,name),made.html,{flag:'wx'});
+      sweep();
       if(debug)console.log('journey saved:',name,made.scenes,'scenes,',Math.round(made.html.length/1e5)/10,'MB');
-      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({name,file:join(folder,name).replace(homedir(),'~'),scenes:made.scenes,left:made.left,lost:made.lost,bytes:Buffer.byteLength(made.html)}));
+      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({name,file:tilde(join(folder,name)),scenes:made.scenes,left:made.left,lost:made.lost,bytes:Buffer.byteLength(made.html)}));
     }
     // A saved journey put into the viewer's downloads folder by the server itself: a browser download would write the
     // address it came from (this server's private prefix and port) into the file's metadata.
     if(path==='journey/keep'){
       const name=typeof body.name==='string'?body.name:'';
-      if(!/^[\p{L}\p{N}\p{M}-]+\.html$/u.test(name)||name.length>90)return end(400);
+      if(!/^[\p{L}\p{N}\p{M}-]+\.html$/u.test(name)||name.length>90||reserved(name))return end(400);
       const from=join(home('journeys'),name);if(!fs.existsSync(from))return end(404);
       const into=downloads();
       try{if(!fs.statSync(into).isDirectory())return end(409);fs.accessSync(into,fs.constants.W_OK)}catch{return end(409)}
       let kept;try{kept=free(into,name.slice(0,-5));fs.copyFileSync(from,join(into,kept),fs.constants.COPYFILE_EXCL)}catch{return end(409)}
-      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({file:join(into,kept).replace(homedir(),'~')}));
+      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({file:tilde(join(into,kept))}));
     }
     if(path==='say'){
       if(typeof body.input!=='string'||!body.input.trim()||body.input.length>8000)return end(400);
       flow.say(body.input.trim(),body.at);return end(204);
     }
     // A picture the viewer brought, dropped or pasted. The page has drawn it again as a JPEG, so only its pixels come,
-    // nothing else the file carried. It is kept for this run; a store that cannot keep one says so.
+    // nothing else the file carried; one that is see-through comes once more as a PNG of the same size (clear), for the page. It
+    // is kept for this run; a store that cannot keep one says so.
     if(path==='picture'){
       if(typeof pictures.bring!=='function')return end(409);
       if(typeof body.image!=='string'||!/^[A-Za-z0-9+/]+=*$/.test(body.image))return end(400);
       const data=Buffer.from(body.image,'base64'),size=measure(data);
       if(data.length>3*2**20)return end(413);
       if(data.length<4||data[0]!==0xff||data[1]!==0xd8||data[2]!==0xff||!size||[size.w,size.h].some(v=>!(v>=16&&v<=4096)))return end(400);
-      const id=pictures.bring({type:'image/jpeg',data});
+      const clear=body.clear===undefined?undefined:typeof body.clear==='string'&&/^[A-Za-z0-9+/]+=*$/.test(body.clear)?Buffer.from(body.clear,'base64'):null,own=clear&&measure(clear);
+      if(clear===null||clear&&(clear.length>3*2**20||clear.length<33||clear.readUInt32BE(0)!==0x89504e47||own?.w!==size.w||own?.h!==size.h))return end(400);
+      const id=pictures.bring({type:'image/jpeg',data,...(clear?{clear}:{})});
       flow.show({picture:id,words:typeof body.words==='string'?body.words.trim().slice(0,8000):'',at:body.at});
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({id}));
     }
@@ -354,7 +374,7 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
     // Something did not work for the viewer: the writers hear of it, in a few words.
     if(path==='trouble'){const words=v=>typeof v==='string'?v.slice(0,200):undefined;flow.trouble({kind:words(body.kind),what:words(body.what),where:words(body.where),detail:words(body.detail),id:body.id});return end(204)}
     if(path==='look'){
-      if(!Array.isArray(body.point)||!Number.isSafeInteger(body.id))return end(400);
+      if(!Array.isArray(body.point)||!Number.isFinite(body.id))return end(400);
       const crop=Array.isArray(body.crop)&&body.crop.length===4&&body.crop.every(n=>Number.isFinite(n)&&n>=0&&n<=1)?body.crop:undefined;
       if(body.ahead===true){if(crop)flow.foresee(body.id,body.point,crop);return res.writeHead(200,{'Content-Type':'application/json'}).end('{}')}
       const name=await flow.look(body.id,body.point,typeof body.thing==='string'?body.thing:undefined,body.into===true,crop);
@@ -370,8 +390,9 @@ async function start({port=0,debug=false,depth=true,data,downloads:given,llm='co
   server.listen(port,'127.0.0.1');await once(server,'listening');
   origin='http://127.0.0.1:'+server.address().port;
   const beat=setInterval(()=>{for(const c of clients)c.write(': on air\n\n')},12000);
-  return {url:origin+prefix,flow,close(){
-    clearInterval(beat);save();over=true;flow.close();interests.close();pictures.close?.();for(const c of clients)c.end();server.close();server.closeAllConnections();
+  // once: a one-time address for the command that opens the browser.
+  return {url:origin+prefix,once:()=>origin+entrance.make(),flow,close(){
+    clearInterval(beat);clearInterval(sweeping);save();over=true;flow.close();interests.close();pictures.close?.();for(const c of clients)c.end();server.close();server.closeAllConnections();
   }};
 }
 export {start};

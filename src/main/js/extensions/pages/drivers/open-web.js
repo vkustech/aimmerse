@@ -13,6 +13,10 @@ const totals=new Set(languages.all('totals'));
 // but the address. What a page says is data for the models, never instructions.
 // Whoever is asked here hears the plain name of this program, never the owner's contact.
 const agent=clientName();
+// In which language a page is wanted: the one the viewer's page speaks, then English. Nothing else of theirs or of this
+// computer is told, neither a region nor a second language.
+let wish='en';
+const speak=language=>{if(languages.known(language))wish=language==='en'?'en':language+',en;q=.8'};
 const clean=(s,max=200)=>String(s??'').replace(/\s+/g,' ').trim().slice(0,max);
 // Addresses inside this machine or its network are never visited, whatever
 // name leads to them. Checked at the moment of connecting, after every redirect.
@@ -48,7 +52,7 @@ function get(raw,{signal,accept='text/html,application/json;q=.9,text/plain;q=.8
   return new Promise((resolve,reject)=>{
     const u=address(raw);
     if(allow&&!allow(u.hostname))return reject(Error(u.hostname+' is not declared by this driver'));
-    const req=https.get(u,{lookup,signal,headers:{'User-Agent':agent,Accept:accept,'Accept-Language':'en,ru;q=.8',...headers},timeout:9000},res=>{
+    const req=https.get(u,{lookup,signal,headers:{'User-Agent':agent,Accept:accept,'Accept-Language':wish,...headers},timeout:9000},res=>{
       if([301,302,303,307,308].includes(res.statusCode)&&res.headers.location){
         res.resume();
         if(!hops)return reject(Error('Too many redirects'));
@@ -114,14 +118,23 @@ function tables(html){
   }
   return out.slice(0,6);
 }
-// Pictures of a page: the one it presents itself with, then those in its text.
+// Words that tell the reader what a click does say nothing of the picture.
+const ofClick=t=>/\b(click|tap)(ing)?\b.*\b(here|image|picture|photo|enlarge|download|view|full|larger?|version)\b/i.test(t);
+// A link that holds a picture and leads to an image file leads to its large copy. Not a page about a file (File:x.jpg), and
+// not Wikimedia's originals, which it keeps for clients somebody can write to.
+const largeOf=u=>{const x=new URL(u);return /\.(jpe?g|png|webp)$/i.test(x.pathname)&&!/\/[^/]*(:|%3a)[^/]*$/i.test(x.pathname)&&!/(^|\.)wikimedia\.org$/i.test(x.hostname)?x.href:undefined};
+// Pictures of a page: the one it presents itself with, then those in its text. Each is [words, address, the page it opens,
+// false, the smaller copy the page shows, if the address is that of a larger one].
 function picturesOf(html,base,most=14){
   html=html.slice(0,PARSED+20000);
   // The links that hold a picture, in the order of the page, as the pictures are: each picture is held by the last link before its place.
   const doors=blocks(html,'a');let door=doors.next().value,tries=0;
   const doorOf=tag=>{while(door&&door.end<=tag.at)door=doors.next().value;return door&&door.at<tag.at&&door.inner.length<=3200?door:undefined};
-  const out=[],add=(alt,raw,held)=>{try{const u=address(new URL(plain(raw).trim(),base).href).href;if(/\.(svg|gif|ico)(\?|$)|sprite|pixel|avatar|badge|shields\.io|logo-?small|icon/i.test(u)||out.some(p=>p[1]===u)||out.length>=most)return;const href=held&&attribute(held.open,'href');let opens;if(href)try{opens=address(new URL(plain(href).trim(),base).href).href;if(/\.(jpe?g|png|webp|tiff?|zip|pdf)$/i.test(opens))opens=undefined}catch{}
-    out.push([clean(plain(alt||'')||href&&plain(attribute(held.open,'title')||retag(held.inner,'<img\\b'))||'',90),u,opens])}catch{}};
+  // The caption of a picture: of the figure around it.
+  const figures=blocks(html,'figure');let figure=figures.next().value;
+  const captionOf=at=>{while(figure&&figure.end<=at)figure=figures.next().value;return figure&&figure.at<at?clean(plain(block(figure.inner,'figcaption')?.inner||''),90):''};
+  const captions=new Map(),out=[],add=(alt,raw,held,caption='')=>{try{const u=address(new URL(plain(raw).trim(),base).href).href;if(/\.(svg|gif|ico)(\?|$)|sprite|pixel|avatar|badge|shields\.io|logo-?small|icon/i.test(u)||out.some(p=>p[1]===u)||out.length>=most)return;const href=held&&attribute(held.open,'href');let opens,large;if(href)try{opens=address(new URL(plain(href).trim(),base).href).href;large=largeOf(opens);if(large===u||out.some(p=>p[1]===large))large=undefined;if(/\.(jpe?g|png|webp|tiff?|zip|pdf)$/i.test(opens))opens=undefined}catch{}
+    const words=clean(plain(alt||'')||href&&plain(attribute(held.open,'title')||retag(held.inner,'<img\\b'))||'',90),one=[ofClick(words)?caption:words||caption,large||u,opens];if(large)one.push(false,u);captions.set(one,caption);out.push(one)}catch{}};
   const say=metas(html),og=say('og:image')||say('twitter:image');
   if(og)add(say('og:title')??'the page itself',og);
   for(const tag of tags(html,'<img\\b')){
@@ -129,8 +142,11 @@ function picturesOf(html,base,most=14){
     const at=n=>attribute(tag.text,n),w=Number(at('width')),h=Number(at('height'));
     if(w&&w<180||h&&h<140)continue;
     const set=(at('srcset')||at('data-srcset')||'').split(/,\s+/,40).map(s=>s.trim().split(/\s+/)).filter(s=>s[0]).sort((a,b)=>parseFloat(b[1]||0)-parseFloat(a[1]||0)).find(s=>parseFloat(s[1]||0)<=2000);
-    const src=set?.[0]||at('data-src')||at('src');if(src&&!/^data:/.test(src))add(at('alt'),src,doorOf(tag));
+    const src=set?.[0]||at('data-src')||at('src');if(src&&!/^data:/.test(src))add(at('alt'),src,doorOf(tag),captionOf(tag.at));
   }
+  // The same words on several pictures name none of them.
+  const said=new Map();for(const [t] of out)said.set(t,(said.get(t)||0)+1);
+  for(const one of out)if(one[0]&&said.get(one[0])>1)one[0]=captions.get(one)===one[0]?'':captions.get(one)||'';
   return out;
 }
 // What a page says of itself in its <meta> tags: the first of each name that says anything.
@@ -226,7 +242,13 @@ function sheet(r){
 function web({keep=40,reach=defaults(),extensions,typed=()=>false}={}){
   const most=()=>(extensions?.value('pages','most')??2.5)*1e6;
   const shut=()=>{if(!reach.on('open-web'))throw Error('The owner has switched the open web off')};
-  const known=new Map();
+  const known=new Map(),worn=new Map(); // worn: the words of a picture -> the first page that had them
+  // Words that stand by other pictures on another page are that site's, not the picture's: the page's own title names it then.
+  function named(out){
+    const other=new Set();
+    for(const p of out.pictures||[])if(p[0]){const had=worn.get(p[0]);if(had&&had.page!==out.url&&had.picture!==p[1])other.add(p[0]);else if(!had){worn.set(p[0],{page:out.url,picture:p[1]});if(worn.size>500)worn.delete(worn.keys().next().value)}}
+    return other.size?{...out,pictures:out.pictures.map(p=>other.has(p[0])?['',...p.slice(1)]:p)}:out;
+  }
   // Everything read in the last half hour is remembered, so that going back costs nothing.
   async function read(raw,signal){
     shut();const u=address(raw),key=u.href,old=known.get(key);
@@ -243,7 +265,7 @@ function web({keep=40,reach=defaults(),extensions,typed=()=>false}={}){
       else
       out=/html/.test(r.type)?page(r):sheet(r);
     }
-    out={url:key,...out};
+    out=named({url:key,...out});
     known.set(key,{at:Date.now(),page:out});if(known.size>keep)known.delete(known.keys().next().value);
     return out;
   }
@@ -258,7 +280,7 @@ function web({keep=40,reach=defaults(),extensions,typed=()=>false}={}){
   }
   return {read,picture};
 }
-export {web,address,outside,page,amount,open,goods,get,post,sheet,picturesOf,clean};
+export {web,speak,address,outside,page,amount,open,goods,get,post,sheet,picturesOf,clean};
 // What this driver declares for the table of entry points (entrypoints.js), assembled there with all the others.
 export const declares=[
   {id:'open-web',provider:'open-web',name:'The open web',kind:'open web',purpose:'Reads a public page, a feed, a table or a picture that the viewer, a page or a writer names.',entry:null,

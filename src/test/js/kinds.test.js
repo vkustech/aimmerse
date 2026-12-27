@@ -1,5 +1,6 @@
 // What a sentence says of its scene is true, and what a viewer asked for is not held up by what takes long to come.
 import {studio,row,tick} from './stand-ins.js';
+import {nowhere} from './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -96,7 +97,7 @@ test('Three lists in a row are told to the writers once; with something shown be
 });
 test('A busy archive is asked once more for the films of a scene after its rest, and is not hurried',async()=>{
   const real=globalThis.fetch,seen=[];globalThis.fetch=async u=>{seen.push(String(u));return new Response(/categoryinfo/.test(u)?'{"query":{"pages":{"1":{"title":"Category:Videos of herons","missing":""}}}}':'{"error":{"code":"cirrussearch-too-busy-error"}}',{headers:{'content-type':'application/json'}})};
-  const g=gallery({book:'/dev/null/never.json',count:false});
+  const g=gallery({book:nowhere,count:false});
   try{
     // The rest is twelve seconds: whoever cannot wait so long leaves, and until then nothing more is asked.
     await assert.rejects(g.films('heron flying',AbortSignal.timeout(900)));assert.equal(seen.length,2);assert.match(seen[1],/generator=search/);

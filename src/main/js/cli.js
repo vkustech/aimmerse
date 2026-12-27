@@ -13,12 +13,14 @@ import {dirname,resolve} from 'node:path';
 import {configure,tableWith} from './core/entrypoints.js';
 import {extensionsOf,load} from './core/extensions.js';
 import {home} from './core/home.js';
+import {endings,opener,privacy,textOf} from './core/system.js';
 import {contactOf} from './core/contact.js';
 
 const usage=`Usage: aimmerse [options] [prompt]
 
-Starts an endless, AI-written visual channel on this computer and opens it
-in the browser. Type a line to steer it; press, double-click, zoom and turn.
+Starts an AI guide on this computer and opens it in the browser. It leads
+you through any subject, scene after scene, and adapts to what you do:
+type a line to steer it; press, double-click, zoom and turn.
 Whatever follows the options is a prompt, the first thing said to it:
   aimmerse --fresh how does a sextant work
 
@@ -58,7 +60,7 @@ Options:
                    (default $AIMMERSE_HOME or ~/.cache/aimmerse)
   --downloads <dir>
                    where Download in the settings puts a saved journey
-                   (default $AIMMERSE_DOWNLOADS or ~/Downloads)
+                   (default $AIMMERSE_DOWNLOADS or your downloads folder)
   --fresh          start from an empty screen instead of the scenes
                    kept from last time
   --no-open        print the address without opening the browser
@@ -91,8 +93,9 @@ package name. It exports id, kind, declares and calls. The fetch it is handed
 asks only the hosts it declares; it is a program of yours all the same, and
 runs with your rights. A wrong one is left out.
 
-Subjects are lifted off their backgrounds by macOS itself. On other systems a
-small open model does it in the browser; it is fetched once (20 MB) into the
+Subjects are lifted off their backgrounds by macOS itself, if its command line
+tools are installed (xcode-select --install). Otherwise, and on other systems,
+a small open model does it in the browser; it is fetched once (20 MB) into the
 data folder. AIMMERSE_CUT=off does without, AIMMERSE_CUT=model uses the model
 on macOS too. GITHUB_TOKEN, if set, lifts GitHub's hourly reading limit; it is
 sent only for a GitHub address you type yourself.
@@ -112,10 +115,12 @@ const free=port=>new Promise(resolve=>{
   const probe=net.createServer().once('error',()=>resolve(false)).once('listening',()=>probe.close(()=>resolve(true)));
   probe.listen(port,'127.0.0.1');
 });
-function browse(url){
-  const [cmd,args]=process.platform==='darwin'?['open',[url]]:process.platform==='win32'?['cmd',['/c','start','',url]]:['xdg-open',[url]];
-  const child=spawn(cmd,args,{stdio:'ignore',detached:true});
-  child.on('error',()=>console.log('Open it in a browser: '+url));child.unref();
+// The command is given a one-time address (core/door.js): others may read what a command is called with. This terminal is
+// the owner's own, so what is said here is the private one.
+function browse({url,once}){
+  const {command,args,options}=opener(once()),child=spawn(command,args,{stdio:'ignore',...options}),told=()=>console.log('Open it in a browser: '+url);
+  // Not there at all, or there and without a browser to open (xdg-open on a server).
+  child.on('error',told);child.on('exit',code=>{if(code)told()});child.unref();
 }
 // Why a configuration cannot be read, in plain words. What stands in it is never repeated: it may hold keys.
 function unread(file,error,source){
@@ -139,7 +144,7 @@ async function main(argv=process.argv.slice(2)){
   const wanted=values.port===undefined?4319:Number(values.port);
   if(!Number.isInteger(wanted)||wanted<0||wanted>65535){console.error('--port must be a number from 0 to 65535');return 2}
   let config={};
-  if(values.config){let source;try{source=fs.readFileSync(values.config,'utf8');config=JSON.parse(source)}catch(error){console.error(unread(values.config,error,source));return 2}}
+  if(values.config){let source;try{source=textOf(fs.readFileSync(values.config));config=JSON.parse(source)}catch(error){console.error(unread(values.config,error,source));return 2}}
   if(!config||typeof config!=='object'||Array.isArray(config)){console.error('The configuration '+values.config+' must be a JSON object: {...}');return 2}
   // The outside services, with the owner's changes: made once here, refused at once if anything is wrong.
   // The owner's drivers of code load first: one that is wrong is refused with its reason, and the rest go on.
@@ -167,7 +172,9 @@ async function main(argv=process.argv.slice(2)){
     if(!url){console.error('--llm api needs the address of the endpoint: --api <url>, or AIMMERSE_API_URL');return 2}
     if(!names.mind&&!names.hand){console.error('--llm api needs --model: the writing model, as the endpoint names it');return 2}
     names.mind??=names.hand;names.hand??=names.mind;names.eye??=names.mind;
-    const web=values['web-model']||api.web;if(web&&!id(web)){console.error('--web-model needs a model id');return 2}
+    const named=values['web-model']||api.web;if(named&&!id(named)){console.error('--web-model needs a model id');return 2}
+    // Switched off by the owner, the web search has no model either.
+    const web=reach.on('web-search')?named:undefined;
     models=router({url,key:process.env.AIMMERSE_API_KEY||api.key,writer:names.mind,eye:names.eye,web,headers:api.headers&&typeof api.headers==='object'?api.headers:{},effort:api.effort===true,insecure:api.insecure===true,debug:log});
     try{await models.check()}catch(error){return refused(error)}
     if(log)console.log('The endpoint is '+new URL(url).host+(web?'; searches with '+web:'; no model searches the web'));
@@ -180,10 +187,10 @@ async function main(argv=process.argv.slice(2)){
   if(port!==wanted)console.log('Port '+wanted+' is taken; using another one.');
   const app=await start({port,debug:log,depth:values.depth,llm:values.llm,names,...(models?{models}:{}),config,reach,extensions,...(values.data?{data:values.data}:{}),...(values.downloads?{downloads:values.downloads}:{}),...(values.fresh?{memory:null}:{}),...(prompt?{say:prompt.slice(0,8000)}:{})});
   console.log('On air '+app.url);
-  if(log){const writes=values.llm==='claude'?chosen('mind',names.mind):names.mind||'gpt-6.2-sol',looks=values.llm==='claude'?chosen('eye',names.eye):names.eye||'gpt-6.1-terra';console.log('Writes with '+values.llm+': '+writes+', looks with '+looks)}
+  if(log){const writes=values.llm==='claude'?chosen('mind',names.mind):names.mind||'gpt-6.2-sol',looks=values.llm==='claude'?chosen('eye',names.eye):names.eye||'gpt-6.1-terra';console.log('Writes with '+values.llm+': '+writes+', looks with '+looks);const lies=privacy(home());if(lies)console.log(lies)}
   if(prompt&&log)console.log('Will ask: '+(prompt.length>90?prompt.slice(0,90)+'…':prompt));
-  if(values.open)browse(app.url);
-  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{app.close();process.exit(0)});
+  if(values.open)browse(app);
+  for(const signal of endings())process.once(signal,()=>{app.close();process.exit(0)});
   // One failed request must never take the channel off air.
   process.on('unhandledRejection',error=>console.error('Unexpected: '+(values.debug&&error?.stack||error?.message||error)));
   return null;

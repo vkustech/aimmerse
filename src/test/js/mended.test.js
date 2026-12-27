@@ -88,7 +88,7 @@ test('an English line on a German page: names of figures, the scenes and a saved
   const heard=[],s=studio({mind:silent,hand:async(q,send)=>{if(q.viewerSays)send(need({data:'life expectancy',places:['Germany','Japan']})+row({say:'People in Japan live the longest of all.'}))}});
   const c=s.open({data:{find:async(w,o)=>{heard.push(o.language);return null}}});c.connect('de');await tick(20);await c.say('How long do people live in Germany and Japan?');await tick(50);
   assert.deepEqual([...new Set(heard)],['en']);const one=c.snapshot().steps.find(x=>/Japan/.test(x.say));assert.equal(one.language,'en');c.air(one.id,'de');assert.equal(c.journey().at(-1).language,'en');
-  heard.length=0;await c.say('Fuji');await tick(50);assert.deepEqual([...new Set(heard)],[undefined],'a name tells no language');
+  heard.length=0;await c.say('Fuji');await tick(50);assert.deepEqual([...new Set(heard)],['en'],'a name tells no language: it is that of the line before');
 });
 test('an address that ends in a bracket of its own is read whole; one in brackets, or before a full stop, is not lengthened by them',async()=>{
   const s=studio({mind:silent,hand:silent}),c=s.open();c.connect('en');await tick(10);

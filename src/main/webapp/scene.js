@@ -5,6 +5,7 @@
 onmessage=({data:{id,image,mask,part,small,area}})=>{
   try{const made=split(image,mask,part,small,area);postMessage({id,made},made?[made.front.data.buffer,made.back.data.buffer]:[])}
   catch(error){postMessage({id,failed:String(error.message)})}
+  image.close();mask?.close(); // (its own copies)
 };
 function split(image,mask,part,small,area){
   const k=small?Math.min(2,Math.max(1,1240/image.width)):Math.min(1,1500/image.width),W=Math.round(image.width*k),H=Math.round(image.height*k);

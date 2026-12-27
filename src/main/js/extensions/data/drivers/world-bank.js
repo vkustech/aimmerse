@@ -38,7 +38,7 @@ function called(code,language){
   return [...new Set(out)];
 }
 // A figure may name a country in the language of the viewer, which is not always known: in these its name is told apart.
-const spoken=['de','fr','es','it','pt','nl','pl','tr','ru','uk','zh','ja','ko'];
+const spoken=['de','fr','es','it','pt','nl','pl','tr','ru','zh','ja','ko'];
 // Names the two registers above do not hold.
 const also={USA:['USA','US','America','United States of America'],GBR:['UK','Britain','Great Britain'],TUR:['Turkey','Turkiye'],CZE:['Czech Republic'],WLD:['World','the world','global'],EUU:['EU'],COD:['DR Congo','Democratic Republic of the Congo'],COG:['Republic of the Congo'],NLD:['Holland'],ARE:['UAE'],EMU:['Eurozone'],MMR:['Burma']};
 const namesOf=(c,language)=>[...(c.group?[]:called(c.iso2,language)),c.name,...(also[c.id]||[]),c.id];

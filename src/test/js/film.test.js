@@ -1,4 +1,4 @@
-import './home.js';
+import {nowhere} from './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,7 +18,7 @@ async function fetching(reply,run){const real=globalThis.fetch,seen=[];globalThi
 const copy=(name,h,w,bytes,seconds)=>({src:'https://upload.wikimedia.org/wikipedia/commons/transcoded/a/ab/'+name+'.webm/'+name+'.webm.'+h+'p.vp9.webm?utm_source=x',type:'video/webm; codecs="vp9, opus"',transcodekey:h+'p.vp9.webm',width:w,height:h,bandwidth:bytes*8/seconds});
 const page=(name,{seconds=8,licence='CC BY-SA 4.0',cats='Videos of herons',sizes=[[240,426,2e5],[480,854,1e6],[1080,1920,4e6]],w=1920,h=1080,still='1920px',index=1,host='upload.wikimedia.org'}={})=>({title:'File:'+name+'.webm',index,videoinfo:[{duration:seconds,width:w,height:h,mime:'video/webm',thumburl:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/'+name+'.webm/'+still+'-'+name+'.webm.jpg?utm=1',descriptionurl:'https://commons.wikimedia.org/wiki/File:'+name+'.webm',
   extmetadata:{Artist:{value:'<b>A Hand</b>'},Categories:{value:cats},...(licence?{LicenseShortName:{value:licence}}:{})},derivatives:sizes.map(([a,b,c])=>{const d=copy(name,a,b,c,seconds);d.src=d.src.replace('upload.wikimedia.org',host);return d})}]});
-const pages=(...list)=>json({query:{pages:Object.fromEntries(list.map((p,i)=>[i,p]))}}),opened=o=>gallery({book:'/dev/null/never.json',count:false,...o});
+const pages=(...list)=>json({query:{pages:Object.fromEntries(list.map((p,i)=>[i,p]))}}),opened=o=>gallery({book:nowhere,count:false,...o});
 
 test('a film fits by its length, its licence and its copies; never the original, never one over the cap',()=>{
   const of=(o,name='F')=>filmOf(page(name,o).videoinfo[0],o?.cats),got=of({});
@@ -83,7 +83,7 @@ test('a host that asks for a pause is left alone for as long as it says, also af
       await assert.rejects(g.film('film01'),e=>e.status===503&&e.seconds===600);await assert.rejects(g.film('film01'),{status:503});await assert.rejects(g.film('film02'),e=>e.status===503&&e.seconds>590);assert.equal(seen.length,1)}finally{g.close()}
     assert.equal(fs.readFileSync(join(dir,'wikimedia.log'),'utf8').match(/^t /gm).length,1,'the film took its place in the shared count');
     g=opened({count:dir});try{g.adopt(p(name,'film01'));await assert.rejects(g.film('film01'),e=>e.status===503&&e.seconds>590);assert.equal(seen.length,1,'the next run knows')}finally{g.close()}
-  }).finally(()=>{gallery({book:'/dev/null/never.json',count:false}).close();fs.rmSync(dir,{recursive:true,force:true})});
+  }).finally(()=>{gallery({book:nowhere,count:false}).close();fs.rmSync(dir,{recursive:true,force:true})});
 });
 test('a film waits for its turn in a minute that is used up, and an undeclared host is never asked',()=>{
   const dir=folderOf();
@@ -96,7 +96,7 @@ test('a film waits for its turn in a minute that is used up, and an undeclared h
       const late=g.film('full01');late.catch(()=>{});assert.equal(await Promise.race([late,new Promise(r=>setTimeout(r,300,'waiting'))]),'waiting');assert.deepEqual(seen,[]);
       await assert.rejects(g.film('nobody1'),{status:404});g.adopt({id:'still01',url:still});await assert.rejects(g.film('still01'),{status:404});
     }finally{g.close()}
-  }).finally(()=>{gallery({book:'/dev/null/never.json',count:false}).close();fs.rmSync(dir,{recursive:true,force:true})});
+  }).finally(()=>{gallery({book:nowhere,count:false}).close();fs.rmSync(dir,{recursive:true,force:true})});
 });
 test('ranges as browsers ask for them',()=>{
   const of=h=>rangeOf(h,1000);

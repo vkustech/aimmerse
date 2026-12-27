@@ -1,6 +1,6 @@
 // Where the owner can be reached: set once in the configuration, sent only to the services that say they take it, and
 // told nowhere else. Every request here goes to a stand-in.
-import './home.js';
+import {nowhere} from './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -70,7 +70,7 @@ test('the open map gets it with its question, the register of places does not',a
   assert.equal(heard.length,2);assert.equal(heard[0][1],plain);assert.equal(heard[1][1],named);
 });
 test('what follows from a contact follows from the declaration: Wikimedia is asked more',()=>{
-  const open=o=>{const g=gallery({book:'/dev/null/never.json',count:false,...o});try{return wikimediaMost()}finally{g.close()}};
+  const open=o=>{const g=gallery({book:nowhere,count:false,...o});try{return wikimediaMost()}finally{g.close()}};
   assert.equal(open({}),9);assert.equal(open({reach:configure(undefined,undefined,{contact:page})}),150);
   assert.equal(open({keys:{contact:page}}),9,'only the table hands it on');
 });

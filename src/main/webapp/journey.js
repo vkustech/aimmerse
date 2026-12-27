@@ -13,6 +13,14 @@
   const none=status=>Promise.resolve(new Response(null,{status}));
   // Map vectors travel packed (z): they are unpacked as they are read.
   const unpack=text=>new Blob([bytes(text)]).stream().pipeThrough(new DecompressionStream('gzip'));
+  // ---- several languages. A journey may carry its words in more languages than the one it was seen in (words, see journey.js
+  // on the server): for each of them only the strings that differ, laid here over the same scenes. The language is the one the
+  // address names (#ru), or the first of the browser's that the journey speaks, or its own.
+  const native={language:J.language,title:J.title,steps:J.steps},spoke={[J.language]:native},tongues=J.words?[J.language,...Object.keys(J.words)]:[];
+  const laid=(v,o)=>!o?v:typeof o==='string'?o:Array.isArray(v)?v.map((x,i)=>laid(x,o[i])):{...v,...Object.fromEntries(Object.keys(o).map(k=>[k,laid(v[k],o[k])]))};
+  const as=to=>spoke[to]??={language:to,title:J.words[to].title,steps:native.steps.map((s,i)=>({...laid(s,J.words[to].steps[i]),language:to}))};
+  const named=()=>{const l=location.hash.slice(1).toLowerCase();return tongues.includes(l)?l:null};
+  if(tongues.length)Object.assign(J,as(named()||(navigator.languages||[]).map(l=>String(l).split('-')[0].toLowerCase()).find(l=>tongues.includes(l))||J.language));
   // What the page asked for and the journey does not hold: nothing, if the journey was gathered whole. Tests read it.
   J.missed=[];const missed=path=>{if(J.missed.length<200&&!J.missed.includes(path))J.missed.push(path)};
   window.fetch=(url,options)=>{
@@ -79,8 +87,8 @@
   // ---- the timeline. The line with its rule is the journey laid out from left to right: one mark for each scene,
   // all alike. What has been seen is drawn over the rule. Pointing at the line names
   // the scene there; a press, or an arrow key, goes to it. The scenes from there on are sent again, as a new round.
-  const count=J.steps.length,asks=[];{let q='';for(const s of J.steps){if(s.question)q=s.question;asks.push(q)}}
-  let at=-1,aim=null,question=null,bar=null,marks=[],drawn=-1;
+  const count=J.steps.length,questions=()=>{let q='';return J.steps.map(s=>q=s.question||q)};
+  let asks=questions(),at=-1,aim=null,question=null,bar=null,marks=[],drawn=-1;
   const place=i=>{
     at=i;drawn=-1;J.at(0);
     marks.forEach((m,k)=>{m.classList.toggle('was',k<i);m.classList.toggle('now',k===i)});
@@ -104,6 +112,7 @@
   Object.defineProperty(J,'now',{get:()=>at});
   // A scene on air in a journey: in the language it was seen in, with the question it answers, and its place on the timeline.
   J.aired=s=>{
+    onair=s;
     if(s.language&&J.speak)J.speak(s.language);
     const i=J.steps.findIndex(x=>x.id===s.id%round);
     if(i<0){if(s.question)J.asked(s.question);return}
@@ -150,13 +159,108 @@
     }
     if(at>=0)place(at);
   };
+  // ---- the switch. Another language is taken by the scene that stands: its things stay as they are, its words are written anew.
+  let onair=null;
+  // was and now: the same thing in two languages. What the page has made of a string itself (a stop of a walk) is left alone.
+  const dressed=(live,was,now)=>{
+    if(live)for(const k of Object.keys(now)){
+      const a=was?.[k],b=now[k];
+      if(typeof b==='string'){if(a!==b&&live[k]===a)live[k]=b}
+      else if(b&&typeof b==='object'&&a!==b)dressed(live[k],a,b);
+    }
+  };
+  // A machine was read from its program when it was built: the names of its parts are in what was built.
+  const machine=(mech,text)=>{
+    for(const l of text.split('\n')){let p;try{p=JSON.parse(l)}catch{continue}if(p.id&&p.label)for(const part of mech?.parts||[])if(part.id===p.id||part.base===p.id)part.label=p.label}
+  };
+  function standing(s,was,now){
+    const walk=s.walk,stop=walk?(was.photo?.tour||[]).findIndex(t=>t.say===s.say):-1;
+    dressed(s,was,now);s.language=now.language;
+    if(walk){if(walk.first.say===was.say)walk.first.say=now.say;if(stop>=0)s.say=now.photo.tour[stop].say}
+    if(now.mechanism)machine(window.flowStage?.thing?.mech,now.mechanism.text);
+    // The names of a map come from its tiles, which carry them in many languages.
+    if(s.atlas){
+      for(const p of s.atlas.places){const i=(was.map.places||[]).findIndex(q=>q.label===p.label);if(i>=0)p.label=now.map.places[i].label}
+      const map=s.atlas;atlas.build(s.map,{seen(){},language:now.language}).then(a=>{if(s.atlas!==map||J.language!==now.language)return;map.names=a.names;const leaf=[...document.querySelectorAll('#air .leaf')].at(-1);if(leaf)leaf.sign=null},()=>{});
+    }
+  }
+  function translate(to){
+    if(!tongues.includes(to)||to===J.language)return;
+    const was=J.steps;Object.assign(J,as(to));asks=questions();J.speak?.(to);
+    if(hearing)for(let r=Math.max(0,turn-2);r<turn;r++)J.steps.forEach((s,i)=>{
+      const id=s.id+r*round,on=onair?.id===id;
+      if(on)standing(onair,was[i],s);
+      // A scene that waits takes the new words whole; a map of it is drawn again, for its names.
+      const patch=on?{recast:(onair.recast||0)+1}:Object.fromEntries(Object.entries(s).filter(([k,v])=>v!==was[i][k]).concat(s.map?[['map',s.map],['atlas',null],['charting',null]]:[]));
+      hearing.emit('patch',{id,patch});
+    });
+    if(at>=0){J.asked(question=asks[at],true);place(at)}
+    if(bar)bar.ariaLabel=J.title||'';document.title=J.title;credit();
+    if(location.hash!=='#'+to)location.replace('#'+to);
+  }
+  // It stands where the live page has its three dots: the two letters of the language that is spoken. Pressed, it unfolds from
+  // there into one thin line of such codes, two short ones on a phone; nothing is laid over the scene. A press on a code
+  // speaks that language at once and folds the line; so do Escape, a press elsewhere and a few seconds without one.
+  function choice(){
+    const names=self.flowLanguages,mark=document.getElementById('more'),word=document.createElement('button'),list=document.createElement('nav'),style=document.createElement('style');
+    style.textContent=`
+.journey #more.tongue,#tongues button{width:44px;height:44px;padding:0;border:0;background:none;font:500 13px/1 var(--text);letter-spacing:.06em;color:var(--ink);cursor:pointer;text-shadow:0 0 1px var(--halo),0 0 3px var(--halo),0 0 6px var(--halo),0 0 14px var(--halo)}
+.journey #more.tongue{display:block;top:max(calc(1.4vh - 4px),env(safe-area-inset-top));right:calc(var(--edge) + var(--inset) - 14px);opacity:.75;transition:opacity .3s}.journey #more.tongue:hover{opacity:1}.journey #more.tongue[aria-expanded=true]{visibility:hidden}
+#tongues{position:fixed;z-index:7;top:max(calc(1.4vh - 4px),env(safe-area-inset-top));right:calc(var(--edge) + var(--inset) - 14px);display:grid;grid-template-columns:repeat(${tongues.length},40px);justify-items:center;visibility:hidden;pointer-events:none;transition:visibility 0s .3s}
+#tongues button{width:40px;opacity:0;transform:translateX(calc(var(--i)*-5px + 60px));transition:opacity .25s,transform .4s cubic-bezier(.16,.8,.3,1)}
+#tongues.on{visibility:visible;transition-delay:0s}#tongues.on button{opacity:.62;transform:none;pointer-events:auto}#tongues.on button:is(:hover,:focus-visible){opacity:1}
+#tongues.on button[aria-current]{opacity:1;font-weight:700;background:linear-gradient(var(--accent),var(--accent)) 50% calc(100% - 11px)/20px 1.5px no-repeat}
+.journey #more.tongue:focus-visible,#tongues button:focus-visible{outline:none;border-radius:0;box-shadow:none;background:linear-gradient(var(--accent),var(--accent)) 50% calc(100% - 11px)/20px 1.5px no-repeat!important}
+@media (max-width:700px){#tongues{right:calc(var(--inset) + 6px);width:min(calc(100vw - 2*var(--inset) - 12px),${Math.min(7,tongues.length)*52}px);grid-template-columns:repeat(${Math.min(7,tongues.length)},1fr)}#tongues button{width:100%}}
+html[data-motion=calm] #tongues button{transform:none;transition:opacity .2s}`;
+    document.head.append(style);
+    word.id='more';word.type='button';word.className='tongue';word.setAttribute('aria-controls','tongues');list.id='tongues';mark.replaceWith(word,list);
+    // The languages of this browser come first, the others in one order everywhere.
+    self.flowChoice(tongues).forEach((l,i)=>{
+      const b=document.createElement('button');b.type='button';b.lang=l;b.textContent=l.toUpperCase();b.ariaLabel=b.title=names[l].name;b.style.setProperty('--i',i);b.onclick=()=>{close();translate(l)};list.append(b)});
+    let open=false,timer=0,keyed=false;
+    // Left alone it folds by itself, but not from under the keys.
+    const wait=()=>{clearTimeout(timer);if(!keyed)timer=setTimeout(close,6000)};
+    const show=()=>{open=true;list.classList.add('on');word.ariaExpanded='true';(list.querySelector('[aria-current]')||list.firstChild).focus({preventScroll:true});wait()};
+    const close=()=>{if(!open)return;open=false;clearTimeout(timer);const inside=list.contains(document.activeElement);list.classList.remove('on');word.ariaExpanded='false';if(inside)word.focus({preventScroll:true})};
+    choice.drawn=()=>{
+      const say=names[J.language];word.textContent=J.language.toUpperCase();word.ariaLabel=say.labelled(say.language,say.name);word.title=say.name;list.ariaLabel=say.language;
+      for(const b of list.children)if(b.lang===J.language)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');
+    };
+    word.ariaExpanded='false';word.onclick=e=>{e.stopPropagation();keyed=!e.detail;open?close():show()};choice.drawn();
+    for(const name of ['pointerdown','click','dblclick','wheel'])list.addEventListener(name,e=>e.stopPropagation());list.addEventListener('pointermove',()=>open&&wait());
+    addEventListener('pointerdown',e=>{if(open&&!list.contains(e.target)&&!word.contains(e.target))close()},true);
+    addEventListener('resize',close);addEventListener('hashchange',()=>{const l=named();if(l)translate(l)});
+    addEventListener('keydown',e=>{
+      if(!open)return;keyed=true;wait();
+      const all=[...list.children],i=all.indexOf(document.activeElement),to={ArrowDown:i+1,ArrowRight:i+1,ArrowUp:i-1,ArrowLeft:i-1,Home:0,End:all.length-1}[e.key];
+      if(to!==undefined){e.preventDefault();e.stopPropagation();all[(to+all.length)%all.length].focus({preventScroll:true})}
+      else if(e.key==='Escape'){e.stopPropagation();close()}
+      else if(e.key==='Tab')close();
+    },true);
+  }
+  // A way onward that a journey kept is an address: the page writes it as a press for the flow, here it is a link.
+  const onward=()=>{
+    for(const b of document.querySelectorAll('#air .offers button')){
+      const o=onair?.offers?.find(o=>o.label===b.textContent);if(!o?.href)continue;
+      const a=document.createElement('a');a.href=o.href;a.target='_blank';a.rel='noreferrer';a.textContent=o.label;b.replaceWith(a);
+    }
+  };
+  let credit=()=>{};
   document.documentElement.classList.add('journey');
+  // A credit takes as many lines as it needs, so it never lies on the ways onward or on the line under it. On a phone most
+  // take two: that room is kept from the first, and nothing moves when the credit comes.
+  const own=document.createElement('style');own.textContent=`
+.offers a{font:inherit;color:var(--accent-text,var(--accent));text-decoration:none;padding:10px 0;margin:-6px 0;min-height:44px;box-sizing:border-box}.offers a::before{content:'→ '}.offers a:hover{text-decoration:underline;text-underline-offset:6px}
+.journey .leaf:not(.sheet)>.source{height:auto;min-height:1.45em}@media (max-width:700px){.journey .leaf:not(.sheet)>.source{min-height:2.9em}}`;document.head.append(own);
   addEventListener('DOMContentLoaded',()=>{
+    if(tongues.length&&self.flowLanguages)choice();
+    const air=document.getElementById('air');if(air)new MutationObserver(onward).observe(air,{childList:true,subtree:true});
     const line=document.getElementById('line');
     if(line){line.readOnly=true;line.tabIndex=-1;line.placeholder='';line.addEventListener('focus',()=>line.blur())}
     const form=document.getElementById('form');if(form&&count)timeline(form,line);
     const made=document.createElement('p');made.className='made';
     const link=document.createElement('a');link.href='https://www.npmjs.com/package/aimmerse';link.target='_blank';link.rel='noreferrer';link.textContent='aimmerse';
-    made.append(J.title?J.title+' · ':'',link);document.querySelector('footer')?.prepend(made);
+    credit=()=>{made.replaceChildren(J.title&&J.title!==link.textContent?J.title+' · ':'',link);choice.drawn?.()};credit();document.querySelector('footer')?.prepend(made);
   });
 })();

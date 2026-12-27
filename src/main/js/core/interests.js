@@ -5,6 +5,8 @@
 import fs from 'node:fs';
 import {dirname} from 'node:path';
 import {pack} from './reserve.js';
+import {busy,put} from './system.js';
+import {reading} from './viewer.js';
 const HALF=30,MOST=60,TOLD=10,LEAST=.1,FULL=8;
 // What each thing the viewer does says of its subject. Only a scene hurried past speaks against it.
 const worth={typed:3,pressed:2,zoomed:1.5,lingered:1,hurried:-.5};
@@ -16,12 +18,14 @@ const wordsOf=t=>String(t||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\
 function same(a,b){const [x,y]=[wordsOf(a),wordsOf(b)].sort((p,q)=>p.length-q.length);return x.length>0&&(x.length>1||y.length===1)&&x.every(w=>y.includes(w))}
 // An address, a path, the name of a file, a long number: never a subject, whoever wrote it.
 const unfit=/:\/\/|[@\\]|^[~/.]|\/\S*\/|(?:^|\s)www\.|\d+\.\d+\.\d+|\d{6}|[\p{L}\d_-]{2,}\.\p{Ll}[\p{L}\d]{1,9}(?![\p{L}\d])|^(?:readme|makefile|dockerfile)$/iu;
+// Names that are written with a dot and are no files: Node.js, St.Petersburg, Mt.Fuji.
+const dotted=/(?<![\p{L}\p{N}._/\\-])(?:(?:[Nn]ode|[Vv]ue|[Rr]eact|[Nn]ext|[Nn]uxt|[Tt]hree|[Ee]mber|[Bb]ackbone|[Ee]xpress|[Dd]3|[Pp]5|[Aa]ngular|[Cc]hart|[Bb]abylon|[Aa]lpine)\.js(?![\p{L}\p{N}./])|\p{Lu}\p{Ll}{1,2}\.(?=\p{Lu}\p{Ll}))/gu;
 // Words tied to the moment they were written are known to reserve.js, which leaves them out for the same reason.
 const timeless=t=>!t||pack({seen:[{focus:'',say:t}]},{version:'',brief:s=>s}).seen.length>0;
 // A subject fit to be kept, or nothing: a few plain words.
 function plain(raw){
   const t=typeof raw==='string'?raw.replace(/\s+/g,' ').trim():'';
-  if(t.length>=2&&t.length<=60&&t.split(' ').length<=8&&/\p{L}/u.test(t)&&!unfit.test(t)&&timeless(t))return t;
+  if(t.length>=2&&t.length<=60&&t.split(' ').length<=8&&/\p{L}/u.test(t)&&!unfit.test(t.replace(dotted,' x '))&&timeless(t))return t;
 }
 // The file as it is trusted: what is not a subject with a weight and a day is dropped.
 const clean=raw=>({on:raw?.on!==false,subjects:(Array.isArray(raw?.subjects)?raw.subjects:[]).filter(s=>plain(s?.subject)&&s.weight>0&&Number.isFinite(s.weight)&&/^\d{4}-\d\d-\d\d$/.test(s.fed)&&!Number.isNaN(Date.parse(s.fed))).map(({subject,weight,fed})=>({subject:plain(subject),weight:Math.min(FULL,weight),fed}))});
@@ -42,22 +46,41 @@ function changed(state,{feed,by,forget,clear,on},day){
   const round=s=>({...s,weight:Math.round(s.weight*1000)/1000});
   return {...state,subjects:list.map(round).filter(s=>weightOf(s,day)>=LEAST).sort((a,b)=>weightOf(b,day)-weightOf(a,day)).slice(0,MOST)};
 }
-let count=0;
 // file: where the list lies. fresh: a run that knows nothing of it and adds nothing to it: what it learns ends with it;
 // only what the viewer has forgotten is forgotten in the file too. allowed: false when the owner wants none of this
 // ("remember": false): then the file is neither read nor written.
-function keeper({file,fresh=false,allowed=true,now=Date.now}={}){
-  let own=clean(null),waiting=[],timer=null;const dropped=[],today=()=>dayOf(now());
+function keeper({file,fresh=false,allowed=true,now=Date.now,platform}={}){
+  let waiting=[],timer=null,barred=0;const dropped=[],today=()=>dayOf(now());
   const stored=()=>{let raw;try{raw=JSON.parse(fs.readFileSync(file,'utf8'))}catch{}return clean(raw)};
+  // Whether the viewer wants to be remembered at all is the one thing that a fresh run takes from the file.
+  let own={on:!(fresh&&file&&allowed)||stored().on,subjects:[]};
   const pending=()=>waiting.reduce((s,c)=>changed(s,c,c.day),stored()),state=()=>fresh||!file?own:pending();
   // Read, changed and put in place whole under a lock, so that two instances on one folder lose nothing of each other's.
-  // false: another one holds the lock. A lock that nobody has given back for five seconds was left by a crash.
+  // false: another one holds the lock. It says whose it is: one of a process that is gone was left by a crash and is taken
+  // away at once, or the end of this run would lose its last changes; so is one that nobody has given back for five seconds.
+  function clear(lock){
+    try{
+      const was=fs.statSync(lock),pid=Number(fs.readFileSync(lock,'utf8'));let gone=Date.now()-was.mtimeMs>5000;
+      if(!gone&&pid>0&&pid!==process.pid)try{process.kill(pid,0)}catch(error){gone=error.code==='ESRCH'}
+      if(!gone)return;
+      // Another instance may have cleared the same old lock and made its own meanwhile: it is moved aside and looked at, and
+      // one that is not the old one is put back.
+      const aside=lock+'.'+process.pid;fs.renameSync(lock,aside);
+      const now=fs.statSync(aside);if(now.ino!==was.ino||now.mtimeMs!==was.mtimeMs)try{fs.linkSync(aside,lock)}catch{}
+      fs.rmSync(aside,{force:true});
+    }catch{}
+  }
   function write(){
-    const lock=file+'.lock',part=file+'.'+process.pid+'.'+(++count)+'.part';let held;
-    try{fs.mkdirSync(dirname(file),{recursive:true,mode:0o700});held=fs.openSync(lock,'wx',0o600)}
-    catch(error){if(error.code!=='EEXIST')return true;try{if(Date.now()-fs.statSync(lock).mtimeMs>5000)fs.rmSync(lock,{force:true})}catch{}return false}
+    const lock=file+'.lock';let held;
+    try{fs.mkdirSync(dirname(file),{recursive:true,mode:0o700});held=fs.openSync(lock,'wx',0o600);barred=0;try{fs.writeSync(held,String(process.pid))}catch{}}
+    catch(error){
+      // Windows says "not permitted" of a lock that is being taken away at this moment, and of a folder that cannot be written:
+      // the first is over at once, so only one that lasts is taken for the second.
+      if(error.code!=='EEXIST')return !(busy(error,platform)&&++barred<20);
+      clear(lock);return false;
+    }
     // Where nothing can be written, the changes stay with this run.
-    try{fs.writeFileSync(part,JSON.stringify(pending()),{mode:0o600});fs.renameSync(part,file);waiting=[]}catch{try{fs.rmSync(part,{force:true})}catch{}}
+    try{put(file,JSON.stringify(pending()),{platform});waiting=[]}catch{}
     finally{fs.closeSync(held);try{fs.rmSync(lock,{force:true})}catch{}}
     return true;
   }
@@ -95,7 +118,7 @@ function keeper({file,fresh=false,allowed=true,now=Date.now}={}){
 }
 // How long the page lets a scene stand by itself, in seconds, at the most: only well beyond that did the viewer hold it.
 function stands(s){
-  const say=String(s?.say||'').length,own=s.map?11:s.fig&&s.fig.kind!=='share'?11+(s.fig.frames?.length?s.fig.frames.length*1.6+3:0):s.mechanism||s.mech?22:s.solid||s.solidScene||s.model||s.build?18:s.list?16:s.code?16:Math.min(10,7.7+say*.047);
-  return own+(s.offers?.length?6:0)+(s.photo?.tour||[]).reduce((n,t)=>n+3.8+String(t.say||'').length*.047,0)+(s.photo?.film?Math.min(14,s.photo.film.seconds||14)+5:0);
+  const say=reading(s?.say),own=s.map?11:s.fig&&s.fig.kind!=='share'?11+(s.fig.frames?.length?s.fig.frames.length*1.6+3:0):s.mechanism||s.mech?22:s.solid||s.solidScene||s.model||s.build?18:s.list?16:s.code?16:Math.min(10,7.7+say*.047);
+  return own+(s.offers?.length?6:0)+(s.photo?.tour||[]).reduce((n,t)=>n+3.8+reading(t.say)*.047,0)+(s.photo?.film?Math.min(14,s.photo.film.seconds||14)+5:0);
 }
 export {keeper,plain,same,stands,worth};

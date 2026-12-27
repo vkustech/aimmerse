@@ -138,7 +138,7 @@ function declared(raw,who,taken){
 // Where a package lies is told by Node's own import machinery, so that one made of ES modules only is found as well. A
 // module can ask it only from its own place, so a short process standing in the configuration's folder asks: only for
 // a driver named as a package, once at start, and nothing of the package runs in it.
-const packageAt=(name,from)=>new Promise((done,no)=>execFile(process.execPath,['--input-type=module','-e','try{process.stdout.write(import.meta.resolve(process.argv[1]))}catch(e){process.stdout.write("! "+(e.code==="ERR_MODULE_NOT_FOUND"?"":String(e.message).split("\\n")[0]))}','--',name],{cwd:from,timeout:10000},(error,out)=>{
+const packageAt=(name,from)=>new Promise((done,no)=>execFile(process.execPath,['--input-type=module','-e','try{process.stdout.write(import.meta.resolve(process.argv[1]))}catch(e){process.stdout.write("! "+(e.code==="ERR_MODULE_NOT_FOUND"?"":String(e.message).split("\\n")[0]))}','--',name],{cwd:from,timeout:10000,windowsHide:true},(error,out)=>{
   if(!error&&out.startsWith('file:'))return done(fileURLToPath(out));
   no(Error(error||out.length>2?'cannot be found: '+(error?'Node.js could not look for it from '+from:out.slice(2,200)):'no such package is found from '+from+' (a path begins with "./")'));
 }));

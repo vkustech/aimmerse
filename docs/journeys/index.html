@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Journeys – aimmerse</title>
+<meta name="description" content="Journeys made with aimmerse. Each began with one typed line; the AI guide led on from there.">
+<meta name="theme-color" content="#07090c">
+<link rel="icon" href="../assets/icon.svg">
+<style>
+  *{box-sizing:border-box;margin:0}
+  html{background:#07090c;color:#f4f2ec;font:600 1rem/1.4 ui-sans-serif,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;-webkit-text-size-adjust:100%}
+  body{position:relative;min-height:100svh;padding:clamp(1.4rem,4.5vw,4.2rem);display:flex;flex-direction:column;justify-content:space-between;gap:3rem;overflow-x:hidden}
+  /* The frames are the stage itself, each from its journey: whole, never dimmed, one passing into the next. */
+  .stage{position:fixed;inset:0;z-index:-1}
+  .stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.4s ease}
+  .stage img.on{opacity:1}
+  .logo{width:clamp(7.5rem,13vw,11rem);display:block}
+  header p{font-weight:450;font-size:clamp(1rem,1.3vw,1.2rem);margin-top:1.1rem;max-width:22em}
+  a{color:inherit;text-decoration:none}
+  header p,li a{text-shadow:0 0 2px #07090c99,0 0 14px #07090c99}
+  a:focus-visible{outline:none;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.2em}
+  ol{list-style:none;padding:0;display:grid;gap:clamp(.7rem,1.6vh,1.2rem)}
+  li a{display:inline-block;padding:.15rem 0}
+  b{display:block;font-size:clamp(1.9rem,4.6vw,4.1rem);font-weight:650;letter-spacing:-.03em;line-height:1.06;opacity:.5;transition:opacity .5s}
+  li a span{display:block;font-weight:450;font-size:clamp(.95rem,1.2vw,1.1rem);opacity:.6;transition:opacity .5s;margin-top:.3rem}
+  li a.on b,li a.on span{opacity:1}
+  @media (max-width:700px){header p{max-width:none;margin-top:.7rem}ol{gap:.5rem}b{font-size:1.7rem}}
+  @media (prefers-reduced-motion:reduce){.stage img,b,li a span{transition:none}}
+</style>
+<body>
+<!-- journeys: one row and one frame for each file beside this one; the small line is what was typed to begin it -->
+<div class="stage" aria-hidden="true">
+  <picture><source media="(max-width:700px)" srcset="../assets/great-wave-phone.jpg"><img class="on" src="../assets/great-wave.jpg" alt=""></picture>
+  <picture><source media="(max-width:700px)" srcset="../assets/coral-reef-phone.jpg"><img src="../assets/coral-reef.jpg" alt=""></picture>
+  <picture><source media="(max-width:700px)" srcset="../assets/solar-system-phone.jpg"><img src="../assets/solar-system.jpg" alt=""></picture>
+  <picture><source media="(max-width:700px)" srcset="../assets/review-phone.jpg"><img src="../assets/review.jpg" alt=""></picture>
+</div>
+<header><a href="../" aria-label="aimmerse, the first steps"><img class="logo" src="../assets/logo.svg" alt="aimmerse" width="386" height="69"></a><p>One typed line began each of these, and the AI guide led on from there. Some scenes were left out; the rest is as it was played. The last one is the guide about itself.</p>
+<p><a href="https://github.com/idleware/aimmerse/blob/master/docs/credits.md" rel="noreferrer"><u>Image credits and licences</u></a></p></header>
+<ol>
+  <li><a class="on" href="great-wave.html"><b>The Great Wave</b><span>hokusai's great wave and his other views of mount fuji</span></a></li>
+  <li><a href="coral-reef.html"><b>The coral reef</b><span>who lives on a coral reef</span></a></li>
+  <li><a href="solar-system.html"><b>The solar system</b><span>take me through the solar system</span></a></li>
+  <li><a href="review.html"><b>All it can do</b><span>six questions about aimmerse itself, answered by it</span></a></li>
+</ol>
+<script>
+  // The frame follows the hand; left alone, the journeys take turns.
+  const names=[...document.querySelectorAll('ol a')],frames=[...document.querySelectorAll('.stage img')],still=matchMedia('(prefers-reduced-motion: reduce)');
+  let at=0,touched=0;
+  const show=i=>{at=i;for(const list of [names,frames])list.forEach((n,k)=>n.classList.toggle('on',k===i))};
+  names.forEach((n,i)=>{for(const e of ['pointerenter','focus'])n.addEventListener(e,()=>{touched=Date.now();show(i)})});
+  setInterval(()=>{if(!still.matches&&!document.hidden&&Date.now()-touched>9000&&!document.querySelector('ol a:hover'))show((at+1)%names.length)},6000);
+</script>
+</body>
+</html>

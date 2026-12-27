@@ -2,10 +2,11 @@
 // Wikipedia texts to check sentences against. Both are asked politely: spaced
 // out, remembered on disk, and left alone for as long as they ask.
 import fs from 'node:fs';
-import {join,dirname} from 'node:path';
+import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createHash,randomBytes} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {home} from '../../core/home.js';
+import {drop,openOwn,put} from '../../core/system.js';
 import {cache} from '../../core/cache.js';
 import {defaults} from '../../core/entrypoints.js';
 import {guard} from '../../core/net.js';
@@ -30,26 +31,24 @@ const clean=(s,max=70)=>retag(String(s||''),'<').replace(/\s+/g,' ').trim().slic
 // owner, kept on disk so that a restart does not forget it. It lives in the owner's
 // own data folder: in a shared one another account could put a link in its place.
 let ledger=null;
-// Never through a link: neither read nor written. Where the system has no such flag, it has no such links to fear.
-const {O_RDONLY,O_WRONLY,O_APPEND,O_CREAT,O_NOFOLLOW=0}=fs.constants;
+// Never through a link: neither read nor written (openOwn); one that stands there is replaced by a file (put).
+const {O_RDONLY,O_WRONLY,O_APPEND,O_CREAT}=fs.constants;
 const LONGEST=70000; // a pause up to this long is waited out; a longer one passes the question on
 function counted(name){
   const file=()=>ledger&&join(ledger,name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.log');
-  const opened=(f,flags,use)=>{const fd=fs.openSync(f,flags|O_NOFOLLOW,0o600);try{return use(fd)}finally{fs.closeSync(fd)}};
-  // A new file beside it takes its place in one step, whatever stood there: a link is replaced, what it led to is left alone.
-  const replace=(f,text)=>{const part=f+'.'+process.pid+'.'+randomBytes(6).toString('hex')+'.part';try{fs.writeFileSync(part,text,{flag:'wx',mode:0o600});fs.renameSync(part,f)}catch(error){fs.rmSync(part,{force:true});throw error}};
+  const opened=(f,flags,use)=>{const fd=openOwn(f,flags);try{return use(fd)}finally{fs.closeSync(fd)}};
   return {
     read(){
       const f=file(),out={times:[],until:0};if(!f)return out;
       let lines;try{lines=opened(f,O_RDONLY,fd=>fs.readFileSync(fd,'utf8')).split('\n')}catch{return out}
       const since=Date.now()-61000;
       for(const line of lines){const [k,v]=line.split(' '),t=Number(v);if(k==='t'&&t>since)out.times.push(t);else if(k==='p'&&t>out.until)out.until=t}
-      if(lines.length>400)try{replace(f,out.times.map(t=>'t '+t+'\n').join('')+(out.until>Date.now()?'p '+out.until+'\n':''))}catch{}
+      if(lines.length>400)try{put(f,out.times.map(t=>'t '+t+'\n').join('')+(out.until>Date.now()?'p '+out.until+'\n':''))}catch{}
       out.times.sort((a,b)=>a-b);return out;
     },
     // A mark is added, not the file written anew: of two Flows that ask at the same moment neither loses the other's.
     note(kind,t){const f=file();if(!f)return;const line=kind+' '+t+'\n';
-      try{fs.mkdirSync(ledger,{recursive:true,mode:0o700});try{opened(f,O_WRONLY|O_APPEND|O_CREAT,fd=>fs.writeSync(fd,line))}catch(error){if(!fs.lstatSync(f,{throwIfNoEntry:false})?.isSymbolicLink())throw error;replace(f,line)}}catch{}}
+      try{fs.mkdirSync(ledger,{recursive:true,mode:0o700});try{opened(f,O_WRONLY|O_APPEND|O_CREAT,fd=>fs.writeSync(fd,line))}catch(error){if(!fs.lstatSync(f,{throwIfNoEntry:false})?.isSymbolicLink())throw error;put(f,line)}}catch{}}
   };
 }
 const wait=(ms,signal)=>new Promise(r=>{const t=setTimeout(r,Math.max(0,ms));t.unref?.();signal?.addEventListener('abort',()=>{clearTimeout(t);r()},{once:true})});
@@ -147,7 +146,7 @@ function service(name,gap,pass,most=()=>Infinity,{shared=false,ids}={}){
     const job={},one={at:Date.now(),job,answer:ask(url,signal,order,job)};
     told.delete(url);told.set(url,one);if(told.size>60)told.delete(told.keys().next().value);
     try{return structuredClone(await one.answer)}catch(error){if(told.get(url)===one)told.delete(url);throw error}
-  },{late:(host,url,signal,order,job={})=>ask(url,signal,order,Object.assign(job,{host}))});
+  },{left:()=>{const s=state();return s.until>Date.now()?0:most()-s.times.length},late:(host,url,signal,order,job={})=>ask(url,signal,order,Object.assign(job,{host}))});
 }
 // The sites Wikimedia counts together.
 const wiki=host=>/(^|\.)(wikimedia|wikipedia|wikidata)\.org$/.test(host);
@@ -188,16 +187,28 @@ const pixels=p=>p?.px?p.px.w*p.px.h:0;
 const room=n=>n>0?Math.round(Math.log2(n)):0;
 // Collections that know their own field better than any general library.
 const houses={
-  async nasa(q,signal,order){
-    const b=await via(nasaImages,'nasa','search',{q,media_type:'image',page_size:'24'},signal,order);
-    return (b?.collection?.items||[]).map(i=>{const d=i.data?.[0],u=i.links?.find(l=>l.rel==='preview')?.href||i.links?.[0]?.href;if(!d||!/^https?:\/\/images-assets\.nasa\.gov\/.+~(thumb|small|medium)\.jpg$/i.test(u||''))return;const base=u.replace(/^http:/,'https:');
-    const said={title:clean(d.title),author:clean(d.secondary_creator||d.photographer||'NASA/'+(d.center||''),60),license:'NASA',href:reachNow().link('nasa','page',{id:d.nasa_id}),shape:'unknown'};
+  // kind: what kind of thing the subject is ("planet"), where its name alone means several. It searches all that is written
+  // of a picture, so the kind goes into the question; if that leaves too little, the name alone is asked for too.
+  async nasa(q,signal,order,kind){
+    const ask=words=>via(nasaImages,'nasa','search',{q:words,media_type:'image',page_size:'24'},signal,order).then(b=>b?.collection?.items||[]);
+    let items=kind?await ask(q+' '+kind):await ask(q);if(kind&&items.length<4)items=[...items,...await ask(q).catch(()=>[])];
+    const found=items.map(i=>{const d=i.data?.[0],u=i.links?.find(l=>l.rel==='preview')?.href||i.links?.[0]?.href;if(!d||!/^https?:\/\/images-assets\.nasa\.gov\/.+~(thumb|small|medium)\.jpg$/i.test(u||''))return;const base=u.replace(/^http:/,'https:');
+    const words=[].concat(d.keywords||[]).join(' ');if(!wantsSheet(q)&&(unwanted.test(d.title||'')||/\b(logo|insignia|emblem|patch)\b/i.test(words)))return;
+    const said={cats:clean(words,400),title:clean(d.title),author:clean(d.secondary_creator||d.photographer||'NASA/'+(d.center||''),60),license:'NASA',href:reachNow().link('nasa','page',{id:d.nasa_id}),shape:'unknown'};
     // It lists the copies a picture really has, with their sizes: many have no large one, only the original.
     const copies=(i.links||[]).filter(l=>/^https?:\/\/images-assets\.nasa\.gov\/.+~(large|medium|orig)\.jpg$/i.test(l.href||'')&&l.width>0&&l.height>0);
     if(copies.length){const fit=copies.filter(l=>Math.max(l.width,l.height)>=1100&&Math.min(l.width,l.height)>=600&&!(l.size>11e6)).sort((a,b)=>Math.abs(Math.log(a.width/2400))-Math.abs(Math.log(b.width/2400)))[0];
-      return fit&&own(fit.href.replace(/^http:/,'https:'),{ratio:fit.width/fit.height,...size(fit.width,fit.height),...said})}
+      if(fit)return own(fit.href.replace(/^http:/,'https:'),{ratio:fit.width/fit.height,...size(fit.width,fit.height),...said})}
+    // Of some it does not know the size of the original: that one is fetched and measured. A copy it does not list is not
+    // there (it answers 403), so none is guessed where it lists any besides the preview.
+    const whole=(i.links||[]).find(l=>/^https?:\/\/images-assets\.nasa\.gov\/.+~orig\.(jpg|png)$/i.test(l.href||'')&&!(l.width>0));
+    if(whole)return own(whole.href.replace(/^http:/,'https:'),said);
+    if((i.links||[]).some(l=>l.rel!=='preview'))return;
     // The large copy first; the medium one if this picture has none.
-    return own(base.replace(/~(thumb|small|medium)\.jpg$/i,'~large.jpg'),{less:base.replace(/~(thumb|small|medium)\.jpg$/i,'~medium.jpg'),...said})}).filter(Boolean).slice(0,12);
+    return own(base.replace(/~(thumb|small|medium)\.jpg$/i,'~large.jpg'),{less:base.replace(/~(thumb|small|medium)\.jpg$/i,'~medium.jpg'),...said})}).filter(Boolean);
+    // Its search finds the words anywhere: those called by the subject's name come before those that only mention it.
+    // Originals of no known size are mostly 1024 px, too small for the screen: they stand behind those known to be large.
+    const l=ranked(found.filter((p,i)=>found.findIndex(o=>o.id===p.id)===i),q);return [...l.filter(p=>p.px),...l.filter(p=>!p.px)].slice(0,12);
   },
   async nature(q,signal,order){
     const b=await via(naturalists,'inaturalist','search',{taxon_name:q,photo_license:'cc0,cc-by,cc-by-sa',quality_grade:'research',order_by:'votes',per_page:'30',photos:'true'},signal,order);
@@ -206,7 +217,7 @@ const houses={
     return (b?.results||[]).filter(o=>is(o.taxon?.preferred_common_name)||is(o.taxon?.name)).flatMap(o=>(o.photos||[]).slice(0,1).map(p=>{const u=String(p.url||'').replace(/\/square\./,'/original.');if(!/^https:\/\/inaturalist-open-data\.s3\.amazonaws\.com\//.test(u))return;
       // It says how large the original is: one too small for the screen is no choice.
       const {width:w,height:h}=p.original_dimensions||{};if(w>0&&h>0&&(Math.max(w,h)<1100||Math.min(w,h)<600))return;
-      return own(u,{...size(w,h),title:clean(o.taxon?.preferred_common_name||o.taxon?.name||q),author:clean(/\(c\)\s*([^,]+)/.exec(p.attribution||'')?.[1],60),license:clean(p.license_code,12).toUpperCase().replace(/^CC-/,'CC ').replace('CC0','CC0'),href:o.uri})})).filter(Boolean).slice(0,12);
+      return own(u,{...size(w,h),title:clean(o.taxon?.preferred_common_name||o.taxon?.name||q),author:clean(/\(c\)\s*([^,]+)/.exec(p.attribution||'')?.[1],60),license:clean(p.license_code,12).toUpperCase().replace(/^CC-/,'CC ').replace('CC0','CC0'),href:o.uri})})).filter(Boolean).slice(0,24).map(p=>Object.assign(p,{sure:true}));
   },
   async museum(q,signal,order){
     const b=await via(cleveland,'cleveland','search',{q,has_image:'1',cc0:'1',limit:'12'},signal,order);
@@ -241,9 +252,14 @@ const idOf={museum:'cleveland',smk:'smk',vam:'vam',wellcome:'wellcome',nasa:'nas
 const mixed=lists=>{const out=[];for(let i=0;i<Math.max(0,...lists.map(l=>l.length));i++)for(const l of lists){const p=l[i];if(p&&!out.some(q=>q.id===p.id))out.push(p)}return out};
 // rank: the writer's order of sources for this session (see steering in entrypoints.js), or none for the usual one.
 // Drivers brought for pictures stand with the museums: a named work is looked for there too, by its title and maker.
-async function house(name,q,signal,order,rank){
+// wiki: the article the writer named for the words; it tells which of several things of one name is meant (kindOf).
+async function house(name,q,signal,order,rank,wiki){
+  const kind=name==='nasa'?await kindOf(q,wiki,signal,order):'';
+  // "Leopard" also finds leopard seals and leopard frogs, and "leopard tail" nothing: a creature is asked for by the
+  // scientific name its article gives.
+  if(name==='nature'&&wiki)q=await Promise.race([creature(wiki,signal,order).catch(()=>null),wait(2500,signal)])||wiki;
   let who=Object.hasOwn(groups,name)?groups[name]:[];const guests=/^(museum|art)$/.test(name)?rank?.brought||[]:[];
-  const ask=(rank?rank.order([...who.map(h=>idOf[h]),...guests]):who.map(h=>idOf[h])).map(id=>{const h=who.find(h=>idOf[h]===id);return h?()=>houses[h](clean(q,80),signal,order):()=>rank.run(id,clean(q,80),signal)});
+  const ask=(rank?rank.order([...who.map(h=>idOf[h]),...guests]):who.map(h=>idOf[h])).map(id=>{const h=who.find(h=>idOf[h]===id);return h?()=>houses[h](clean(q,80),signal,order,kind):()=>rank.run(id,clean(q,80),signal)});
   if(!ask.length)return [];
   const lists=await Promise.all(ask.map(go=>go().catch(()=>{signal?.throwIfAborted();return []})));
   // What a museum shows is a sheet, a canvas or an object as photographed for its catalogue: it stands whole.
@@ -263,6 +279,9 @@ function photo(p){
 const sheets=/\b(diagrams|engravings|etchings|woodcuts?|lithographs?|paintings|prints|drawings|watercolou?rs|illustrations|posters|maps|charts|schematics|manuscripts|frescos|frescoes|murals|digital representation of 2D work)\b|^PD-Art\b/i;
 const sheet=(mime,cats)=>/svg/.test(mime||'')||cats.some(c=>sheets.test(c)&&!/photograph|albumen|gelatin|street art/i.test(c));
 const unwanted=/\b(map|logo|icon|diagram|coat of arms|flag|chart|seal|signature|nude|naked)\b/i;
+// A drawing of numbers or of a scheme, by what it is filed under. Eye refuses every one, so none is brought unless asked for.
+const scheme=p=>/\b(diagrams?|charts?|plots?|graphs|matplotlib|gnuplot|infographics?|schematics|maps)\b/i.test(p.cats||'')&&!!(p.flat||/matplotlib|gnuplot/i.test(p.cats));
+const seeable=(list,phrase)=>wantsSheet(phrase)?list:list.filter(p=>!scheme(p));
 const details={prop:'imageinfo',iiprop:'url|size|mime|extmetadata',iiurlwidth:'1920',iiextmetadatafilter:'Artist|LicenseShortName|Categories'};
 // A file of the open archive as the archive itself describes it: its real size, its author, its licence, what it is.
 // long, short: the least pixels it must have. null: nothing for the screen.
@@ -394,6 +413,20 @@ async function leads(phrase,signal,order){
   }).filter(Boolean).slice(0,8);
   return credited(list,signal,order);
 }
+// Which of several things of one name is meant: Mercury the planet, not the metal or the crewed flights. The writer has said
+// it with the article: its title carries the kind in brackets ("Mercury (planet)"), or its short description names it
+// ("Fourth planet from the Sun"). Only a name of one word needs it. The article is on its way anyhow, for the check of the
+// sentence; it is not waited for long.
+const latinIn=text=>/^[^(]{0,90}\(([A-Z][a-z]{2,} [a-z]{3,})\b/.exec(String(text||'').split(/\b(?:is|are|was|were)\b/)[0])?.[1]||null;
+// The scientific name of the creature an article is about ("The leopard (Panthera pardus) is"); null for all else.
+const creature=(wiki,signal,order)=>article(wiki,signal,order).then(a=>latinIn(a?.text));
+const bracket=wiki=>/\(([\p{L} ]{3,30})\)$/u.exec(String(wiki||'').trim())?.[1]||'';
+const headOf=what=>/([\p{L}]{3,})$/u.exec(String(what||'').split(/\s*(?:[,;(]|\b(?:from|of|in|on|at|for|with|between|by|native|that|which|and|near|to)\b)/i)[0].trim())?.[1]?.toLowerCase()||'';
+async function kindOf(q,wiki,signal,order){
+  if(!wiki||/\s/.test(q.trim()))return '';if(bracket(wiki))return bracket(wiki);
+  const a=await Promise.race([article(wiki,signal,order).catch(()=>null),wait(2500,signal)]);
+  return a&&folded(a.title)===folded(q)?headOf(a.what):'';
+}
 const both=(a,b)=>{const out=[];for(let i=0;i<Math.max(a.length,b.length);i++)for(const p of [a[i],b[i]])if(p&&!out.some(q=>q.id===p.id))out.push(p);return out};
 // Every source in turn until there is a choice. A resting or busy one only
 // passes the question on; that nobody has a picture is the very last answer.
@@ -406,17 +439,22 @@ async function search(key,signal,order,rank,down=()=>false){
   const quiet=p=>p.catch(error=>{signal?.throwIfAborted();return []});
   // A logo asked for by name is looked for as a logo, not as a photograph.
   if(/\blogo\b/i.test(q))return quiet(logos(q.replace(/\blogo\b/ig,' ').replace(/\s+/g,' ').trim(),signal,order));
-  const sure=list=>list.filter(p=>p.sure).length;
+  // A name of one word goes to the libraries with the kind that the article's title carries: "Mercury planet".
+  const sure=list=>list.filter(p=>p.sure).length,exact=/\s/.test(q)||!bracket(named)?q:q+' '+bracket(named);
   const stages={
-    pexels:async list=>{const found=ranked(await quiet(stock(q,signal,order)),q);return list.length?both(list,found):found},
-    openverse:async list=>both(list,await quiet(library(q,signal,order).then(l=>ranked(l,q)))),
+    pexels:async list=>{const found=ranked(await quiet(stock(exact,signal,order)),q);return list.length?both(list,found):found},
+    openverse:async list=>both(list,await quiet(library(exact,signal,order).then(l=>ranked(l,q)))),
     // An article under the very words of the question is about them as well.
-    wikipedia:async list=>{if(named&&folded(named)!==folded(phrase))article(phrase.trim(),signal,order).catch(()=>{}); // in the same question as the named one
-      let found=named?await quiet(inside(q,named,signal,order)):[];
-      if(sure(found)<2&&!found.some(p=>p.later)&&folded(named)!==folded(phrase))found=both(found,await quiet(inside(q,phrase.trim(),signal,order)));return both(list,found)},
+    // "Mercury" beside "Mercury (planet)" is that very article's name: the bare word would cost a question and lead to a list of meanings.
+    wikipedia:async list=>{const apart=!!named&&![named,named.replace(/\s*\([^)]*\)$/,'')].some(n=>folded(n)===folded(phrase.trim()));if(apart)article(phrase.trim(),signal,order).catch(()=>{}); // in the same question as the named one
+      // A subject with an article of its own, beside the article about something else that confirms the sentence (Neptune,
+      // beside Pluto): of the latter only the pictures that name the subject serve.
+      const other=apart&&await foreign(phrase.trim(),named,signal,order);
+      let found=named?await quiet(inside(q,named,signal,order,other)):[];
+      if(sure(found)<2&&!found.some(p=>p.later)&&(apart||!named))found=both(found,await quiet(inside(q,phrase.trim(),signal,order)));return both(list,found)},
     // Where the article has something to look at already, a search that rests or stands in the line is not waited for long:
     // it is asked again if none of that serves (nearest).
-    commons:async list=>both(list,await quiet(commons(q,list.length?AbortSignal.any([AbortSignal.timeout(6000),...(signal?[signal]:[])]):signal,order))),
+    commons:async list=>both(list,await quiet(commons(exact,list.length?AbortSignal.any([AbortSignal.timeout(6000),...(signal?[signal]:[])]):signal,order))),
     inaturalist:async list=>list.length?list:quiet(houses.nature(q,signal,order))};
   // Drivers brought for pictures (extensions.js) are asked like the others, after them unless preferred.
   for(const id of rank?.brought||[])stages[id]=async list=>{const found=await quiet(rank.run(id,q,signal));for(const p of found)p.sure=true;return both(list,found)};
@@ -424,9 +462,9 @@ async function search(key,signal,order,rank,down=()=>false){
   let list=[];
   for(const id of ids)if(!down(id)&&sure(list)<2&&!list.some(p=>p.later)&&!(id==='openverse'&&!keys.openverse&&!rank&&list.length>=3))list=await stages[id](list);
   // Nobody knows the words: the articles whose own name comes near them.
-  if(!list.length&&!down('wikipedia'))list=await quiet(leads(q,signal,order));
+  if(!list.length&&!down('wikipedia'))list=await quiet(leads(exact,signal,order));
   // Those that name the subject are looked at first; the best of each source stand side by side already.
-  const out=[...list.filter(p=>p.sure),...list.filter(p=>!p.sure)];
+  list=seeable(list,q);const out=[...list.filter(p=>p.sure),...list.filter(p=>!p.sure)];
   // One picture for want of the others is not what the words give: it is not remembered as that.
   return out.some(p=>p.later)?Object.defineProperty(out,'partial',{value:true}):out;
 }
@@ -530,14 +568,26 @@ function ownPicture(a){
   const i=a.image;if(!i||!a.lead||!/\/wikipedia\/commons\//.test(i.url)||!/\.(jpe?g|webp)$/i.test(a.lead)||unwanted.test(a.lead)||Math.max(i.w,i.h)<1100||Math.min(i.w,i.h)<600||i.ratio<.5||i.ratio>2.6)return null;
   return own(i.url,{ratio:i.ratio,...size(i.w,i.h),title:clean(a.title+': '+a.lead.replace(/\.\w+$/,''),90),author:'',license:'',href:reachNow().link('commons','filePage',{name:a.lead.replace(/ /g,'_')}),later:true});
 }
+// That picture for the words of a scene, from the answer that brought the article; none if the article is about something else.
+function leadOf(a,phrase,title){
+  const names=a?plainly(title+' '+a.title):[],p=a&&rootsIn(phrase).some(r=>names.some(n=>n.includes(r)||r.includes(n)))&&ownPicture(a);
+  return p?{...p,sure:true}:null;
+}
 // The author and the licence of one picture that was shown before they were known.
 const credit=(p,signal,order)=>{let name;try{name=/^https:\/\/commons\.wikimedia\.org\/wiki\/(File:[^?#]+)/.exec(decodeURIComponent(p.href||''))?.[1]}catch{}return name?described([name],signal,order,1,1).then(l=>l[0]||null):Promise.resolve(null)};
 // The pictures of the article about a subject. The writer names the article, the question may name only a part of what it
 // is about ("bread dough" in Bread): then those whose file is called so come first.
+const nameOfFile=f=>folded(clean(String(f||'').replace(/\.\w+$/,'').replace(/_/g,' ')));
 const plainly=t=>rootsIn(String(t).replace(/[()]/g,' '));
-async function inside(phrase,title,signal,order){
+async function foreign(phrase,title,signal,order){
+  const [own,a]=await Promise.all([phrase,title].map(t=>article(t,signal,order).catch(()=>{signal?.throwIfAborted();return null})));
+  if(!own||!a||own.title===a.title)return false;
+  const roots=rootsIn(phrase),names=plainly(title+' '+a.title);return !roots.some(r=>names.some(n=>n.includes(r)||r.includes(n)));
+}
+// other: the article is about something else than the phrase; only what names the phrase is taken from it.
+async function inside(phrase,title,signal,order,other=false){
   const a=await article(title,signal,order);if(!a?.files?.length)return [];
-  const roots=rootsIn(phrase),about=new Set([...plainly(title),...plainly(a.title),...rootsIn(a.text.slice(0,200))]),beyond=roots.filter(r=>!about.has(r));
+  const roots=rootsIn(phrase),about=new Set(other?[]:[...plainly(title),...plainly(a.title),...rootsIn(a.text.slice(0,200))]),beyond=roots.filter(r=>!about.has(r));
   // One word of four that the article does not use ("view", "Dona") makes no other subject of it.
   const extra=beyond.length*3>roots.length?beyond:[],hits=(t,of)=>of.filter(r=>folded(t).includes(r)).length;
   const own=f=>hits(f,roots)+(a.lead&&folded(a.lead)===folded(f)?1.5:0),files=a.files.filter(f=>!unwanted.test(f.replace(/[_-]/g,' ')));
@@ -546,10 +596,17 @@ async function inside(phrase,title,signal,order){
   const asking=described([...part,...rest],signal,order),drawn=wantsSheet(phrase);asking.catch(()=>{});
   // The minute may be used up between the article and its files. Its own picture came with the text, with its real size: it
   // is not kept back for that. Who made it is told as soon as the files are (credit).
-  const first=!extra.length&&ownPicture(a),list=await(first?Promise.race([asking,wait(3000,signal).then(()=>[first])]):asking);
-  // They come in the order of their names' fitness, sheets behind photographs. All of an article's own are to the subject;
-  // of a part's, those whose words name at least half of what the article is not about. The others are there if nobody has better.
-  for(const p of list)if(hits(p.title+' '+p.cats,extra)*2>=extra.length)p.sure=true;
+  const first=!extra.length&&!other&&ownPicture(a);let list=await(first?Promise.race([asking,wait(3000,signal).then(()=>[first])]):asking);
+  // They come in the order of their names' fitness, sheets behind photographs. To the subject are the article's own picture
+  // and those whose words name it, by the article's title or the other name it gives in brackets; of a part's, those whose
+  // words name at least half of what the article is not about. An article also carries pictures of the boxes at its foot
+  // (a nebula and a comet under every planet): they are there only if nobody has better.
+  const names=[...new Set([...roots,...plainly(a.title),...rootsIn(/^[^(]{0,80}\(([^)]*)\)/.exec(a.text.split(/\b(?:is|are|was|were)\b/)[0])?.[1]).filter(r=>r.length>3)])],mine=nameOfFile(a.lead);
+  // Whole words here: "Mars" is not in "Marshall", nor "not" in "annotations".
+  const called=(t,of)=>{const words=folded(t).match(/[\p{L}\p{N}]+/gu)||[];return of.filter(r=>words.some(w=>w.startsWith(r)&&(r.length>4||w.length<=r.length+1))).length};
+  const least=Math.max(1,Math.min(roots.length,plainly(a.title).length)*.5);
+  for(const p of list)if(extra.length?hits(p.title+' '+p.cats,extra)*2>=extra.length:p.later||mine&&folded(p.title)===mine||called(p.title+' '+p.cats,names)>=least)p.sure=true;
+  if(other||!extra.length&&list.filter(p=>p.sure).length>1)list=list.filter(p=>p.sure);
   return drawn?list:[...list.filter(p=>!p.flat),...list.filter(p=>p.flat)];
 }
 // All photographs of an article, the encyclopedia's own choice for its subject.
@@ -569,8 +626,8 @@ async function album(title,signal,order){
 async function nearest(key,signal,order){
   const quiet=p=>p.catch(()=>{signal?.throwIfAborted();return []}),[phrase]=key.split('\t'),q=phrase.replace(/[^\p{L}\p{N} -]/gu,' ').replace(/\s+/g,' ').trim().slice(0,80)||phrase;
   // In the words search() has asked it with, so that the answer is not asked for twice.
-  let list=await quiet(commons(q,signal,order));
-  if(list.length<3)list=both(list,await quiet(leads(q,signal,order)));
+  let list=seeable(await quiet(commons(q,signal,order)),q);
+  if(list.length<3)list=both(list,seeable(await quiet(leads(q,signal,order)),q));
   if(list.length)return list;
   const body=await via(wikipedia,'wikipedia','search',{q:phrase.slice(0,100),limit:'3'},signal,order);
   for(const page of (body?.pages||[]).slice(0,2)){const found=await quiet(album(page.title,signal,order));if(found.length)return found}
@@ -636,29 +693,39 @@ async function download(url,max=12e6,fetcher=fetch){
   for await(const part of res.body){size+=part.length;if(size>max)throw Error('Picture too large');parts.push(part)}
   return {data:Buffer.concat(parts),type};
 }
-// Answers are remembered between runs, so nothing is asked twice.
-function remembered(file){
-  let book;try{book=new Map(JSON.parse(fs.readFileSync(file,'utf8')))}catch{book=new Map()}
-  let saving;
+// Answers are remembered between runs, so nothing is asked twice, each beside the words it was asked with. So the file
+// tells what somebody was looking for: an answer goes after ANSWERED days, and all of them when the viewer empties it.
+// fresh: a run that neither reads the file nor writes it; what it learns ends with it.
+const ANSWERED=30;
+function remembered(file,{fresh=false,now=Date.now}={}){
+  const book=new Map(),since=new Map();let saving=null,era=0;
+  const past=id=>!(now()-since.get(id)<ANSWERED*864e5);
+  function save(){clearTimeout(saving);saving=null;if(!fresh)try{put(file,JSON.stringify([...book].map(([id,value])=>[id,value,since.get(id)])))}catch{}}
+  // A map keeps its order: the oldest answers stand first.
+  function add(id,value,at=now()){book.delete(id);book.set(id,value);since.set(id,Math.min(at,now()));if(book.size>800){const [first]=book.keys();book.delete(first);since.delete(first)}}
+  function tidy(){let gone=0;for(const id of [...book.keys()])if(past(id)){book.delete(id);since.delete(id);gone++}if(gone)save()}
+  // An earlier version wrote no days: such an answer is at least as old as the file.
+  if(!fresh)try{const {mtimeMs}=fs.statSync(file);for(const [id,value,at] of JSON.parse(fs.readFileSync(file,'utf8')))add(id,value,Number.isFinite(at)?at:mtimeMs)}catch{}
+  tidy();
   const keep=(kind,work)=>async(key,signal,order)=>{
     const id=kind+':'+key.toLowerCase().trim();
-    if(book.has(id))return book.get(id);
-    const value=await work(key,signal,order);
+    if(book.has(id)&&!past(id))return book.get(id);
+    const own=era,value=await work(key,signal,order);
     // One lone find is no choice: ask again another time.
     if(!value||Array.isArray(value)&&!value.length||value.partial)return value;
-    book.set(id,value);
-    if(book.size>800)book.delete(book.keys().next().value);
-    saving??=setTimeout(()=>{saving=null;try{fs.mkdirSync(dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify([...book]))}catch{}},1500);
-    saving.unref?.();
+    // Asked before the viewer emptied it, answered after: that is gone too.
+    if(own!==era)return value;
+    add(id,value);
+    saving??=setTimeout(save,1500);saving.unref?.();
     return value;
   };
-  return Object.assign(keep,{book});
+  return Object.assign(keep,{book,put:add,tidy,forget(){era++;clearTimeout(saving);saving=null;book.clear();since.clear();if(file)drop(file)}});
 }
 // Photographs found before, whose own title names every word of the question.
 function shelf(book,phrase){
   const roots=rootsOf(phrase);if(!roots.length)return [];
   const out=new Map();
-  for(const [id,value] of book)if(/^(search7|closeup5|album2|nearest4)/.test(id)&&Array.isArray(value))for(const p of value)if(p?.id&&p.url&&roots.every(r=>(p.title||'').toLowerCase().includes(r)))out.set(p.id,p);
+  for(const [id,value] of book)if(/^(search[78]|closeup5|album2|nearest[45])/.test(id)&&Array.isArray(value))for(const p of value)if(p?.id&&p.url&&roots.every(r=>(p.title||'').toLowerCase().includes(r)))out.set(p.id,p);
   return [...out.values()].slice(0,8);
 }
 // Width and height from the first bytes of a JPEG, PNG or WebP file, without decoding it.
@@ -695,7 +762,7 @@ const ASIDE={most:150e6,idle:600000,fresh:120000};
 // Downloaded pictures live in a private temporary folder for this run only.
 // reach: the table of entry points with the owner's changes (entrypoints.js configure), for this run.
 // extensions: the run's registry (extensions.js): the order of the picture drivers, those brought, and the settings.
-function gallery({book=home('library.json'),also=[],guest,keys:given={},count=home('asked'),reach:table=defaults(),extensions,shownMost=SHOWN,aside=ASIDE}={}){
+function gallery({book=home('library.json'),fresh=false,also=[],guest,keys:given={},count=home('asked'),reach:table=defaults(),extensions,shownMost=SHOWN,aside=ASIDE}={}){
   afresh();passed=0;coming=[];placed=false;keys=given||{};ledger=count||null;ticket=undefined;chosen=table;
   const trusted=new Set([...reachNow().hostsOf('pictures','file'),...also]);let pictured=()=>false;
   // Picture files are fetched only from the hosts the picture drivers declared, the owner's, and those of live sources.
@@ -705,8 +772,9 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=ho
   extensions??=extensionsOf(table);
   const lifting=extensions.use('looks','lifter'),reader=extensions.use('pages','reader'),addressOf=extensions.use('pages','address')||(()=>{throw Error('No reader of pages')});
   const files=cache(),lift=lifting?lifting():{build:()=>false,lift:async()=>false,close(){}};lift.build();
-  const keep=remembered(book),folder=(forsaken(),fs.mkdtempSync(join(tmpdir(),RUN+process.pid+'-'))),known=new Map(),shown=new Map();
-  const gone=()=>fs.rmSync(folder,{recursive:true,force:true});process.once('exit',gone);let shownBytes=0,swept=Date.now();
+  const keep=remembered(book,{fresh}),folder=(forsaken(),fs.mkdtempSync(join(tmpdir(),RUN+process.pid+'-'))),known=new Map(),shown=new Map();
+  // What a program still reads may stay (Windows): the next start takes it away (forsaken).
+  const gone=()=>drop(folder);process.once('exit',gone);let shownBytes=0,swept=Date.now();
   // Pictures the viewer brought have no address to fetch them again from: they are kept apart, never pushed out by the found ones.
   let brought=0;const mine=new Map(),at=id=>known.get(id)||mine.get(id);
   const entry=p=>{
@@ -736,7 +804,9 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=ho
     let failed=Error('No ready-made copy of this original');for(const c of copies)try{return await download(c,undefined,fetchFile)}catch(error){failed=error;if(/answered (429|503)|asked for a pause/.test(error.message))break}
     throw failed;
   };
-  const fetched=p=>files.get(p.url,p.guest?(guest??=reader?reader().picture:()=>Promise.reject(Error('No reader of pages'))):u=>bring(p,u).catch(error=>{if(!less(p))throw error;return bring(p,less(p))}));
+  const fetched=p=>files.get(p.url,p.guest?(guest??=reader?reader().picture:()=>Promise.reject(Error('No reader of pages'))):u=>bring(p,u).catch(error=>{if(!less(p))throw error;return bring(p,less(p))})).catch(error=>{
+    // The large file a page links to may be too heavy or gone: the copy the page itself shows, by the same guards.
+    if(!p.guest||!p.less)throw error;return files.get(p.less,guest)});
   const load=p=>{const e=entry(p);if(e.kept)try{return Promise.resolve({data:fs.readFileSync(e.kept.file),type:e.kept.type})}catch{}
     return e.load??=fetched(p).then(got=>{if(shown.has(p.id))hold(p.id,got);return got}).catch(error=>{delete e.load;throw error})};
   const written=(p,{data,type})=>{const name=join(folder,p.id.replace(/[^\w-]/g,'')+'.'+type.slice(6).replace('jpeg','jpg'));
@@ -747,7 +817,7 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=ho
     const e=known.get(id);if(!e||e.kept)return;
     try{e.kept={file:written(e.p,got),type:got.type}}catch{return}
     delete e.load;shown.set(id,got.data.length);shownBytes+=got.data.length;
-    for(const [old,n] of shown){if(shownBytes<=shownMost)break;if(old===id||!n)continue;shown.delete(old);shownBytes-=n;const o=known.get(old);known.delete(old);if(o?.kept)fs.rmSync(o.kept.file,{force:true})}
+    for(const [old,n] of shown){if(shownBytes<=shownMost)break;if(old===id||!n)continue;shown.delete(old);shownBytes-=n;const o=known.get(old);known.delete(old);if(o?.kept)drop(o.kept.file)}
   }
   function show(id){const e=known.get(id);if(!e||shown.has(id))return;shown.set(id,0);e.load?.then(got=>hold(id,got),()=>{})}
   // The files of a picture begin with its name: its copy, its outlines.
@@ -772,8 +842,15 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=ho
   // The order the extensions give, with the writer's "sources" line on top of it.
   const plan=()=>{const p=extensions?.changed('pictures')?extensions.plan('pictures'):null;if(!p)return rank;return {key:p.key+(rank?'~'+rank.key:''),brought:p.brought,run:p.run,order:ids=>rank?rank.order(p.order(ids)):p.order(ids)}};
   health.out=false;health.tell=null;
+  // Scenes about one animal come together: the naturalists are asked once for all of them, and not again for ten minutes.
+  const herds=new Map();
+  function herd(q,signal,order,wiki){
+    const p=plan(),key=[wiki||q,p?.key].join('|').toLowerCase(),had=herds.get(key);if(had&&Date.now()-had.at<600000)return had.list.then(l=>l.map(x=>({...x})));
+    const one={at:Date.now(),list:house('nature',q,AbortSignal.timeout(20000),order,p,wiki)};herds.set(key,one);if(herds.size>40)herds.delete(herds.keys().next().value);
+    const gone=()=>{if(herds.get(key)===one)herds.delete(key)};one.list.then(l=>{if(!l.length)gone()},gone);return one.list.then(l=>l.map(x=>({...x})));
+  }
   return {async search(phrase,signal,order,wiki){
-      if(wiki)phrase+='\t'+wiki;const r=plan(),{answered,failed}=health,list=await (r?keep('search7~'+r.key,(k,s,o)=>search(k,s,o,r)):keep('search7',search))(phrase,signal,order);
+      if(wiki)phrase+='\t'+wiki;const r=plan(),{answered,failed}=health,list=await (r?keep('search8~'+r.key,(k,s,o)=>search(k,s,o,r)):keep('search8',search))(phrase,signal,order);
       if(!list?.length&&health.failed>failed&&health.answered===answered)lost();
       return list;
     },
@@ -790,14 +867,16 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=ho
       // A small copy is looked for larger in the other editions once per article; the answer is remembered too.
       const larger=extensions?.value('pictures','larger')??900,other=await keep(larger===900?'edition1':'edition1~'+larger,(t,s,o)=>edition(a,lang,s,o,larger))(a.title,signal,order).catch(()=>null);
       return other?.url?{...a,image:sized(other)}:a;
-    },async oeuvre(by,signal,order=0){const list=await keep('oeuvre3',oeuvre)(by,signal,order);for(const a of list)for(const k of [a.title,a.title+'\t'+by])keep.book.set('work4:'+k.toLowerCase().trim(),a);return list},album:keep('album2',album),
+    },async oeuvre(by,signal,order=0){const list=await keep('oeuvre3',oeuvre)(by,signal,order);for(const a of list)for(const k of [a.title,a.title+'\t'+by])keep.put('work4:'+k.toLowerCase().trim(),a);return list},album:keep('album2',album),
     // Moving pictures for the words of a scene: candidates like those of search(), each with its film beside its still.
     // What is remembered was sifted by the limits of its time, so they are part of its name.
     films:(phrase,signal,order,wiki)=>{const long=extensions?.value('pictures','minLong')??1100,short=extensions?.value('pictures','minShort')??600;
       return keep('films3~'+long+'x'+short,(k,s,o)=>films(k,s,o,{long,short}))(wiki?phrase+'\t'+wiki:phrase,signal,order)},
     // The film of one of them, {file,type,bytes}: a file on this disk, fetched once. It throws with the reason (film.js NoFilm).
     film:async id=>{const p=at(id)?.p;if(!p?.film||!p.clip)throw new NoFilm('This picture has no film',404);return cinema.get(p.clip,p.film)},
-    nearest:keep('nearest4',nearest),archive:keep('archive3',commons),house:(name,q,signal,order)=>house(name,q,signal,order,plan()),file,
+    nearest:keep('nearest5',nearest),lead:async(phrase,wiki,signal,order)=>leadOf(await keep('article5',article)(wiki,signal,order),phrase,wiki),archive:keep('archive3',commons),house:(name,q,signal,order,wiki)=>name==='nature'?herd(q,signal,order,wiki):house(name,q,signal,order,plan(),wiki),
+    // Whether an article is about a creature, by its scientific name; and whether little is left of Wikimedia's minute.
+    creature:(wiki,signal,order)=>keep('article5',article)(wiki,signal,order).then(a=>latinIn(a?.text)),short:()=>wikipedia.left()<=KEPT,file,
     // A collection's picture of the very work, by its title and its maker.
     names:(p,title,by)=>{const t=plain(title),n=plain(p.title),who=plain(by).split(' ').at(-1);return !!t&&(n===t||n.startsWith(t+' ')||t.startsWith(n+' ')&&n.length>6)&&(!who||plain(p.author+' '+p.title).includes(who))},
     share(p){const e=entry(p);show(p.id);if(p.flat)e.p.flat=true;const {url,less,px,sure,cats,later,clip,...rest}=p;
@@ -811,9 +890,11 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=ho
     stored:p=>files.has(p.url),
     // A picture the viewer brought: its bytes are all there is. It is theirs, so it has no title, author, licence or
     // page; nothing is ever fetched for it, and it lives for this run only, in its private folder.
-    bring({type,data}){
+    // clear: the same picture as a PNG with its own outline, for the page alone; the writers get the one over white.
+    clear:id=>mine.get(id)?.clear||null,
+    bring({type,data,clear}){
       const id='own'+createHash('sha1').update(data).digest('hex').slice(0,21);
-      if(!mine.has(id)){mine.set(id,{bytes:data.length,p:{id,own:true},load:Promise.resolve({type,data})});brought+=data.length;
+      if(!mine.has(id)){mine.set(id,{bytes:data.length+(clear?.length||0),p:{id,own:true},...(clear?{clear:{type:'image/png',data:clear}}:{}),load:Promise.resolve({type,data})});brought+=mine.get(id).bytes;
         // Theirs live in memory, within a hundred megabytes; past that the one brought longest ago goes.
         for(const [old,e] of mine){if(brought<=100e6||old===id)break;mine.delete(old);brought-=e.bytes}}
       return id;
@@ -824,6 +905,8 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=ho
     trust(test){pictured=test},
     // Whether this computer can lift a subject off its background by itself.
     cuts:()=>lift.build(),
+    // Why not, where the owner can change that.
+    uncut:()=>lift.why,
     name:nameOf,
     get:id=>at(id)?load(at(id).p):null,
     // A copy for looking closely: twice the usual width where the library keeps
@@ -868,9 +951,11 @@ function gallery({book=home('library.json'),also=[],guest,keys:given={},count=ho
         return e.parts.get(k)}
       return e.mask??=outlined(e.p,'.mask.png').catch(()=>null);
     },
+    // The answers of past searches: those too old go, or all of them, the file too.
+    tidy:keep.tidy,forget:keep.forget,
     close(){lift.close();process.off('exit',gone);gone()}
   };
 }
 // Tests keep their own count of questions, or none.
 const counting=dir=>{ledger=dir||null};
-export {gallery,search,article,download,photo,service,wikimediaMost,shelf,about,measure,wikimedia,counting,houses,stock,library,commons,films,leads,album,logos};
+export {gallery,remembered,search,article,download,photo,service,wikimediaMost,shelf,about,measure,wikimedia,counting,houses,stock,library,commons,films,leads,album,logos};

@@ -210,3 +210,6 @@ test('"of":"picture" without a picture to rebuild is words alone, and paints not
   assert.equal(s.thing().solidScene.picture,undefined,'a scene built from words paints no picture');
   s.c.close();
 });
+test('Characters that nobody sees do not cost a program',()=>{
+  const map=examples[0].map,scene=solidOf({...examples[0],map:map.replace('float seat','flo\u200bat\u00a0seat')});assert.equal(scene.map,map);
+});

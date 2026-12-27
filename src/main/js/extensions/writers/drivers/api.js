@@ -4,6 +4,7 @@
 // about them or this computer is sent. A lasting role keeps its conversation.
 import fs from 'node:fs';
 import {clientName} from '../../../core/contact.js';
+import {told} from '../told.js';
 
 const writers=new Set(['mind','hand','shape','build','fix']);
 function picture(path){
@@ -107,7 +108,7 @@ export {models};
 // What this driver declares for the table of entry points (entrypoints.js), assembled there with all the others.
 export const declares=[
   {id:'api',provider:'api',settled:true,name:'Endpoint of the owner\'s choice',kind:'models',purpose:'Writes the channel with any endpoint that speaks the OpenAI chat API (--llm api).',entry:null,
-    rule:'The address given with --api, AIMMERSE_API_URL or "api.url" in the configuration, and nothing else.',sends:'the conversation with the viewer, pictures it looks at, and what sources answered; the owner\'s headers',key:'AIMMERSE_API_KEY in the environment, or "api.key" in the configuration'}
+    rule:'The address given with --api, AIMMERSE_API_URL or "api.url" in the configuration, and nothing else.',sends:told+'; the owner\'s headers',key:'AIMMERSE_API_KEY in the environment, or "api.key" in the configuration'}
 ];
 // What this driver is to its extension: its id, its kind and its calls.
 export const id='api',kind='model',calls={models};

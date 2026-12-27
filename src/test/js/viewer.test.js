@@ -1,7 +1,9 @@
 import './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {screenOf,paceOf} from '../../main/js/core/viewer.js';
+import fs from 'node:fs';
+import {screenOf,paceOf,expected,reading} from '../../main/js/core/viewer.js';
+import {stands} from '../../main/js/core/interests.js';
 import {channel,start} from './closing.js';
 const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 
@@ -17,6 +19,13 @@ test('The screen is told to the writers only in known words and clamped numbers;
   assert.deepEqual(Object.keys(out).sort(),['input','lessMotion','namesOnAThing','sentenceWords','shape']);
 });
 
+test('A sentence takes about the same time in every script',()=>{
+  const told={en:'Four boats fight the wind while Mount Fuji stands still and small behind the great wave.',ja:'四艘の舟が風と闘い、大波の向こうに富士山が小さく静かに立っている。',zh:'四条小船与狂风搏斗，巨浪背后的富士山显得渺小而宁静，一动不动。',ko:'배 네 척이 바람과 싸우는 동안, 큰 파도 뒤로 후지산이 작고 고요하게 서 있다.'};
+  assert.equal(reading(told.en),told.en.length);assert.equal(reading(undefined),0);
+  for(const [l,say] of Object.entries(told)){assert.ok(Math.abs(expected({say})/expected({say:told.en})-1)<.15,l+': '+expected({say})+' s, in English '+expected({say:told.en}));assert.ok(Math.abs(stands({say})/stands({say:told.en})-1)<.15,l)}
+  // The page counts by the same function, and by nothing else.
+  assert.doesNotMatch(fs.readFileSync(new URL('../../main/webapp/main.js',import.meta.url),'utf8'),/say\.length\s*\*/);
+});
 test('The pace is unknown until three scenes are behind, then read from the last six',()=>{
   const at=(seconds,acts=0,expected=7)=>({seconds,expected,acts});
   assert.equal(paceOf([]),null);assert.equal(paceOf([at(3),at(3)]),null);

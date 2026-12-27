@@ -305,6 +305,27 @@ const atlas=(()=>{
     const lines=transit.lines.map(l=>({parts:(l.paths?.length?l.paths.map(p=>p.map(flat)):l.runs.map(r=>curve(r.map(i=>at[i])))).filter(p=>p.length>1).map(along)}));
     return {stations,lines};
   }
+  // Where a globe looks when it first stands. The writer's own point is a guess about the scene (30°W for places in Brazil,
+  // Tanzania and Sri Lanka); what the sentence names is known. So: the middle of the smallest circle round the places. From
+  // where the eye is, a pin shows up to 80° from the middle of the disc; REACH leaves the rest for the sway of the view.
+  // Places that no such circle holds: the one with most of them, and the smallest of those; the others wait behind.
+  const REACH=72;
+  function facing({at,span,places=[]}){
+    if(span<FAR||!places.length)return at;
+    const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],unit=v=>{const n=Math.hypot(...v);return n>1e-6?v.map(x=>x/n):null},less=(a,b)=>a.map((x,i)=>x-b[i]);
+    const all=places.map(({at:[lat,lon]})=>[Math.cos(lat*rad)*Math.cos(lon*rad),Math.cos(lat*rad)*Math.sin(lon*rad),Math.sin(lat*rad)]),mids=[...all];
+    // The smallest circle round points of a sphere stands on one of them, on two, or on three.
+    all.forEach((a,i)=>all.slice(0,i).forEach((b,j)=>{
+      mids.push(unit(a.map((x,k)=>x+b[k])));
+      for(const c of all.slice(0,j)){const p=less(b,a),q=less(c,a),n=unit([p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0]]);if(n)mids.push(dot(n,a)<0?n.map(x=>-x):n)}
+    }));
+    let best;
+    for(const m of mids){if(!m)continue;
+      const far=all.map(p=>Math.acos(Math.min(1,Math.max(-1,dot(p,m))))/rad).filter(d=>d<=REACH),wide=Math.max(0,...far);
+      if(!best||far.length>best.n||far.length===best.n&&wide<best.wide-1e-6)best={n:far.length,wide,m};
+    }
+    return [Math.asin(Math.min(1,Math.max(-1,best.m[2])))/rad,Math.atan2(best.m[1],best.m[0])/rad];
+  }
   // Which spot of the Earth a ray in local units meets.
   function hitOf({globe:round,aim}){
     if(round){
@@ -339,7 +360,7 @@ const atlas=(()=>{
     waiting.delete(id);failed?w.reject(Error(failed)):w.resolve({...made,tiles,hit:hitOf(made)});
   };
   worker.onerror=()=>{for(const w of waiting.values())w.reject(Error('The atlas stopped'));waiting.clear()};
-  return {build(map,{seen,language='en'}={}){
+  return {facing,build(map,{seen,language='en'}={}){
     map={...map,narrow:Math.min(innerWidth,innerHeight)<560,tall:innerHeight>innerWidth*1.2};
     const t=map.transit,key=JSON.stringify([map.relief,map.narrow,map.tall,map.at.map(v=>v.toFixed(4)),map.span.toPrecision(3),map.places,map.routes,language,t&&[t.place,t.mode,t.lines.length,t.stations.length]]);
     if(!known.has(key)){

@@ -3,7 +3,7 @@
 // made off this thread by mechanism.cjs in a worker; here they are uploaded,
 // lit by a studio computed in the shader, cut open, and drawn with thin lines
 // where surfaces fold, so that shapes read at once on a dark ground or on paper.
-function makeMechanisms(gl,{kit=window.MechanismKit,worker:workerUrl='kit.js'}={}){
+function makeMechanisms(gl,{kit=window.MechanismKit,worker:workerUrl='kit.js',most=48e6}={}){
   const K=kit,TAU=Math.PI*2;
   // ---- shaders
   const head=`#version 300 es
@@ -175,8 +175,15 @@ void main(){
   // wood and stone take it fully.
   const colourOf=p=>{const m=materials[p.mat]||materials.steel,own=hexes(m.c),c=hexes(p.color||m.c);return m.metal>.3?own.map((v,i)=>v+(c[i]*(own[0]+own[1]+own[2])/Math.max(.05,c[0]+c[1]+c[2])-v)*.3):c};
   // ---- worker
-  let worker=null,serial=0;const waiting=new Map(),stock=new Map();
-  try{worker=new Worker(workerUrl);worker.onmessage=({data})=>{const w=waiting.get(data.id);waiting.delete(data.id);w?.(data)};worker.onerror=()=>{worker=null}}catch{worker=null}
+  // The worker sends each part once, whoever asked for it. So every part is kept as it comes, also when the scene that asked
+  // is gone by then: the next one that needs it finds it here. Past `most` bytes all of it goes at once, here and in the
+  // worker, which then sends anew what is asked for; a mechanism on the stage holds its own parts and loses nothing.
+  let worker=null,serial=0,stocked=0;const waiting=new Map(),stock=new Map();
+  const weigh=m=>[m.pos,m.tri,m.vertices,m.index,m.lines].reduce((n,a)=>n+(a?.byteLength||(a?.length||0)*8),0);
+  const keep=m=>{if(m&&stock.get(m.key)!==m){stocked+=weigh(m)-(stock.has(m.key)?weigh(stock.get(m.key)):0);stock.set(m.key,m)}};
+  // Only when no answer is on its way: one that names a part must find it.
+  const lighten=()=>{if(stocked<=most||waiting.size)return;stock.clear();stocked=0;worker?.postMessage({forget:true})};
+  try{worker=new Worker(workerUrl);worker.onmessage=({data})=>{for(const m of data.meshes)keep(m);const w=waiting.get(data.id);waiting.delete(data.id);w?.(data)};worker.onerror=()=>{worker=null}}catch{worker=null}
   const assemble=text=>new Promise(done=>{
     if(!worker){const model=K.assemble(K.read(text));done({model,meshes:[],own:true});return}
     const id=++serial;waiting.set(id,done);worker.postMessage({id,text});
@@ -224,7 +231,8 @@ void main(){
         assemble(text).then(({model:raw,meshes:fresh,ms})=>{
           if(dropped)return;
           for(const m of fresh)meshes.set(m.key,m);
-          for(const p of raw.parts){if(!(p.mesh.vertices))p.mesh=meshes.get(p.mesh.key)||stock.get(p.mesh.key);if(p.mesh)stock.set(p.mesh.key,p.mesh)}
+          for(const p of raw.parts){if(!(p.mesh.vertices))p.mesh=meshes.get(p.mesh.key)||stock.get(p.mesh.key);if(p.mesh)meshes.set(p.mesh.key,p.mesh)}
+          lighten();
           raw.parts=raw.parts.filter(p=>p.mesh);
           const t=performance.now();
           model=K.complete(raw);handle.timing={worker:ms,complete:performance.now()-t,total:performance.now()-started};
@@ -568,6 +576,6 @@ vec4 S${L}(float a,float b,uint n){
   hue${L}=own;return p;}
 vec3 C${L}(float a,float b,float c){return mix(hue${L},TONE${L}[2],.22+.25*a)*(.22+1.15*c);}`;
   function close(){for(const u of [...uploaded.values()])u.drop();gl.deleteTexture(shadowTex);gl.deleteFramebuffer(shadowFbo);worker?.terminate();worker=null;gl.deleteBuffer(grainBuffer);gl.deleteVertexArray(grainVao);for(const p of [solidP,lineP,grainP])gl.deleteProgram(p.p)}
-  return {prepare,draw,labels,camera,project,snapshot,crowd,crowdShape,close,extent,angles,get uploaded(){return uploaded.size}};
+  return {prepare,draw,labels,camera,project,snapshot,crowd,crowdShape,close,extent,angles,get uploaded(){return uploaded.size},get stocked(){return stocked}};
 }
 if(typeof window!=='undefined')window.makeMechanisms=makeMechanisms;

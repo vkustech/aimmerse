@@ -1,4 +1,4 @@
-import './home.js';
+import {nowhere} from './home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -251,10 +251,10 @@ test('Maps keep to the Earth and ask only for tiles that exist',async()=>{
   fs.rmSync(path.join(os.tmpdir(),'flow-test-'+process.pid),{recursive:true,force:true});
 });
 
-function studio({mind,hand,eye,closer,shape,pictures:more={}}){
-  const log={mind:[],hand:[],eye:[],closer:[],shape:[]},events=[];
+function studio({mind,hand,eye,closer,shape,words,pictures:more={}}){
+  const log={mind:[],hand:[],eye:[],closer:[],shape:[],words:[]},events=[];
   const models={close(){},role:({name})=>({warm(){},async ask(input,{signal,text=()=>{}}={}){
-    const act={mind,hand,eye,closer,shape}[name];
+    const act={mind,hand,eye,closer,shape,words}[name];
     if(!act)return '{}';
     const said=typeof input!=='string'?input:name==='shape'?input:JSON.parse(input);log[name].push(said); // the sculptor is asked in plain words
     const out=await act(said,signal);text(out);return out;
@@ -287,6 +287,28 @@ test('A shop opens at the first department that works',async()=>{
   const shop=c.snapshot().steps.find(x=>x.place);
   assert.deepEqual(shop.place.tabs.map(t=>t.label),['Bread']);assert.equal(shop.things[0].price,50);
   assert.equal((await c.browse(shop.id,{tab:0})).length,1);assert.deepEqual(asked.slice(0,2),['bad','bread']);c.close();
+});
+
+test('The goods of a shop are named in the language the viewer reads; the shop still knows them by its own',async()=>{
+  const shopOf=async(page,line,names,words)=>{
+    const src={pictured:()=>true,url:'https://mcp.example.com/mcp',async call(){return {items:names.map((name,i)=>({id:i+1,name,price:{current:50,currency:'RUB'},images:['https://i.example.com/'+i+'.webp']}))}}},asked=[];
+    const s=studio({mind:async()=>'',hand:async r=>r.viewerSays?JSON.stringify({focus:'Shop',say:'Here',place:{tool:'find',args:{},tabs:[['All',{q:'x'}]],basket:true}}):row(),words:async r=>{asked.push(r);return words(r)}});
+    const c=s.open({source:src,info:{host:'mcp.example.com',tools:[{name:'find',input:{properties:{q:{}}}}]}});
+    c.connect(page);await tick(10);await c.say(line);await tick(20);
+    const shop=c.snapshot().steps.find(x=>x.place),again=await c.browse(shop.id,{tab:0});c.close();return {things:shop.things,again,asked};
+  };
+  const english=r=>JSON.stringify({texts:r.texts.map(t=>({'Сырок глазированный 26%':'Glazed curd bar 26%','Творог 5%':'Cottage cheese 5%'})[t]||'?')});
+  let {things,again,asked}=await shopOf('en','show me the curd snacks',['Сырок глазированный 26%','Творог 5%'],english);
+  assert.deepEqual(things.map(t=>t.name),['Glazed curd bar 26%','Cottage cheese 5%']);assert.equal(new Set(things.map(t=>t.id)).size,2,'each thing keeps an id of its own');
+  assert.equal(asked[0].into,'English');assert.match(asked[0].what,/goods/);assert.deepEqual(asked[0].texts,['Сырок глазированный 26%','Творог 5%']);
+  assert.deepEqual(again.map(t=>t.name),['Glazed curd bar 26%','Cottage cheese 5%']);assert.equal(asked.length,1,'the same shelf is asked for once');
+  // Who reads the shop's own language gets its own names, and nobody is asked.
+  ({things,asked}=await shopOf('ru','покажи сырки',['Сырок ванильный','Сырок с какао'],english));
+  assert.deepEqual(things.map(t=>t.name),['Сырок ванильный','Сырок с какао']);assert.equal(asked.length,0);
+  // A translation that does not come, or comes short, leaves the names as the shop wrote them.
+  for(const broken of [async()=>'',async()=>JSON.stringify({texts:['only one']}),async()=>{throw Error('down')}]){
+    ({things}=await shopOf('en','show me the kefir',['Кефир 1%','Кефир 3,2%'],broken));assert.deepEqual(things.map(t=>t.name),['Кефир 1%','Кефир 3,2%']);
+  }
 });
 
 test('A look keeps to what the screen can show, and the viewer\'s wish is theirs',()=>{
@@ -446,6 +468,48 @@ test('Two scenes in a row never show the same picture',async()=>{
   assert.ok(shown.length>=3,JSON.stringify(shown));
   for(let i=1;i<shown.length;i++)assert.ok(!shown[i]||shown[i]!==shown[i-1],'neighbours share a picture: '+JSON.stringify(shown));
   assert.ok(shown.includes('p1'),'the picture itself is shown once');c.close();
+});
+test('Setting the page to another language turns the stream to it at once, on what is on the screen',async()=>{
+  const heard=[];
+  const s=studio({mind:async()=>'',eye:async()=>'{"pick":0,"true":"unclear"}',pictures:{search:async()=>[],file:async()=>import.meta.filename,share:({url,...rest})=>rest,address:()=>null},
+    hand:async r=>{heard.push(r);return r.viewerSays?row({see:'heron',focus:'Heron',say:'A heron waits.'})+row({see:'reeds',focus:'Reeds',say:'Reeds hide it.'}):r.viewerChoseLanguage?row({see:'heron',focus:'Reiher',say:'Ein Reiher wartet.'}):''}});
+  const c=s.open({});c.connect('en');await c.say('herons');await tick(60);
+  // Nothing has been on the screen yet: the setting is kept for what is written next, and nobody is asked.
+  c.speak('fr');await tick(30);assert.ok(!heard.some(r=>r.viewerChoseLanguage),'asked before anything was shown');
+  const first=c.snapshot().steps.find(x=>x.focus==='Heron');assert.ok(first,'the first scene is there');c.air(first.id);await tick(20);
+  c.speak('de');await tick(60);
+  const asked=heard.filter(r=>r.viewerChoseLanguage);assert.equal(asked.length,1,JSON.stringify(heard.map(r=>Object.keys(r))));
+  assert.equal(asked[0].viewerChoseLanguage,'de');assert.equal(asked[0].language,'de');assert.equal(asked[0].onScreen.focus,'Heron','it is told what stands on the screen');
+  const now=c.snapshot().steps;assert.ok(now.some(x=>x.say==='Ein Reiher wartet.'),'the scene in the new language is written');assert.ok(!now.some(x=>x.focus==='Reeds'),'the scene that waited in the old language is gone: '+JSON.stringify(now.map(x=>x.focus)));
+  // The same language again, or one the page does not offer, asks nobody.
+  c.speak('de');c.speak('xx');await tick(30);assert.equal(heard.filter(r=>r.viewerChoseLanguage).length,1);c.close();
+});
+test('Eye may ask for the part of a photograph to come near; it is told when the picture before was shown so, and a work of art stands whole',async()=>{
+  const heard=[],pics={owl:{id:'p1',title:'Barn owl'},crane:{id:'p2',title:'Crane'},heron:{id:'p3',title:'Grey heron'},stork:{id:'p4',title:'White stork'}};
+  const bird=(see,say)=>row({see,focus:see,say});
+  // Eye asks for it every time: what comes of it is decided by what the picture is.
+  const eye=async r=>{const q=JSON.parse(r[0].text);heard.push(q);return JSON.stringify({pick:1,core:[500,500],part:q.subject==='crane'?null:[300,300,300,300],near:true,...(q.subject==='owl'?{ground:'plain'}:{}),true:'unclear'})};
+  const s=studio({mind:async()=>'',hand:async r=>r.viewerSays==='birds'?bird('owl','An owl listens.')+bird('crane','A crane dances.')+bird('heron','A heron waits.'):r.viewerSays==='more'?bird('stork','A stork returns.'):'',eye,
+    pictures:{search:async q=>Object.entries(pics).filter(([k])=>String(q).includes(k)).map(([k,v])=>({...v,url:'https://x.example/'+v.id+'.jpg',author:'A',license:'CC0'})),file:async()=>import.meta.filename,share:({url,...rest})=>rest,address:()=>null}});
+  const c=s.open({});c.connect('en');await c.say('birds');await tick(60);
+  const of=f=>c.snapshot().steps.find(x=>x.focus===f)?.photo;
+  assert.equal(of('heron')?.near,true,'a photograph with a part of its own: '+JSON.stringify(c.snapshot().steps.map(x=>[x.focus,x.photo])));
+  assert.equal(of('owl')?.plain,true);assert.equal(of('owl').near,undefined,'on a plain ground the thing leaves its picture anyway');
+  assert.ok(of('crane'),'the crane has its picture');assert.equal(of('crane').near,undefined,'nothing comes near where no part stands alone');
+  assert.ok(!heard.find(q=>q.subject==='owl').nearLately,'nothing was shown so before the first picture');
+  // The three are seen; then the next picture is looked for.
+  for(const x of c.snapshot().steps)c.air(x.id);
+  await c.say('more');await tick(60);
+  assert.equal(heard.find(q=>q.subject==='stork')?.nearLately,true,'Eye is told that the picture before was shown so: '+JSON.stringify(heard.map(q=>[q.subject,q.nearLately])));
+  c.close();
+  // A work of art is never taken apart, whatever Eye says.
+  const small='https://upload.wikimedia.org/elephants.jpg';
+  const w=studio({mind:async()=>'',hand:async r=>r.viewerSays?row({see:'The Elephants',focus:'The Elephants',say:'Elephants on legs as thin as a spider\'s.',work:'The Elephants',by:'Salvador Dalí'}):'',eye,
+    pictures:{work:async()=>({title:'The Elephants',href:'https://en.wikipedia.org/?curid=1',text:'The Elephants is a 1948 painting by Salvador Dalí.',what:'1948 painting by Salvador Dalí',art:true,image:{url:small,ratio:1.38}}),
+      article:async()=>null,house:async()=>[],archive:async()=>[],names:(p,title)=>p.title===title,file:async p=>p.id,size:()=>({w:2400,h:1740}),share:({url,...rest})=>rest,address:()=>null}});
+  const d=w.open({});d.connect('en');await d.say('Dalí');await tick(60);
+  const work=d.snapshot().steps.find(x=>x.focus==='The Elephants')?.photo;
+  assert.ok(work,'the work is shown');assert.equal(work.near,undefined,'a work of art stands whole');d.close();
 });
 test('A small copy of a work is not settled for while a larger copy of the same work can be found; another work never wins by size',async()=>{
   // Live, Dalí's paintings came as 371x268 px from the encyclopedia and were blown up on a large screen.
@@ -682,7 +746,7 @@ test('A prompt from the command line is said once, when the first viewer is ther
 });
 
 test('A journey keeps what each kind of scene needs to be shown again',()=>{
-  const kinds={photo:{id:'p',title:'T',author:'A',license:'CC0',href:'https://commons.wikimedia.org/wiki/File:A.jpg',core:[.5,.5],door:[.4,.4],marks:[],part:[.1,.1,.8,.8],plain:true,tour:[{part:[.1,.1,.2,.2],say:'There.'}],work:true,crop:[0,0,.5,.5],lent:true,logo:false,guest:true},
+  const kinds={photo:{id:'p',title:'T',author:'A',license:'CC0',href:'https://commons.wikimedia.org/wiki/File:A.jpg',core:[.5,.5],door:[.4,.4],marks:[],part:[.1,.1,.8,.8],plain:true,near:true,tour:[{part:[.1,.1,.2,.2],say:'There.'}],work:true,crop:[0,0,.5,.5],lent:true,logo:false,guest:true},
     shape:{gain:1,glsl:['a','b','c','d'],centre:[0,0,0],scale:1,aspect:1,tempo:1},model:{loop:12,bodies:[{label:'a'}],links:[],flashes:[[1,'a']],graph:true},
     mechanism:{text:'{"id":"x"}',beats:[[0,'b']],loop:12,credit:'Wikipedia: Hookah',status:'approved',lead:'x'},map:{at:[1,2],span:40,places:[{label:'L',at:[1,2]}],routes:[]},
     fig:{kind:'amounts',form:'bars',unit:'',title:'F',items:[{n:'a',v:1},{n:'b',v:2}]},list:{title:'L',ordered:false,rows:[['a','b']]},code:{lang:'js',text:'x=1'},
@@ -787,13 +851,16 @@ test('A saved journey is named by what it is about, and Download puts it into th
 const smallJpeg=Buffer.from('/9j/4AAQSkZJRgABAQAASABIAAD/wAARCAAQABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9sAQwAGBgYGBgYKBgYKDgoKCg4SDg4ODhIXEhISEhIXHBcXFxcXFxwcHBwcHBwcIiIiIiIiJycnJycsLCwsLCwsLCws/9sAQwEHBwcLCgsTCgoTLh8aHy4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u/90ABAAC/9oADAMBAAIRAxEAPwDx620Tp8tdBbaJ0+Wu+ttE6fLW/baJ0+WuzE515nk5LxDtqcDbaJ0+Wr39if7NeoW2idPlq9/Yn+zXi1M613P03C8Q/u1qf//Z','base64');
 test('A picture the viewer brings is kept for the run and served like any other, with nothing fetched for it',async()=>{
   const real=globalThis.fetch;let fetched=0;globalThis.fetch=async(...a)=>{fetched++;return real(...a)};
-  const g=gallery({book:'/dev/null/never.json',count:false});
+  const g=gallery({book:nowhere,count:false});
   try{
     const id=g.bring({type:'image/jpeg',data:smallJpeg});
     assert.match(id,/^[\w-]{6,60}$/);assert.equal(g.bring({type:'image/jpeg',data:smallJpeg}),id,'the same picture brought twice is one picture');
     assert.deepEqual(g.address(id),{id,own:true},'no title, author, licence, page or address of its own');assert.deepEqual(g.share(g.address(id)),{id,own:true});
     assert.ok((await g.get(id)).data.equals(smallJpeg));assert.equal((await g.get(id)).type,'image/jpeg');assert.ok((await g.large(id)).data.equals(smallJpeg));
     const file=await g.file(g.address(id));assert.ok(fs.readFileSync(file).equals(smallJpeg),'Eye is given the very bytes');assert.equal(g.size(file).w,24);
+    // One that is see-through has a second copy, for the page alone: whoever writes is given the one over white.
+    const other=Buffer.from(smallJpeg);other[other.length-1]^=1;const mark=g.bring({type:'image/jpeg',data:other,clear:Buffer.from('png')});
+    assert.equal(g.clear(id),null);assert.deepEqual(g.clear(mark),{type:'image/png',data:Buffer.from('png')});assert.equal((await g.get(mark)).type,'image/jpeg');
     // Many found pictures later it is still there: it cannot be fetched again.
     for(let i=0;i<150;i++)g.share({id:'found'+i,url:'https://upload.wikimedia.org/x'+i+'.jpg'});
     assert.ok((await g.get(id)).data.equals(smallJpeg));assert.equal(fetched,0,'nothing was fetched for it');
@@ -818,13 +885,17 @@ test('Only a real JPEG of sensible size is taken as a picture of the viewer\'s o
     const r=await post({image:smallJpeg.toString('base64'),words:'  what is this?  ',at:3});assert.equal(r.status,200);
     assert.deepEqual(await r.json(),{id:'own1xyz'});assert.ok(kept[0].data.equals(smallJpeg));assert.equal(kept[0].type,'image/jpeg');
     assert.deepEqual(shown,[{picture:'own1xyz',words:'what is this?',at:3}]);
+    // A see-through one comes twice: over white for the writers, and as a PNG of the same size with its own outline.
+    const head=(w,h)=>{const b=Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452','hex'),Buffer.alloc(17)]);b.writeUInt32BE(w,16);b.writeUInt32BE(h,20);return b},both=clear=>post({image:smallJpeg.toString('base64'),clear});
+    for(const [why,clear] of [['another size',head(24,17).toString('base64')],['no PNG',smallJpeg.toString('base64')],['not base64','**'],['not text',7]])assert.equal((await both(clear)).status,400,why);
+    assert.equal(kept.length,1);assert.equal((await both(head(24,16).toString('base64'))).status,200);assert.ok(kept[1].clear.equals(head(24,16))&&kept[1].data.equals(smallJpeg));
   }finally{app.close()}
   // A store that cannot keep such a picture says so.
   const other=await start({memory:null,models,pictures:{search:async()=>[],article:async()=>null,close(){},trust(){},name:u=>u,adopt:p=>p.id},atlas:{valid:()=>true,get:async()=>Buffer.alloc(0)}});
   try{assert.equal((await fetch(other.url+'picture',{method:'POST',headers:{'Content-Type':'application/json',Origin:new URL(other.url).origin},body:JSON.stringify({image:smallJpeg.toString('base64')})})).status,409)}finally{other.close()}
 });
 test('A picture the viewer brings is on the screen before anyone is asked, and the writer speaks about it there',async()=>{
-  const g=gallery({book:'/dev/null/never.json',count:false});let seenAt=-1,image=null;
+  const g=gallery({book:nowhere,count:false});let seenAt=-1,image=null;
   const s=studio({mind:async()=>'',hand:async r=>{
     if(!Array.isArray(r))return r.viewerSays?'':row();
     seenAt=s.events.length;image=r.find(p=>p.type==='localImage');const said=JSON.parse(r[0].text);
@@ -850,7 +921,7 @@ test('A picture the viewer brings is on the screen before anyone is asked, and t
   }finally{c.close();g.close()}
 });
 test('A journey carries the viewer\'s own picture as it was shown, and nothing of where it was kept',async()=>{
-  const g=gallery({book:'/dev/null/never.json',count:false}),id=g.bring({type:'image/jpeg',data:smallJpeg}),file=await g.file(g.address(id));
+  const g=gallery({book:nowhere,count:false}),id=g.bring({type:'image/jpeg',data:smallJpeg}),file=await g.file(g.address(id));
   const files={'index.html':'<title>Flow</title>\n<script src="main.js"></script>\n</html>','main.js':'','journey.js':'','scene.js':''};
   try{
     const step={id:4,era:2,from:'viewer',focus:'Engine',say:'A calculating engine.',photo:{...g.share(g.address(id)),tour:[{part:[.1,.1,.3,.3],say:'Its wheels.'}],marks:[]},made:Date.now(),done:true};
@@ -884,6 +955,8 @@ test('A figure may play through its moments, checked as strictly as one figure i
 });
 test('A curtain asks for a second photograph with two labels; a dial for a range or a few stops',()=>{
   assert.deepEqual(pairOf({see:'Potsdamer Platz Berlin today',wiki:'Potsdamer Platz',labels:['1945','today'],x:1}),{see:'Potsdamer Platz Berlin today',wiki:'Potsdamer Platz',labels:['1945','today']});
+  for(const same of [true,false])assert.equal(pairOf({see:'x',labels:['a','b'],same}).same,same);
+  for(const same of [undefined,null,'true',1])assert.ok(!('same' in pairOf({see:'x',labels:['a','b'],same})),'only a plain yes or no is passed on');
   for(const bad of [null,{see:'x'},{see:'x',labels:['a']},{see:'x',labels:['a','a']},{see:'',labels:['a','b']},{see:'x',labels:['a','']}])assert.equal(pairOf(bad),undefined,JSON.stringify(bad));
   assert.deepEqual(dialOf({ask:'For how many?',name:'people',min:1,max:12,step:1,at:4.4,unit:''}),{ask:'For how many?',name:'people',min:1,max:12,step:1,at:4});
   assert.deepEqual(dialOf({ask:'Budget?',name:'budget',min:0,max:1,step:.1,at:.3,unit:'k€'}),{ask:'Budget?',name:'budget',min:0,max:1,step:.1,at:.3,unit:'k€'},'no binary dust');
@@ -920,6 +993,19 @@ test('The second picture of a curtain is found and looked at like the first, and
   for(const [why,p1,stands] of [['a small photograph of 1945',{w:800,h:560},true],['too small even for half a frame',{w:600,h:420},false]]){
     const t=pairStudio({sizes:{p1,p2:{w:1600,h:1000}}}),d=t.s.open({});d.connect('en');await d.say('the square then and now');await tick(40);
     step=d.snapshot().steps.find(x=>x.focus==='The square');assert.equal(!!step.versus,stands,why);assert.equal(step.photo?.id,stands?'p1':undefined,why);d.close();
+  }
+});
+test('Each picture comes with its shape, and a comparison says whether it is one thing at two times',async()=>{
+  for(const same of [true,false,undefined]){
+    const t=pairStudio({sizes:{p1:{w:1600,h:1000},p2:{w:900,h:1200}},hand:async r=>r.viewerSays?row({see:'square 1945',focus:'The square',say:'Then and now.',versus:{see:'square today',labels:['1945','today'],same}}):''}),c=t.s.open({});
+    c.connect('en');await c.say('the square then and now');await tick(40);const step=c.snapshot().steps.find(x=>x.focus==='The square');c.close();
+    assert.equal(step.photo.ratio,1.6);assert.equal(step.versus.photo.ratio,.75);assert.equal('same' in step.versus,same!==undefined);assert.equal(step.versus.same,same);
+  }
+  // Without the file's size, what the source states: of a photograph, and of a film's still.
+  for(const [more,ratio] of [[{px:{w:3000,h:2000}},1.5],[{film:{seconds:4,width:1280,height:720}},1.778],[{ratio:1.25},1.25],[{},undefined]]){
+    const s=studio({mind:async()=>'',hand:async r=>r.viewerSays?row({see:'a heron',focus:'Heron',say:'A heron.'}):'',eye:async()=>'{"pick":1,"core":[500,500],"true":"unclear"}',
+      pictures:{search:async()=>[{id:'h',url:'https://x.example/h.jpg',title:'A heron',author:'A',license:'CC0',...more}],file:async()=>import.meta.filename,share:({url,px,...rest})=>rest}}),c=s.open({});
+    c.connect('en');await c.say('a heron');await tick(40);assert.equal(c.snapshot().steps.find(x=>x.focus==='Heron').photo.ratio,ratio,JSON.stringify(more));c.close();
   }
 });
 test('Each half of a curtain is taken only when Eye says plainly that it shows that moment, and never from a fallback list',async()=>{

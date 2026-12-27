@@ -1,5 +1,7 @@
 # aimmerse
 
+[![aimmerse: a typed word brings a photograph of a kingfisher, which parts into layers as the view turns; the guide leads on to Van Gogh's painting of the bird and to Hokusai's wave, and with each the letters and the whole screen change hands](docs/assets/aimmerse.gif)](https://idleware.github.io/aimmerse/)
+
 An endless, AI-written visual channel in your browser.
 
 > _This project is a technological experiment exploring the impact of AI on web UX
@@ -28,4 +30,6 @@ npx aimmerse what causes a solar eclipse
 
 ## Share
 
-Three dots → **This journey** → **Save**: one HTML file that plays by itself.
+`...` → `This journey` → `Save`: one HTML file that plays by itself.
+
+[Image credits and licences for the animation and demos](docs/credits.md)

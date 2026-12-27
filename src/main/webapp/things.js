@@ -227,6 +227,7 @@ if(typeof window==='undefined'&&typeof importScripts==='function')onmessage=({da
   if(develop){
     try{const p=developed(image,develop),bitmap=p.canvas.transferToImageBitmap();postMessage({id,bitmap,grade:p.grade},[bitmap])}
     catch{postMessage({id,bitmap:null})}
+    image.close(); // (what a worker is given is its own copy: left to be collected, megabytes of each picture would stand here for minutes)
     return;
   }
   try{
@@ -235,4 +236,5 @@ if(typeof window==='undefined'&&typeof importScripts==='function')onmessage=({da
     if(!plain){const x=p.canvas.getContext('2d',{willReadFrequently:true}),frame=x.getImageData(p.x,p.y,p.w,p.h),g=gradeOf(frame.data,p.w,p.h,{white:whiteOf(image)});if(g){tone(frame.data,g);x.putImageData(frame,p.x,p.y)}}
     const bitmap=p.canvas.transferToImageBitmap();postMessage({id,part:{canvas:bitmap,x:p.x,y:p.y,w:p.w,h:p.h}},[bitmap]);
   }catch{postMessage({id,part:null})}
+  image.close();mask?.close();
 };

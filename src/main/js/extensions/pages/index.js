@@ -6,7 +6,7 @@ import * as github from './drivers/github.js';
 import * as webSearch from './drivers/web-search.js';
 import * as homepage from './drivers/homepage.js';
 import {wrong,words,number,object,list,none,registryOf} from '../../core/contract.js';
-export {address,page,amount,open,goods,get} from './drivers/open-web.js';
+export {address,page,amount,open,goods,get,speak} from './drivers/open-web.js';
 const drivers=[webSearch,{id:'open-web',kind:'api',declares:openWeb.declares,calls:{read:openWeb.web,reader:openWeb.web,address:openWeb.address}},homepage,{id:'github',kind:'api',declares:github.declares,calls:{read:github.github}}];
 // The reader of pages: the drivers in the owner's order where the owner has one of their own code, else the built-in
 // ones. An address is held to the rules of the open web before any driver sees it. What a driver of code read is

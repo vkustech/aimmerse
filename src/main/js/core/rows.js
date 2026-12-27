@@ -1,3 +1,4 @@
+import {tidy} from './plain.js';
 // Reads objects out of a model's text while it is still being written: rows of JSON, one after another, among whatever
 // else it says. A row that is broken costs only itself. JSON allows no line break inside a string, and no object where a
 // name or the end of one must stand: there the row has ended without its end, and reading goes on from the next line that
@@ -5,6 +6,7 @@
 // field: a field of the row is told the moment its string closes, before the row is finished; looked for only if asked for.
 // row: gets each object, and may throw without stopping the reader; bad: is told of every row that was lost, and of one
 // that row() refused by throwing (then with its value). end: the text is over; what a broken last row held back is read, and the next text starts clean.
+// Characters that nobody sees, and spaces that JSON does not know, are taken out before a row is read (tidy in plain.js).
 // No row is this long or this deep: beyond that an open brace was never a row, and reading it again and again would take for ever.
 const MOST=256*1024,DEEP=64;
 function rows({row,field,bad=()=>{}}){
@@ -21,7 +23,7 @@ function rows({row,field,bad=()=>{}}){
     for(const [,key,value] of part.matchAll(/"(\w+)"\s*:\s*("(?:[^"\\]|\\.)*")(?=\s*[,}])/g)){
       if(told.has(key))continue;
       told.add(key);
-      try{field(key,JSON.parse(value),part)}catch{}
+      try{field(key,JSON.parse(tidy(value)),part)}catch{}
     }
   }
   function read(){
@@ -45,14 +47,14 @@ function rows({row,field,bad=()=>{}}){
         while(open.pop()==='[');
         if(!open.length){
           const source=text.slice(start,at);let value;
-          try{value=JSON.parse(source)}catch(error){lost(error,at);continue}
+          try{value=JSON.parse(tidy(source))}catch(error){lost(error,at);continue}
           rest();
           try{row(value)}catch(error){bad(error,source,value)}
           continue;
         }
       }
       if(ch===','&&field&&open.length===1)early();
-      if(!/\s/.test(ch))last=ch;
+      if(!/[\s\p{Cf}]/u.test(ch))last=ch;
     }
     // Nothing that has been read is kept, except the row that is still open.
     if(start<0){text='';at=0}else if(start){text=text.slice(start);at-=start;start=0}

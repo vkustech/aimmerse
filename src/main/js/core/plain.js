@@ -81,4 +81,12 @@ function creator(field){
   if(name.length>60)name=name.slice(0,61).replace(/[\s,;:(-]+\S*$/,'');
   return /^(?:unknown|anonymous|unidentified|not (?:known|stated|provided)|n\/?a|own work|see (?:below|description|source|file)\b.*|https?:.*|www\..*|wikimedia commons|[\W_]*)(?: (?:author|photographer|artist|maker)s?)?$/i.test(name)?'':name;
 }
-export {label,placeName,creator,PARSED,tags,retag,blocks,block,cut,uncomment,attribute,unlink,tame};
+// ---- characters that nobody sees. A model writes one now and then in the middle of a word ("f", two zero-width spaces,
+// "loor"), and a reader that takes text literally refuses the whole answer for it.
+// Code and expressions: no such character means anything there, and every kind of space is a space.
+const legible=code=>typeof code==='string'?code.replace(/\p{Cf}/gu,'').replace(/[\p{Zs}\u2028\u2029]/gu,' '):code;
+// JSON: outside its strings as in code. Inside them words are kept as they are written: only the marks that never belong to
+// a word go, and a joiner goes only beside Latin, Greek or Cyrillic letters: Persian, Hindi and emoji are spelled with them.
+const hidden=/\p{Cf}|[^\S \t\r\n]/u,within=/[\u00ad\u200b\u2060-\u2064\ufeff]|(?<=[\u0000-\u052f])[\u200c\u200d]|[\u200c\u200d](?=[\u0000-\u052f])/g;
+const tidy=json=>hidden.test(json)?json.replace(/"(?:[^"\\\n]|\\.)*"|[^"]+|"/g,part=>part.length>1&&part[0]==='"'?part.replace(within,''):legible(part)):json;
+export {legible,tidy,label,placeName,creator,PARSED,tags,retag,blocks,block,cut,uncomment,attribute,unlink,tame};
