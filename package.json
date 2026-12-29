@@ -1,7 +1,7 @@
 {
   "name": "aimmerse",
-  "version": "0.0.5",
-  "description": "An endless, AI-written visual channel in the browser",
+  "version": "0.0.6",
+  "description": "An endless, AI-generated visual channel in the browser",
   "license": "MIT",
   "keywords": [
     "ai",

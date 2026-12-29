@@ -78,8 +78,8 @@ test('The site is the first steps, all it can do and the demos, each a journey o
   // a long film about it.
   assert.ok(fs.statSync(tour.file).size<=5e6);assert.ok(tour.data.steps.length<=9,'the first steps have '+tour.data.steps.length+' scenes');
   // Its first sentence is the value, and the words the page sets in its accent in the scenes after it are its claims.
-  assert.match(tour.data.steps[0].say,/^An endless, AI-written visual channel in your browser\./);assert.ok(!tour.data.steps.some(s=>/\binstead\b/i.test(s.say)),'a sentence explains by "instead"');
-  assert.deepEqual(tour.data.steps.slice(1).map(s=>s.key).filter(k=>/^[A-Z]/.test(k)&&tour.data.steps[0].say.toLowerCase().includes(k.toLowerCase())),['Visual','AI-written','Hyperpersonalised','Adaptive','Endless'],'each claim of the first sentence is proved once');
+  assert.match(tour.data.steps[0].say,/^An endless, AI-generated visual channel in your browser\./);assert.ok(!tour.data.steps.some(s=>/\binstead\b/i.test(s.say)),'a sentence explains by "instead"');
+  assert.deepEqual(tour.data.steps.slice(1).map(s=>s.key).filter(k=>/^[A-Z]/.test(k)&&tour.data.steps[0].say.toLowerCase().includes(k.toLowerCase())),['Visual','AI-generated','Hyperpersonalised','Adaptive','Endless'],'each claim of the first sentence is proved once');
   // The second scene is the setup: the command itself stands in it.
   assert.equal(tour.data.steps[1].key,'Setup');assert.match(tour.data.steps[1].code?.text||'',/^npx aimmerse /);
   // One scene is a thing built for a question, with its parts named, and no picture beside it.

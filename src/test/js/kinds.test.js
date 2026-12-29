@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {studio as workshop} from '../../main/js/extensions/builders/drivers/mechanisms.js';
 import {gallery} from './closing.js';
+import {within} from './clock.js';
+import {setTimeout as delay} from 'node:timers/promises';
 import {configure} from '../../main/js/core/entrypoints.js';
 import * as voices from '../../main/js/core/voices.js';
 
@@ -61,7 +63,8 @@ test('A machine asked for by several scenes at once is built once, and stops whe
   two.abort(Error('gone too'));await assert.rejects(b,/gone too/);await tick(5);assert.equal(cut,true);
 });
 test('A study waits for pictures only so long, then the machine is built from what has come',async()=>{
-  const orders=[],s=shop({models:{role:()=>({warm(){},ask:async()=>'{}'})},patience:40,pictures:{search:()=>new Promise(()=>{})},ask:async(params,signal,order)=>{orders.push(order);return params.list?{query:{search:[{title:'Press'}]}}:{query:{pages:[{pageid:1,title:'Press',extract:'A press presses.'}]}}}});
+  // A slow request keeps the loop alive until gather cancels it, as a real socket would.
+  const orders=[],s=shop({models:{role:()=>({warm(){},ask:async()=>'{}'})},patience:40,pictures:{search:(_,signal)=>delay(1500,[],{signal})},ask:async(params,signal,order)=>{orders.push(order);return params.list?{query:{search:[{title:'Press'}]}}:{query:{pages:[{pageid:1,title:'Press',extract:'A press presses.'}]}}}});
   const t=Date.now(),found=await s.gather('press',undefined,undefined,'press',7);
   assert.ok(Date.now()-t<1000);assert.equal(found.article.title,'Press');assert.deepEqual(found.pictures,[]);assert.ok(orders.length&&orders.every(o=>o===7),'the article stands in the line with its scene');
 });
@@ -77,7 +80,9 @@ test('A pair stands side by side once: a second scene of the same two goes on wi
 test('Whoever asks for the lines of a city goes on without them when they are slow, and hears when they are here',async()=>{
   let answer;const waiting=new Promise(r=>{answer=r}),fetcher=async url=>{if(String(url).includes('geocoding'))return {ok:true,status:200,json:async()=>({results:[{...spot.results[0],name:'Slowtown',latitude:50.1}]})};await waiting;return {ok:true,status:200,json:async()=>city}};let trouble;
   const {s,c}=open({async hand(r,send){if(r.viewerSays)send(JSON.stringify({need:{transit:'Slowtown'}})+'\n');else if(r.webAnswered)send(row({say:'The river divides the city.'}))},async mind(r,send){trouble??=r.viewerTrouble;if(r.viewerTrouble)return;send(row({}))}},{fetcher,lineWait:20});
-  await c.say('the metro of Slowtown');await tick(80);
+  const limit=setTimeout(answer,1500);
+  try{await c.say('the metro of Slowtown')}finally{clearTimeout(limit)}
+  await tick(80);
   assert.equal(s.of('hand').at(-1).said.webAnswered.loading,true);assert.ok(said(c).includes('The river divides the city.'));
   answer();await tick(40);c.air(c.snapshot().steps.at(-1).id);await tick(60);
   assert.match(trouble?.find(t=>t.kind==='a network came late')?.detail||'',/are here now/);c.close();
@@ -100,6 +105,6 @@ test('A busy archive is asked once more for the films of a scene after its rest,
   const g=gallery({book:nowhere,count:false});
   try{
     // The rest is twelve seconds: whoever cannot wait so long leaves, and until then nothing more is asked.
-    await assert.rejects(g.films('heron flying',AbortSignal.timeout(900)));assert.equal(seen.length,2);assert.match(seen[1],/generator=search/);
+    await assert.rejects(g.films('heron flying',within(900)));assert.equal(seen.length,2);assert.match(seen[1],/generator=search/);
   }finally{g.close();globalThis.fetch=real}
 });

@@ -7,21 +7,25 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {service,shelf,article,about,counting,measure} from '../../main/js/extensions/pictures/index.js';
 import {gallery,reachable} from './closing.js';
+import {within} from './clock.js';
 const answer=(body,status=200,head={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json',...head}});
 async function fetching(reply,run){const real=globalThis.fetch,seen=[];globalThis.fetch=async(u,o)=>{seen.push([String(u),o]);return reply(String(u),seen.length)};try{return await run(seen)}finally{globalThis.fetch=real}}
 test('an overloaded service is not an empty one',()=>fetching(()=>answer({error:{code:'cirrussearch-too-busy-error'}}),async seen=>{
   const ask=service('Busy',0);await assert.rejects(ask('https://a.example/1'),/busy/);
   // The next question waits for the end of the pause, as long as its asker still has the time.
-  let settled=false;const patient=ask('https://a.example/3');patient.then(()=>settled=true,()=>settled=true);
-  await assert.rejects(ask('https://a.example/2',AbortSignal.timeout(200)),/No longer needed|abort/i);
-  assert.equal(seen.length,1,'it is left alone for a while');assert.equal(settled,false,'and nobody is sent away early');
+  const stop=new AbortController();
+  let settled=false;const patient=ask('https://a.example/3',stop.signal);patient.then(()=>settled=true,()=>settled=true);
+  try{
+    await assert.rejects(ask('https://a.example/2',within(200)),/No longer needed|abort/i);
+    assert.equal(seen.length,1,'it is left alone for a while');assert.equal(settled,false,'and nobody is sent away early');
+  }finally{stop.abort();await patient.catch(()=>{})}
 }));
 test('every Flow on this computer keeps one count, on disk',()=>fetching(()=>answer({ok:1}),async seen=>{
   const dir=fs.mkdtempSync(join(tmpdir(),'flow-count-'));counting(dir);
   try{
     const a=service('Twin',0,undefined,()=>2,{shared:true}),b=service('Twin',0,undefined,()=>2,{shared:true});
     await a('https://a.example/1');await a('https://a.example/2');
-    const late=b('https://a.example/3',AbortSignal.timeout(400));await assert.rejects(late,/No longer needed|abort/i);
+    const late=b('https://a.example/3',within(400));await assert.rejects(late,/No longer needed|abort/i);
     assert.equal(seen.length,2,'a second Flow, or the same one restarted, knows the minute is used up');
     assert.equal(fs.readFileSync(join(dir,'twin.log'),'utf8').trim().split('\n').length,2);
   }finally{counting(null);fs.rmSync(dir,{recursive:true,force:true})}
@@ -63,8 +67,9 @@ test('a question for a host that answers does not wait for one that rests',()=>f
   stop.abort();await assert.rejects(late);
 }));
 test('no more questions a minute than a service allows',()=>fetching(()=>answer({ok:1}),async seen=>{
-  const ask=service('Narrow',0,undefined,()=>3),all=Array.from({length:5},(_,i)=>ask('https://a.example/'+i));all.forEach(p=>p.catch(()=>{}));
-  await new Promise(r=>setTimeout(r,300));assert.equal(seen.length,3);
+  const stop=new AbortController(),ask=service('Narrow',0,undefined,()=>3),all=Promise.allSettled(Array.from({length:5},(_,i)=>ask('https://a.example/'+i,stop.signal)));
+  try{await new Promise(r=>setTimeout(r,300));assert.equal(seen.length,3)}
+  finally{stop.abort();await all}
 }));
 // Before the test below, which leaves the library resting for the rest of this file.
 test('of photographs that fit equally well the clearly larger comes first; one that fits better keeps its place',()=>fetching(u=>{

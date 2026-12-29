@@ -11,9 +11,9 @@ The aerial photograph in *All it can do* includes retouching by Lämpel. The lin
 | aimmerse | The logo of aimmerse | aimmerse | the project’s own |
 | Setup | [Solar eclipses in visual art: Antoine Caron - Dionysius the Areopagite Converting the Paga](https://commons.wikimedia.org/wiki/File:Antoine_Caron_-_Dionysius_the_Areopagite_Converting_the_Pagan_Philosophers_-_85.PB.117_-_J._Paul_Getty_Museum.jpg) | Antoine Caron | Public domain |
 | Visual | [Common kingfisher on a branch opening its wings](https://commons.wikimedia.org/wiki/File:Common_kingfisher_on_a_branch_opening_its_wings.jpg) | Alexis LOURS | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
-| AI-written | [De divina proportione - Vigintisex Basium Planum Vacuum](https://commons.wikimedia.org/wiki/File:De_divina_proportione_-_Vigintisex_Basium_Planum_Vacuum.jpg) | Leonardo da Vinci | Public domain |
+| AI-generated | [De divina proportione - Vigintisex Basium Planum Vacuum](https://commons.wikimedia.org/wiki/File:De_divina_proportione_-_Vigintisex_Basium_Planum_Vacuum.jpg) | Leonardo da Vinci | Public domain |
 | Adaptive | [The Kingfisher](https://en.wikipedia.org/?curid=49582950) | Vincent van Gogh | public domain (the maker died in 1890) |
-| Dark or light | [The Great Wave off Kanagawa](https://en.wikipedia.org/?curid=9471660) | Katsushika Hokusai | public domain (the maker died in 1849) |
+| Pale paper | [The Great Wave off Kanagawa](https://en.wikipedia.org/?curid=9471660) | Katsushika Hokusai | public domain (the maker died in 1849) |
 | Endless | [James Webb Space Telescope NIRCam Image of the “Cosmic Cliffs” in Cari](https://images.nasa.gov/details/carina_nebula) | NASA ESA CSA STScI | public domain (NASA) |
 
 ## [Reef residents](journeys/coral-reef.html)
@@ -47,10 +47,10 @@ The aerial photograph in *All it can do* includes retouching by Lämpel. The lin
 | Ask | [Bruce McCandless II during EVA in 1984](https://commons.wikimedia.org/wiki/File:Bruce_McCandless_II_during_EVA_in_1984.jpg) | NASA | Public domain |
 | Compare | [Indian male leopard (cropped)](https://commons.wikimedia.org/wiki/File:Indian_male_leopard_(cropped).jpg) | Genie.prinks | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | Compare | [Jaguar (Panthera onca palustris) male Three Brothers River 2](https://commons.wikimedia.org/wiki/File:Jaguar_(Panthera_onca_palustris)_male_Three_Brothers_River_2.jpg) | Charles J. Sharp | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| Keep | [Voyager Golden Record: The Sounds of Earth - GPN-2000-001976](https://commons.wikimedia.org/wiki/File:The_Sounds_of_Earth_-_GPN-2000-001976.jpg) | NASA | Public domain |
-| Speak | [The Tower of Babel (Bruegel)](https://en.wikipedia.org/?curid=5267887) | Pieter Bruegel the Elder | public domain (the maker died in 1569) |
-| Trust | [Long Room Interior, Trinity College Dublin, Ireland - Diliff](https://commons.wikimedia.org/wiki/File:Long_Room_Interior,_Trinity_College_Dublin,_Ireland_-_Diliff.jpg) | DAVID ILIFF | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| Private | [Aerial photograph 60D 2012 05 13 8760 DxO retusche](https://commons.wikimedia.org/wiki/File:Aerial_photograph_60D_2012_05_13_8760_DxO_retusche.jpg) | Walter Rademacher / Wikipedia · Lämpel | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| Save | [Voyager Golden Record: The Sounds of Earth - GPN-2000-001976](https://commons.wikimedia.org/wiki/File:The_Sounds_of_Earth_-_GPN-2000-001976.jpg) | NASA | Public domain |
+| 13 languages | [The Tower of Babel (Bruegel)](https://en.wikipedia.org/?curid=5267887) | Pieter Bruegel the Elder | public domain (the maker died in 1569) |
+| Check the sources | [Long Room Interior, Trinity College Dublin, Ireland - Diliff](https://commons.wikimedia.org/wiki/File:Long_Room_Interior,_Trinity_College_Dublin,_Ireland_-_Diliff.jpg) | DAVID ILIFF | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| on your computer | [Aerial photograph 60D 2012 05 13 8760 DxO retusche](https://commons.wikimedia.org/wiki/File:Aerial_photograph_60D_2012_05_13_8760_DxO_retusche.jpg) | Walter Rademacher / Wikipedia · Lämpel | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 
 ## [Solar system](journeys/solar-system.html)
 
