@@ -3,14 +3,6 @@
   "version": "0.0.5",
   "description": "An endless, AI-written visual channel in the browser",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/idleware/aimmerse.git"
-  },
-  "homepage": "https://github.com/idleware/aimmerse#readme",
-  "bugs": {
-    "url": "https://github.com/idleware/aimmerse/issues"
-  },
   "keywords": [
     "ai",
     "visual",

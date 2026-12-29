@@ -9,14 +9,12 @@ The aerial photograph in *All it can do* includes retouching by Lämpel. The lin
 | Scene | Picture | Author | Licence |
 | --- | --- | --- | --- |
 | aimmerse | The logo of aimmerse | aimmerse | the project’s own |
+| Setup | [Solar eclipses in visual art: Antoine Caron - Dionysius the Areopagite Converting the Paga](https://commons.wikimedia.org/wiki/File:Antoine_Caron_-_Dionysius_the_Areopagite_Converting_the_Pagan_Philosophers_-_85.PB.117_-_J._Paul_Getty_Museum.jpg) | Antoine Caron | Public domain |
 | Visual | [Common kingfisher on a branch opening its wings](https://commons.wikimedia.org/wiki/File:Common_kingfisher_on_a_branch_opening_its_wings.jpg) | Alexis LOURS | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
 | AI-written | [De divina proportione - Vigintisex Basium Planum Vacuum](https://commons.wikimedia.org/wiki/File:De_divina_proportione_-_Vigintisex_Basium_Planum_Vacuum.jpg) | Leonardo da Vinci | Public domain |
-| Endless | [Jupiter OPAL 2024](https://commons.wikimedia.org/wiki/File:Jupiter_OPAL_2024.png) | NASA/STSCI (S.T.A.R.S) | Public domain |
 | Adaptive | [The Kingfisher](https://en.wikipedia.org/?curid=49582950) | Vincent van Gogh | public domain (the maker died in 1890) |
 | Dark or light | [The Great Wave off Kanagawa](https://en.wikipedia.org/?curid=9471660) | Katsushika Hokusai | public domain (the maker died in 1849) |
-| Hyperpersonalised | [The Hunters in the Snow](https://en.wikipedia.org/?curid=11611578) | Pieter Bruegel the Elder | public domain (the maker died in 1569) |
-| One command | [Solar eclipses in visual art: Antoine Caron - Dionysius the Areopagite Converting the Paga](https://commons.wikimedia.org/wiki/File:Antoine_Caron_-_Dionysius_the_Areopagite_Converting_the_Pagan_Philosophers_-_85.PB.117_-_J._Paul_Getty_Museum.jpg) | Antoine Caron | Public domain |
-| Begin | [James Webb Space Telescope NIRCam Image of the “Cosmic Cliffs” in Cari](https://images.nasa.gov/details/carina_nebula) | NASA ESA CSA STScI | public domain (NASA) |
+| Endless | [James Webb Space Telescope NIRCam Image of the “Cosmic Cliffs” in Cari](https://images.nasa.gov/details/carina_nebula) | NASA ESA CSA STScI | public domain (NASA) |
 
 ## [Reef residents](journeys/coral-reef.html)
 
@@ -64,6 +62,10 @@ The aerial photograph in *All it can do* includes retouching by Lämpel. The lin
 | Jupiter | [Jupiter Violent Storms](https://images.nasa.gov/details/PIA01527) | NASA/JPL | public domain (NASA) |
 | Saturn | [Rings of Saturn: PIA17172 Saturn eclipse mosaic bright crop](https://commons.wikimedia.org/wiki/File:PIA17172_Saturn_eclipse_mosaic_bright_crop.jpg) | NASA / JPL-Caltech / Space Science Institute | Public domain |
 | Uranus | [Uranus as seen by NASA Voyager 2](https://images.nasa.gov/details/PIA18182) | NASA/JPL-Caltech | public domain (NASA) |
+
+## [The VkusVill shop](journeys/vkusvill.html)
+
+The goods of this journey are those of vkusvill.ru, as its public catalogue listed them on the day the journey was played. Their names, prices and photographs are the shop’s own: no free licence covers them, and neither does the project’s.
 
 The moving picture of the README: [Common kingfisher on a branch 01](https://commons.wikimedia.org/wiki/File:Common_kingfisher_on_a_branch_01.jpg) by Alexis LOURS, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), taken apart into layers and set in motion; [The Kingfisher](https://en.wikipedia.org/wiki/The_Kingfisher_(Van_Gogh)) by Vincent van Gogh, and [Fine Wind, Clear Morning](https://en.wikipedia.org/wiki/Fine_Wind,_Clear_Morning) and [The Great Wave off Kanagawa](https://en.wikipedia.org/wiki/The_Great_Wave_off_Kanagawa) by Katsushika Hokusai, all three in the public domain.
 

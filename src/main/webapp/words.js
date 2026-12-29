@@ -385,13 +385,23 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
   }
   // The names and numbers of a figure, each tied to its mark. A figure that plays gives new ones as it moves: a name
   // keeps its place in the page and only its words change; one that comes is new, one that goes fades.
+  // The names that stand over their bars have the bars' width for room (figures.js): all of them are set in one size, the
+  // one at which the longest fits, and never smaller than 13; a name still too long then is cut at the end.
+  function roomy(tag,at){
+    if(!at||tag.t.room===undefined)return at;
+    const end=stage.onShape([tag.t.room,tag.t.y,.02]),room=end?Math.round(end[0]-at[0]):0;if(room<40||room===tag.room)return at;
+    const natural=g=>{const k=g.n.style,was=[k.fontSize,k.maxWidth];k.fontSize=g.t.size.toFixed(1)+'px';k.maxWidth='none';const w=g.n.offsetWidth;[k.fontSize,k.maxWidth]=was;return w};
+    const widest=Math.max(1,...figTags.filter(g=>g.t.room!==undefined).map(g=>g.wide??=natural(g)));
+    tag.room=room;tag.n.style.fontSize=Math.max(13,Math.min(tag.t.size,tag.t.size*room/widest*.95)).toFixed(1)+'px';tag.n.style.maxWidth=room+'px';
+    return at;
+  }
   function texts(step,fresh){
     const list=step.chart.texts;
     list.forEach((t,i)=>{
       let tag=figTags[i];
-      if(!tag){const n=node('span','tag fig');tag=figTags[i]={n,t};pin(n,()=>place(stage.onShape([tag.t.x,tag.t.y,.02]),tag.t.ax,tag.t.ay),fresh?380+Math.random()*260:0,{free:t.free})}
+      if(!tag){const n=node('span','tag fig');tag=figTags[i]={n,t};pin(n,()=>roomy(tag,place(stage.onShape([tag.t.x,tag.t.y,.02]),tag.t.ax,tag.t.ay)),fresh?380+Math.random()*260:0,{free:t.free,alt:()=>tag.t.alt&&place(stage.onShape([tag.t.alt.x,tag.t.alt.y,.02]),tag.t.alt.ax,tag.t.alt.ay)})}
       tag.t=t;const sign=[t.text,t.sub,t.dim,t.size,t.weight].join('|');
-      if(tag.sign!==sign){tag.sign=sign;const n=tag.n;n.className='tag fig'+(t.dim?' dim':'')+(n.classList.contains('on')?' on':'');n.textContent=t.text;n.style.fontSize=t.size.toFixed(1)+'px';n.style.fontWeight=t.weight;if(t.sub)n.append(node('small','',t.sub))}
+      if(tag.sign!==sign){tag.sign=sign;tag.wide=tag.room=null;const n=tag.n;n.className='tag fig'+(t.dim?' dim':'')+(t.room!==undefined?' fit':'')+(n.classList.contains('on')?' on':'');n.textContent=t.text;n.style.fontSize=t.size.toFixed(1)+'px';n.style.fontWeight=t.weight;if(t.sub)n.append(node('small','',t.sub))}
     });
     for(const tag of figTags.splice(list.length)){pins=pins.filter(p=>p.node!==tag.n);tag.n.classList.remove('on');setTimeout(()=>tag.n.remove(),700)}
   }
@@ -475,6 +485,9 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     // The drawn paths of a model with few of them: a name rather stands beside a thread than on it.
     let paths;const threads=()=>paths??=stage.waysOnPage(leaf?.step?.model?.tilt?30:6).map(w=>w.filter((p,i)=>p&&i%3===0));
     const crossed=b=>threads().reduce((n,w)=>{for(let i=1;i<w.length;i++)if(cuts(w[i-1],w[i],b)){n++;break}return n},0);
+    // The names of a figure stand alike: where the sentence would cover one of them, all go to their other place together.
+    const boxAt=(q,w,h)=>({left:q[0]+w*q[2],right:q[0]+w*q[2]+w,top:q[1]+h*q[3],bottom:q[1]+h*q[3]+h}),named=p=>p.alt&&p.node.classList.contains('fig');
+    const aside=!!leaf&&!!taken[0]&&order.some(([p,at])=>at&&named(p)&&now>p.due&&p.alt()&&hits(boxAt(at,p.node.offsetWidth,p.node.offsetHeight),[taken[0]]));
     for(const [p,at] of order){
       const size=p.node.className.includes('mark')?null:[p.node.offsetWidth,p.node.offsetHeight];
       let ok=!!at&&now>p.due&&!stage.busy;
@@ -517,7 +530,7 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
         }
         else if(size){
           // A name with another place to go gives the sentence room by going there.
-          if(p.alt&&leaf){const box=(q,w,h)=>({left:q[0]+w*q[2],right:q[0]+w*q[2]+w,top:q[1]+h*q[3],bottom:q[1]+h*q[3]+h});if(hits(box(at,...size),[taken[0]])){const o=p.alt();if(o){x=o[0];y=o[1];at[2]=o[2];at[3]=o[3]}}}
+          if(p.alt&&leaf){if(aside&&named(p)||hits(boxAt(at,...size),[taken[0]])){const o=p.alt();if(o){x=o[0];y=o[1];at[2]=o[2];at[3]=o[3]}}}
           x=Math.min(Math.max(x+size[0]*at[2],8),innerWidth-size[0]-8);y+=size[1]*at[3];
           // A name of a figure never stands on the sentence: there it gives way.
           if(ok&&leaf&&p.node.classList.contains('fig')&&hits({left:x,right:x+size[0],top:y,bottom:y+size[1]},[taken[0]]))ok=false;

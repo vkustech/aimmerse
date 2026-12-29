@@ -349,7 +349,7 @@ textarea::placeholder{color:var(--dim);opacity:1}
 /* Where the keys stand. Drawn as the stage draws: a thin line of light under words, a thin ring round a sign, never a box.
    Where the system asks for its own colours, its own mark is used. */
 :focus-visible{outline:0!important;background:linear-gradient(var(--accent),var(--accent)) 0 100%/100% 2px no-repeat!important;filter:drop-shadow(0 0 5px var(--accent))}
-:is(#more,#pause,#send,.step,.door):focus-visible{background:none!important;border-radius:50%;box-shadow:0 0 0 1.5px var(--accent),0 0 14px color-mix(in srgb,var(--accent) 60%,transparent);filter:none}
+:is(#more,#turns button,#pause,#send,.step,.door):focus-visible{background:none!important;border-radius:50%;box-shadow:0 0 0 1.5px var(--accent),0 0 14px color-mix(in srgb,var(--accent) 60%,transparent);filter:none}
 .mark.door:focus-visible{box-shadow:none}.mark.door:focus-visible:before{border-width:2.5px;box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 35%,transparent)}
 .mark.door:focus-visible{background:none!important}.mark.door:focus-visible b{background:linear-gradient(var(--accent),var(--accent)) 0 calc(100% - 9px)/calc(100% - 14px) 2px no-repeat}
 :is(textarea,.thread,#times):focus-visible{background:none!important;filter:none}
@@ -395,9 +395,15 @@ form:has(textarea:focus-visible):after{height:2px;background:var(--accent);box-s
 /* Where the page keeps still (the system asks for it, or the viewer chose it: stage.js, flowCalm). */
 html[data-motion=calm] :is(.leaf,.leaf.gone){transition:opacity .4s;transform:none;filter:none}
 html[data-motion=calm] .leaf .w{animation:show .5s forwards;transform:none;filter:none}html[data-motion=calm] .door:before{animation:none}
-/* The note that says so, under the line of what is being done: small, and its way to full motion a plain word. */
-#motion{width:var(--measure);margin:-8px 0 max(10px,env(safe-area-inset-bottom));font-size:12px;line-height:1.35;color:var(--dim);display:flex;gap:.6em;flex-wrap:wrap}
-#motion[hidden]{display:none}#motion button{pointer-events:auto;font:inherit;color:var(--accent-text,var(--accent));background:none;border:0;padding:6px 0;margin:-6px 0;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+/* Two marks beside the corner: how the page moves, and dark or light. They step aside for the sheet and for the languages. */
+#turns{position:fixed;z-index:7;top:max(1.4vh,env(safe-area-inset-top));right:calc(var(--edge) + var(--inset) + 24px);margin:0;display:flex}
+#turns button{width:36px;height:36px;padding:0;border:0;background:none;color:var(--dim);cursor:pointer;transition:color .3s}#turns button:hover{color:var(--ink)}
+#turns svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 3px var(--halo))}
+#tone path{fill:currentColor;stroke:none}#tone svg{transition:transform .5s cubic-bezier(.16,.8,.3,1)}html[data-theme=light] #tone svg{transform:rotate(180deg)}
+html[data-motion=calm] #moves .full,html:not([data-motion=calm]) #moves .calm{display:none}
+#more[aria-expanded=true]~#turns,#tongues.on~#turns{visibility:hidden}
+.journey #turns{top:max(calc(1.4vh - 4px),env(safe-area-inset-top));right:calc(var(--edge) + var(--inset) - 12px)}.journey #turns button{height:44px}
+.journey #more.tongue~#turns{right:calc(var(--edge) + var(--inset) + 30px)}
 
 /* The look of the screen, as the viewer or a model has set it. */
 /* Colours of text come from the ground, computed in main.js; only the kind of surface is named here. */
@@ -450,6 +456,7 @@ html[data-place=right] .leaf:not(.sheet,.quiet) :is(.source,.sides,.way,.offers)
 /* Numbers as shapes: their names, the forms to choose from, what is pointed at. */
 .tag.fig{line-height:1.12;letter-spacing:-.005em;color:var(--ink)}
 .tag.fig.dim{color:var(--dim);font-weight:400}
+.tag.fig.fit{overflow:hidden;text-overflow:ellipsis}
 .tag.fig small{font-size:.8em;font-weight:500;margin:.12em 0 0;line-height:1.15;opacity:.86;max-width:none;white-space:nowrap}
 .offers{display:flex;flex-wrap:wrap;gap:4px 22px;margin:.6em 0 0;font:500 16px/1.2 var(--text);letter-spacing:0;pointer-events:auto;opacity:0;animation:show .8s .2s forwards}
 .offers button{font:inherit;color:var(--accent-text,var(--accent));background:none;border:0;padding:10px 0;min-height:44px;margin:-6px 0;cursor:pointer}

@@ -542,6 +542,17 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
       await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark'&&flowStage.paper<.01,null,{timeout:15000});await page.waitForTimeout(600);
       assert.ok(await ground()<.3,'the default look is not dark again');
       ok(name+': "black on white" turns the screen light with the same step on it, and "as it was" turns it back');
+      // The mark of dark and light beside the corner: each press turns the screen to the other at once, as the viewer's own
+      // wish, and the mark names what the next press gives. "as it was" lets the wish go again.
+      {
+        const tone=()=>page.evaluate(()=>[document.documentElement.dataset.theme,document.getElementById('tone').ariaLabel]);
+        assert.deepEqual(await tone(),['dark','Light']);
+        await page.locator('#tone').click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='light'&&document.getElementById('tone').ariaLabel==='Dark'&&flowStage.paper>.99,null,{timeout:8000}).catch(()=>{throw Error(name+': a press on the mark did not turn the screen light')});
+        assert.ok(await ground()>.7,'the screen is not light after the mark was pressed');
+        await page.locator('#tone').click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark'&&flowStage.paper<.01,null,{timeout:8000}).catch(()=>{throw Error(name+': a second press did not turn the screen dark again')});
+        await page.fill('#line','as it was');await page.keyboard.press('Enter');await page.waitForTimeout(1500);
+        ok(name+': the mark beside the corner turns the screen light and dark again');
+      }
       // A sentence with a long list under it stays inside the window, whole, at any text size.
       {
         const n=await page.evaluate(()=>flowLog.steps.length);await page.fill('#line','a long list');await page.keyboard.press('Enter');
@@ -796,6 +807,15 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
         const from=await view.evaluate(()=>FLOW_JOURNEY.now);
         for(const [key,by] of from<count-1?[['ArrowRight',1],['ArrowLeft',-1]]:[['ArrowLeft',-1],['ArrowRight',1]]){const at=await view.evaluate(()=>FLOW_JOURNEY.now);await view.keyboard.press(key);await onAir(at+by,key)}
         ok(name+': the arrow keys go a scene on and a scene back along the journey');
+        // The two marks stand in the corner of a saved journey as well, and dark or light turns there with no server to ask.
+        {
+          const corner=await view.evaluate(()=>{const v=e=>!!e&&e.offsetParent!==null&&getComputedStyle(e).visibility!=='hidden',r=document.getElementById('turns').getBoundingClientRect();return {moves:v(document.getElementById('moves')),tone:v(document.getElementById('tone')),right:Math.round(innerWidth-r.right),top:Math.round(r.top)}});
+          assert.ok(corner.moves&&corner.tone&&corner.right>=0&&corner.right<90&&corner.top>=0,'the marks of the corner are not in a saved journey: '+JSON.stringify(corner));
+          const was=await view.evaluate(()=>document.documentElement.dataset.theme),other=was==='light'?'dark':'light';
+          await view.locator('#tone').click();await view.waitForFunction(t=>document.documentElement.dataset.theme===t,other,{timeout:8000}).catch(()=>{throw Error(name+': the mark of dark and light does nothing in a saved journey')});
+          await view.locator('#tone').click();await view.waitForFunction(t=>document.documentElement.dataset.theme===t,was,{timeout:8000}).catch(()=>{throw Error(name+': a second press did not turn a saved journey back')});
+          ok(name+': in a saved journey the mark of dark and light turns the screen and turns it back');
+        }
         // A press on the line takes the viewer to the scene there; pointing first names it in the line.
         const target=(from+Math.max(1,Math.floor(count/2)))%count,r=await view.locator('#times').boundingBox(),x=r.x+(target+.5)/count*r.width,y=r.y+r.height/2;
         await view.mouse.move(x-30,y-60);await view.mouse.move(x,y,{steps:4});
@@ -845,21 +865,11 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
           await reach(()=>flowStage.skyNow[0]>.75&&flowStage.skyNow[1]>.85,'the replayed figure did not bring its morning rain');await view.evaluate(()=>document.activeElement?.blur());
           assert.deepEqual(seen.errors,[]);ok(name+': in the saved journey the rain, the calm after it and the weather of each moment come back');
         }
-        // The name of the next scene by its ring never lies on the foot: the timeline and the credit under it.
+        // A saved journey names no next scene by a ring: its line is its timeline, and it goes on by itself.
         {
-          const lying=()=>view.evaluate(()=>{const f=document.querySelector('body>footer').getBoundingClientRect(),all=[...document.querySelector('body>footer').children].map(n=>n.getBoundingClientRect()).filter(b=>b.width&&b.height),l=Math.min(...all.map(b=>b.left)),e=Math.max(...all.map(b=>b.right));return [...document.querySelectorAll('.mark.door.on')].filter(n=>{const r=n.getBoundingClientRect(),b=n.querySelector('b')?.getBoundingClientRect();return Math.max(r.bottom,b?.bottom||0)>f.top+1&&Math.max(r.right,b?.right||0)>l&&Math.min(r.left,b?.left??1e9)<e}).map(n=>n.textContent)});
-          // The ring and the name come once a scene has rested and the next is there; a scene without them is passed by.
-          // It is made whether or not it may show: here it may already stand low, where the fix keeps it hidden.
-          let door=false;for(let i=0;i<8&&!door;i++){door=await view.waitForFunction(()=>[...document.querySelectorAll('.mark.door')].some(n=>n.style.transform),null,{timeout:14000}).then(()=>true,()=>false);if(!door){await view.keyboard.press('ArrowRight');await view.mouse.move(2,2)}}
-          if(!door)throw Error('no name of the next scene was shown in the replay: '+JSON.stringify(await view.evaluate(()=>({now:FLOW_JOURNEY.now,kind:flowStage.thing.kind,doors:[...document.querySelectorAll('.mark.door')].map(n=>n.className+' '+n.style.transform)}))));
-          // What is written at the foot is made to reach over the ring (beside it the ring has its corner): the name must
-          // give way, not lie on it.
-          const at=await view.evaluate(()=>new DOMMatrix([...document.querySelectorAll('.mark.door')].find(n=>n.style.transform).style.transform).f);
-          await view.evaluate(at=>{const f=document.querySelector('body>footer');f.style.minHeight=Math.ceil(innerHeight-at+12)+'px';f.style.setProperty('--measure','100vw')},at);
-          const found=[];for(let i=0;i<12;i++){await view.waitForTimeout(150);if(i>5 /* it fades */)found.push(...await lying())}
-          await view.evaluate(()=>{const f=document.querySelector('body>footer');f.style.minHeight='';f.style.removeProperty('--measure')});
-          assert.deepEqual(found,[],'the name of the next scene lies on the foot');assert.deepEqual(await lying(),[]);
-          ok(name+': in the saved journey the name of the next scene keeps clear of the timeline and its credit');
+          await view.mouse.move(2,2);await view.waitForTimeout(4500);await view.keyboard.press('ArrowRight');await view.waitForTimeout(4500);
+          assert.equal(await view.evaluate(()=>document.querySelectorAll('.mark.door').length),0,'a saved journey shows the name of a next scene by a ring');
+          ok(name+': the saved journey shows no name of a next scene; its timeline leads on');
         }
         // A question of three lines keeps the credit inside the window, and the sentence (with its dial) clear of the foot.
         {
@@ -1105,19 +1115,23 @@ let slept=0,beat=Date.now();setInterval(()=>{const t=Date.now();if(t-beat>20000)
           ok(name+': a part asked to come near is seen whole first, then stands '+apart.toFixed(2)+' times larger against its picture, hides the place it left, and goes back at a press');
         }
       }
-      // Where the system asks for less motion the page keeps still, and says so with the way to full motion beside it: the
-      // viewer's choice outranks the system's wish, there and back.
+      // Two marks stand beside the corner: how the page moves, and dark or light. Where the system asks for less motion the
+      // page keeps still, and one press of the first gives full motion and one more takes it back: the viewer's choice
+      // outranks the system's wish, there and back. (The second is checked where a channel answers, further up.)
       {
         await page.emulateMedia({reducedMotion:'reduce'});
         await show({photo:photo('red')},.3);await show({photo:{...photo('disc'),near:true}},3);
-        const seen=()=>page.evaluate(()=>({near:flowStage.near,note:!document.getElementById('motion').hidden,way:document.querySelector('#motion button').textContent,motion:document.documentElement.dataset.motion}));
-        const still=await seen();assert.equal(still.motion,'calm');assert.equal(still.note,true,name+': a page that keeps still does not say so');assert.equal(still.way,'Full motion');assert.ok(!(still.near>0),name+': the part came near on a page that keeps still: '+JSON.stringify(still));
-        await page.locator('#motion button').click();
+        const seen=()=>page.evaluate(()=>({near:flowStage.near,way:document.getElementById('moves').ariaLabel,shown:[...document.querySelectorAll('#moves path')].filter(n=>getComputedStyle(n).display!=='none').map(n=>n.getAttribute('class')).join(),motion:document.documentElement.dataset.motion,theme:document.documentElement.dataset.theme,tone:document.getElementById('tone').ariaLabel}));
+        const still=await seen();assert.equal(still.motion,'calm');assert.equal(still.way,'Full motion',name+': the mark of a page that keeps still does not offer full motion');assert.equal(still.shown,'calm');assert.ok(!(still.near>0),name+': the part came near on a page that keeps still: '+JSON.stringify(still));
+        await page.locator('#moves').click();
         if(still.near===0)await page.waitForFunction(()=>flowStage.near===1,null,{timeout:12000}).catch(()=>{throw Error(name+': full motion was chosen and the part did not come near')});
-        const full=await seen();assert.equal(full.motion,'full');assert.equal(full.way,'Reduce motion');
-        await page.locator('#motion button').click();assert.equal((await seen()).motion,'calm','the way back to what the system asks');
-        await page.emulateMedia({reducedMotion:'no-preference'});await page.waitForFunction(()=>document.getElementById('motion').hidden&&document.documentElement.dataset.motion==='full',null,{timeout:5000}).catch(()=>{throw Error(name+': the note stays on a system that asks for nothing')});
-        ok(name+': a page that keeps still says so, and one press gives full motion and takes it back');
+        const full=await seen();assert.equal(full.motion,'full');assert.equal(full.way,'Reduce motion');assert.equal(full.shown,'full');
+        await page.locator('#moves').click();assert.equal((await seen()).motion,'calm','the way back to what the system asks');
+        await page.emulateMedia({reducedMotion:'no-preference'});await page.waitForFunction(()=>document.documentElement.dataset.motion==='full'&&document.getElementById('moves').ariaLabel==='Reduce motion',null,{timeout:5000}).catch(()=>{throw Error(name+': the page keeps still on a system that asks for nothing')});
+        // Both are at least as large as a finger needs, and neither lies on the corner's own mark.
+        const boxes=await page.evaluate(()=>['moves','tone','more'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return [r.left,r.right,r.width,r.height]}));
+        assert.ok(boxes[0][1]<=boxes[1][0]+.5&&boxes[1][1]<=boxes[2][0]+.5&&boxes.every(b=>b[2]>=36&&b[3]>=36),name+': the marks of the corner overlap or are too small: '+JSON.stringify(boxes));
+        ok(name+': the mark of motion gives full motion and takes it back, and the marks stand side by side');
       }
       // A short name written without spaces stands on one line, on a picture and on the way on; a long one folds between its
       // phrases. None lies on another or leaves the window.

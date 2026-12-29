@@ -1,6 +1,6 @@
 # aimmerse
 
-[![aimmerse: a typed word brings a photograph of a kingfisher, which parts into layers as the view turns; the guide leads on to Van Gogh's painting of the bird and to Hokusai's wave, and with each the letters and the whole screen change hands](docs/assets/aimmerse.gif)](https://idleware.github.io/aimmerse/)
+![aimmerse: a typed word brings a photograph of a kingfisher, which parts into layers as the view turns; the guide leads on to Van Gogh's painting of the bird and to Hokusai's wave, and with each the letters and the whole screen change hands](docs/assets/aimmerse.gif)
 
 An endless, AI-written visual channel in your browser.
 

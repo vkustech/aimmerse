@@ -21,12 +21,16 @@
     input.ariaLabel=words.say;send.ariaLabel=words.send;stay?.(paused);setup?.speak();
     number=new Intl.NumberFormat(to,{maximumFractionDigits:2});line?.speak(words);cast?.redraw();noted();
   }
-  // Where the page keeps still because the system asks it to, it says so, with the way to full motion beside it; where
-  // the viewer has chosen, the way back. Nothing stands there on a system that asks for nothing.
+  // Two marks beside the corner turn the page at a press: how it moves (as it was made to, or kept still) and dark or
+  // light. Each is named by what a press of it does. Where the system itself asks for less motion, the way back from full
+  // motion is to that wish again, not to a choice of the viewer's own.
   function noted(){
-    const p=$('motion'),say=p?.children?.[0],way=p?.children?.[1];if(!say||!way||!words)return;const c=flowCalm;p.hidden=!c.asked&&c.chosen!=='calm';if(p.hidden)return;
-    say.textContent=c.matches&&!c.chosen?words.calmed:'';way.textContent=c.matches?words.moving:words.calming;way.onclick=()=>c.choose(c.matches?'full':c.asked&&!c.shown?null:'calm');
+    const moves=$('moves'),tone=$('tone');if(!moves||!tone||!words)return;const c=flowCalm;
+    moves.ariaLabel=moves.title=c.matches?words.moving:words.calming;
+    tone.ariaLabel=tone.title=document.documentElement.dataset.theme==='light'?words.dark:words.light;
   }
+  $('moves').onclick=()=>{const c=flowCalm;c.choose(c.matches?'full':c.asked&&!c.shown?null:'calm')};
+  $('tone').onclick=()=>post('setup',{theme:document.documentElement.dataset.theme==='light'?'dark':'light'}).catch(()=>{});
   flowCalm.addEventListener('change',()=>{noted();setup?.speak?.()});
   // A saved journey switches the page's language the same way, scene by scene.
   if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.speak=to=>{if(Object.hasOwn(languages,to))speak(to)};
@@ -684,7 +688,7 @@
       '--scale':Math.round(w.textSize*(mine.includes('textSize')?1:frame.size||1)*100)/100,'--weight':w.weight,'--tracking':w.tracking+'em','--radius':w.radius+'px','--line':w.line+'px'};
     for(const [k,v] of Object.entries(css))if(root.style.getPropertyValue(k)!==String(v))root.style.setProperty(k,v);
     melt.set(w.melt,w.manner,w.mannerAmount);
-    Object.assign(root.dataset,{theme:face.paper>.5?'light':'dark',font:w.font,place,status:w.status?'on':'off'});tinted.content=face.ground;
+    Object.assign(root.dataset,{theme:face.paper>.5?'light':'dark',font:w.font,place,status:w.status?'on':'off'});tinted.content=face.ground;noted();
     stage.look({paper:face.paper,ground:face.ground,ink:face.ink,glow:w.glow,density:w.density,pace:w.pace,river:w.river==='auto'?null:w.river,side:place==='left'?1:place==='right'?-1:0,top:place==='top',image:C.imageFor(w,{paper:face.paper}),imageMine:look.mine.includes('image'),world:w.ground&&face.paper>.5?null:world,melt:w.melt,depth:w.depth,weave:w.weave,follow:w.follow,
       dress:(({hue,saturation,accent,second,light,ground,brand,brandGround,brandWeight,air})=>({air,hue,saturation,accent,second,light,ground,brand,brandGround,brandWeight}))({...w,air:world?.air})});
     skyGiven=null;
@@ -792,7 +796,8 @@
       if(!now.placed&&now.step.photo?.door){stage.setDoor(now.step.photo.door);now.placed=true}
       cast.annotate(now.step);
       // Only what is ready is promised: a name that leads nowhere for a minute is worse than none.
-      if(next&&rest>1800&&!now.open&&settled(next)&&(visible(next)||next.card||next.alone))cast.door(next);
+      // (A saved journey names no next scene: its line is its timeline, and it goes on by itself.)
+      if(next&&rest>1800&&!now.open&&!self.FLOW_JOURNEY&&settled(next)&&(visible(next)||next.card||next.alone))cast.door(next);
     }
     // New things in a place, as soon as they are here.
     // A closer map takes over only when the view has come to rest where it was built for, so nothing jumps.
@@ -1274,7 +1279,7 @@
   let lastPress=0;
   addEventListener('click',e=>{
     // (A link opens elsewhere: nothing changes here.)
-    const control=e.target.closest?.('button,[role=button]');if(!control||control.closest('form,#setup,#more'))return;
+    const control=e.target.closest?.('button,[role=button]');if(!control||control.closest('form,#setup,#more,#turns'))return;
     // A button that a model or a shop carries out waits for its answer; the others act at once.
     const slow=!!control.closest('.actions,.offers,.order,.more'),before=state(),step=now?.step,what=labelOf(control),mine=++lastPress,end=performance.now()+(slow?25000:3000);
     const watch=()=>{

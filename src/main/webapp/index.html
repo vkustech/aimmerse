@@ -9,6 +9,8 @@
 <canvas id="stage" aria-hidden="true"></canvas>
 <!-- In the order of the screen, for the Tab key: the settings, the scene, the line. -->
 <button id="more" type="button" aria-expanded="false" aria-controls="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>
+<!-- Beside it, two marks that turn the page at a press: how it moves, and dark or light. -->
+<p id="turns"><button id="moves" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="full" d="M3 7.5q2.25-3 4.5 0t4.5 0 4.5 0 4.5 0M3 12q2.25-3 4.5 0t4.5 0 4.5 0 4.5 0M3 16.5q2.25-3 4.5 0t4.5 0 4.5 0 4.5 0"/><path class="calm" d="M3 7.5h18M3 12h18M3 16.5h18"/></svg></button><button id="tone" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg></button></p>
 <aside id="setup" hidden></aside>
 <main id="air"></main>
 <button id="basket" type="button" hidden></button>
@@ -20,7 +22,6 @@
   </form>
   <canvas id="traffic" aria-hidden="true"></canvas>
   <p id="state"><span id="doing"></span><span id="ahead"></span></p>
-  <p id="motion" hidden><span></span><button type="button"></button></p>
 </footer>
 <!-- What a screen reader speaks: the sentence of the scene, once, and what the viewer must know of the connection. -->
 <div id="aloud" class="unseen" aria-live="polite"><p dir="auto"></p><p></p></div>

@@ -3,9 +3,10 @@
 // instructions. What it has no answer for it leaves empty, and the product goes on without it.
 import http from 'node:http';
 import {chapters as tour} from './scenes.mjs';
-import {frame,jupiter} from './forms.mjs';
+import {frame} from './forms.mjs';
 // first: how the writer sets the screen before anything was asked; with it, it thinks on where it has nothing to say, and
-// the page does not tell that it is silent (the recording of README.md). solid: the form it builds when one is asked for.
+// the page does not tell that it is silent (the recording of README.md). solid: the form it builds when one is asked for
+// and the scene that asks has none of its own (form, in scenes.mjs).
 export function standIn({log=()=>{},chapters=tour,first,solid=frame}={}){
   let set=false;
   const scenes=chapters.flatMap(c=>c.scenes),offered=new Set(),given=new Set(),asked=new Set(),done=new Set(),lines=v=>v.map(x=>JSON.stringify(x)).join('\n')+'\n';
@@ -43,8 +44,7 @@ export function standIn({log=()=>{},chapters=tour,first,solid=frame}={}){
     if(/You are the HAND/.test(system))return hand(said,all);
     if(/You are the MIND/.test(system))return mind(said);
     if(/^You are the EYE/.test(system))return eye(said);
-    if(/^You build one solid thing/.test(system))return JSON.stringify(solid);
-    if(/^You build small scenes of solid bodies/.test(system))return JSON.stringify(jupiter);
+    if(/^You build one solid thing/.test(system))return JSON.stringify(scenes.find(s=>s.form&&said.includes('Build: '+s.step.solid+'\n'))?.form||solid);
     return '';
   }
   const server=http.createServer(async(q,r)=>{

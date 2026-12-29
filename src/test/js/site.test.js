@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
-import {join} from 'node:path';
+import {join,posix} from 'node:path';
 import {journey,retold,worded,still,sealed} from '../../main/js/core/journey.js';
 import {reading} from '../../main/js/core/viewer.js';
 
@@ -60,7 +60,7 @@ test('worded gives every string that is read, and leaves the scene as it was',()
 
 // ---- the site itself, as it lies in docs/
 const root=join(import.meta.dirname,'../../..'),docs=join(root,'docs');
-const {journeys,credits,free,without}=await import('../../../docs/tour/build.mjs'),{words,order}=await import('../../../docs/tour/words.mjs'),{words:demoWords}=await import('../../../docs/tour/demos.mjs'),{chapters,review:further,docs:onHub,site:onSite,repo}=await import('../../../docs/tour/scenes.mjs');
+const {journeys,credits,free,without}=await import('../../../docs/tour/build.mjs'),{words,order}=await import('../../../docs/tour/words.mjs'),{words:demoWords}=await import('../../../docs/tour/demos.mjs'),{chapters,review:further}=await import('../../../docs/tour/scenes.mjs');
 const all=journeys(),tour=all[0],whole=all.find(j=>j.name==='journeys/review.html'),size=dir=>fs.readdirSync(dir,{withFileTypes:true}).reduce((n,e)=>n+(e.isDirectory()?size(join(dir,e.name)):fs.statSync(join(dir,e.name)).size),0);
 test('The site is the first steps, all it can do and the demos, each a journey of its own and within its size',()=>{
   assert.equal(tour.name,'index.html');assert.ok(whole,'all it can do is a journey of its own');
@@ -73,30 +73,38 @@ test('The site is the first steps, all it can do and the demos, each a journey o
     assert.ok(policy&&scripts.length,j.name+' has no policy or no scripts');
     for(const s of scripts)assert.ok(policy.includes("'sha256-"+createHash('sha256').update(s).digest('base64')+"'"),j.name+': a script of '+s.length+' characters is not in the policy the page was sealed with');
   }assert.ok(all.length>=4&&all.length<=7,'the first steps, all it can do and two to five demos: '+all.map(j=>j.name));
-  // The first steps are the demo: one sentence of five claims, a scene to prove each (two for the turn from dark to light),
-  // the command and the ways on. Nine scenes at most: nobody is kept from trying it by a long film about it.
+  // The first steps are the demo: one sentence of five claims, the setup right after it, then a scene to prove each claim
+  // (two for the turn from dark to light); the last of them leads on. Nine scenes at most: nobody is kept from trying it by
+  // a long film about it.
   assert.ok(fs.statSync(tour.file).size<=5e6);assert.ok(tour.data.steps.length<=9,'the first steps have '+tour.data.steps.length+' scenes');
   // Its first sentence is the value, and the words the page sets in its accent in the scenes after it are its claims.
   assert.match(tour.data.steps[0].say,/^An endless, AI-written visual channel in your browser\./);assert.ok(!tour.data.steps.some(s=>/\binstead\b/i.test(s.say)),'a sentence explains by "instead"');
-  assert.deepEqual(tour.data.steps.slice(1).map(s=>s.key).filter(k=>/^[A-Z]/.test(k)&&tour.data.steps[0].say.toLowerCase().includes(k.toLowerCase())),['Visual','AI-written','Endless','Adaptive','Hyperpersonalised'],'each claim of the first sentence is proved once');
+  assert.deepEqual(tour.data.steps.slice(1).map(s=>s.key).filter(k=>/^[A-Z]/.test(k)&&tour.data.steps[0].say.toLowerCase().includes(k.toLowerCase())),['Visual','AI-written','Hyperpersonalised','Adaptive','Endless'],'each claim of the first sentence is proved once');
+  // The second scene is the setup: the command itself stands in it.
+  assert.equal(tour.data.steps[1].key,'Setup');assert.match(tour.data.steps[1].code?.text||'',/^npx aimmerse /);
+  // One scene is a thing built for a question, with its parts named, and no picture beside it.
+  {const built=tour.data.steps.filter(s=>s.solidScene&&!s.photo);assert.equal(built.length,1,'the first steps show one thing that is built whole');assert.ok(built[0].solidScene.parts.length>=3,'its parts are named')}
   for(const j of all.slice(1)){assert.ok(fs.statSync(j.file).size<=(j===whole?10e6:7e6),j.name);assert.ok(j.data.steps.length>=6&&j.data.steps.length<=(j===whole?12:9),j.name+' has '+j.data.steps.length+' scenes')}
   assert.ok(size(docs)<=50e6);assert.ok(fs.statSync(join(docs,'assets/aimmerse.gif')).size<=5e6);
 });
-test('Every link of the first steps and of all it can do leads to a page of the site, a file of docs/ or the repository itself',()=>{
+test('Every link of the first steps and of all it can do leads to a page of the site',()=>{
+  // The site has no address of its own: a page leads to another by the way from itself, so the site works wherever it is
+  // put, and from a folder. "at" is the page a link of a journey leads to, by its path from the site's first page.
+  const ways=j=>j.data.steps.flatMap(s=>s.offers||[]),at=(j,href)=>posix.join(posix.dirname(j.name),href.split('#')[0]);
   // The first steps lead on to the other journeys by links, not by showing them.
-  // Their last scene is where the other journeys are found, every one of them: the README lists none, its picture leads here.
-  {const last=tour.data.steps.at(-1).offers.map(o=>o.href.split('#')[0]);for(const j of all.slice(1))assert.ok(last.includes(onSite+j.name),'the last scene of the first steps does not lead to '+j.name);
+  // Their last scene is where the other journeys are found, every one of them: the README lists none.
+  {const last=tour.data.steps.at(-1).offers.map(o=>at(tour,o.href));for(const j of all.slice(1))assert.ok(last.includes(j.name),'the last scene of the first steps does not lead to '+j.name);
     // All it can do ends the same way: back to the first steps and on to every demo, each in the language it is read in.
-    const end=whole.data.steps.at(-1).offers.map(o=>o.href),i=whole.data.steps.length-1;assert.ok(end.includes(onSite+'#en'),'the last scene of all it can do does not lead back to the first steps: '+end);
-    for(const j of all.slice(1))if(j!==whole)assert.ok(end.includes(onSite+j.name+'#en'),'the last scene of all it can do does not lead to '+j.name);
-    for(const l of order)assert.deepEqual(Object.values(whole.data.words[l].steps[i].offers).map(o=>o.href).filter(h=>h?.startsWith(onSite)).map(h=>h.split('#')[1]),[l,l,l,l],l+': the links of the last scene keep the language');
-    const readme=fs.readFileSync(join(root,'README.md'),'utf8');assert.deepEqual(readme.match(/https:\/\/idleware\.github\.io[^)\s]*/g),[onSite],'the README leads to the first steps and lists no journey')}
-  assert.ok(tour.data.steps.flatMap(s=>s.offers||[]).filter(o=>o.href.startsWith(onSite+'journeys/')).length>=3);
-  for(const [journey,told] of [[tour,chapters],[whole,further]])assert.equal(journey.data.steps.flatMap(s=>s.offers||[]).length,told.flatMap(c=>c.scenes).flatMap(s=>s.links||[]).length,journey.name+': every way onward of the scenes was offered while they were played');
-  for(const href of [tour,whole].flatMap(j=>j.data.steps.flatMap(s=>(s.offers||[]).map(o=>o.href)))){
-    if(href===repo)continue;
-    const [bare]=href.split('#'),path=bare.startsWith(onHub)?bare.slice(onHub.length):bare.startsWith(onSite)?bare.slice(onSite.length):null;
-    assert.ok(path!==null,href);const file=join(docs,path.replace(/\/$|^$/,'/index.html'));assert.ok(fs.existsSync(file),href+' is not there');
+    const end=whole.data.steps.at(-1).offers.map(o=>at(whole,o.href)+'#'+o.href.split('#')[1]),i=whole.data.steps.length-1;assert.ok(end.includes('index.html#en'),'the last scene of all it can do does not lead back to the first steps: '+end);
+    for(const j of all.slice(1))if(j!==whole)assert.ok(end.includes(j.name+'#en'),'the last scene of all it can do does not lead to '+j.name);
+    for(const l of order)assert.deepEqual(Object.values(whole.data.words[l].steps[i].offers).map(o=>o.href?.split('#')[1]),whole.data.steps[i].offers.map(()=>l),l+': the links of the last scene keep the language');
+    const readme=fs.readFileSync(join(root,'README.md'),'utf8');assert.ok(!/journeys\//.test(readme),'the README lists no journey')}
+  assert.ok(ways(tour).filter(o=>at(tour,o.href).startsWith('journeys/')).length>=3);
+  for(const [journey,told] of [[tour,chapters],[whole,further]])assert.equal(ways(journey).length,told.flatMap(c=>c.scenes).flatMap(s=>s.links||[]).length,journey.name+': every way onward of the scenes was offered while they were played');
+  for(const j of [tour,whole])for(const {href} of ways(j)){
+    // No scene leads to the repository: the package is named once, at the foot of every page.
+    assert.ok(!/^[a-z][\w+.-]*:|^\//i.test(href),j.name+': '+href+' leads away from the site');
+    const to=at(j,href);assert.ok(!to.startsWith('..')&&fs.existsSync(join(docs,to)),j.name+': '+href+' is not there');
   }
   const index=fs.readFileSync(join(docs,'journeys/index.html'),'utf8'),named=[...index.matchAll(/(?:href|src)="([^"]+)"/g)].map(m=>m[1]).filter(h=>!/^(https:|data:|#)/.test(h));
   for(const h of named)assert.ok(fs.existsSync(join(docs,'journeys',h.replace(/\/$/,'/index.html'))),h);
@@ -138,11 +146,14 @@ test('Every journey of the site has all the languages for every scene, and no te
   }
 });
 test('The tour opens a demo in the language it is read in',()=>{
-  const demos=tour.data.steps.flatMap((s,i)=>(s.offers||[]).map((o,k)=>[o,i,k])).filter(([o])=>/\/journeys\/[\w-]+\.html/.test(o.href));assert.ok(demos.length>=2);
+  const demos=tour.data.steps.flatMap((s,i)=>(s.offers||[]).map((o,k)=>[o,i,k])).filter(([o])=>/^journeys\/[\w-]+\.html/.test(o.href));assert.ok(demos.length>=2);
   for(const [o,i,k] of demos){const [bare,to]=o.href.split('#');assert.equal(to,'en');for(const l of order)assert.equal(tour.data.words[l].steps[i].offers[k].href,bare+'#'+l)}
 });
 test('Every picture of the site has a permitted licence and is named in credits.md',()=>{
   const {text,barred}=credits(all);assert.deepEqual(barred,[]);assert.equal(fs.readFileSync(join(docs,'credits.md'),'utf8'),text,'run node docs/tour/build.mjs');
+  // Goods on a shelf are a shop's own and under no free licence: a journey shows them only from the source named on its
+  // screen, and the credits name that shop for the journey.
+  for(const {name,data} of all)for(const s of data.steps)if(s.things?.length){assert.ok(s.source?.title,name+', '+s.focus+': goods without a named source');assert.ok(text.includes('those of '+s.source.title),name+': the credits do not name '+s.source.title)}
   for(const l of ['Public domain','CC0','CC BY 2.0','CC BY-SA 4.0','CC BY-SA 3.0 de','NASA'])assert.ok(free(l),l);
   for(const l of ['','CC BY-NC 2.0','CC BY-NC-SA 4.0','CC BY-ND 2.0','Pexels','All rights reserved'])assert.ok(!free(l),l);
 });

@@ -12,14 +12,14 @@
 //                                       needs its words in demos.mjs, and the build names each that is missing
 import fs from 'node:fs';
 import os from 'node:os';
-import {join} from 'node:path';
+import {join,posix} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {retold} from '../../src/main/js/core/journey.js';
 import {reading} from '../../src/main/js/core/viewer.js';
 import {read} from './page.mjs';
 import {words} from './words.mjs';
 import {words as demoWords} from './demos.mjs';
-import {site,chapters,review} from './scenes.mjs';
+import {chapters,review} from './scenes.mjs';
 const docs=join(import.meta.dirname,'..'),tour=join(docs,'index.html'),shelf=join(docs,'journeys');
 const heldIn=html=>JSON.parse(/<script>window\.FLOW_JOURNEY=([^]*?)<\/script>/.exec(html)[1]);
 const holding=(html,data)=>html.replace(/<script>window\.FLOW_JOURNEY=[^]*?<\/script>/,()=>'<script>window.FLOW_JOURNEY='+JSON.stringify(data).replace(/</g,'\\u003c')+'</script>');
@@ -65,13 +65,14 @@ export function credits(all){
   const out=['# Credits','','The demos and their previews resize, crop and compress images. Some scenes separate the image into layers for motion or add labels. Adapted images are shared under the licence linked for each original. The project’s MIT licence covers the code.',
     '','The aerial photograph in *All it can do* includes retouching by Lämpel. The links below identify the source versions, including any earlier edits.'],barred=[];
   for(const {name,data} of all){
-    out.push('','## ['+cell(data.title)+']('+name+')','','| Scene | Picture | Author | Licence |','| --- | --- | --- | --- |');
-    const seen=new Set(),maps=new Set();
+    out.push('','## ['+cell(data.title)+']('+name+')');
+    const seen=new Set(),maps=new Set(),head=out.length;
     for(const s of data.steps){
       if(s.atlas||s.map||s.fig?.kind==='network'||s.shape?.credit)maps.add(1);
       for(const p of [s.photo,s.versus?.photo])if(p&&!seen.has(p.id)){
         seen.add(p.id);
         // The logo is the project's own.
+        if(out.length===head)out.push('','| Scene | Picture | Author | Licence |','| --- | --- | --- | --- |');
         if(p.own&&!p.author&&!p.license){out.push('| '+cell(s.focus)+' | The logo of aimmerse | aimmerse | the project’s own |');continue}
         const label=cell(p.license==='NASA'?'public domain (NASA)':licenceOf(p)),url=licenceUrl(p.license);
         const incomplete=/^cc[ -]by/i.test(p.license)&&(!url||url!==p.licenseHref||!p.author?.trim());
@@ -79,6 +80,10 @@ export function credits(all){
         out.push('| '+cell(s.focus)+' | ['+cell(p.title||'untitled')+']('+encodeURI(decodeURI(p.href||''))+') | '+cell(p.author||'unknown')+' | '+(url?'['+label+']('+url+')':label)+' |');
       }
     }
+    // Goods on a shelf are a shop's own, shown as its public catalogue gave them: they are named with the shop, and no
+    // free licence covers them.
+    const shops=[...new Set(data.steps.filter(s=>s.things?.length&&s.source?.title).map(s=>s.source.title))];
+    if(shops.length)out.push('','The goods of this journey are those of '+shops.map(cell).join(', ')+', as its public catalogue listed them on the day the journey was played. Their names, prices and photographs are the shop’s own: no free licence covers them, and neither does the project’s.');
   }
   // The moving picture of README.md is no page of the site: its photograph (gif.mjs) is named here.
   out.push('','The moving picture of the README: [Common kingfisher on a branch 01](https://commons.wikimedia.org/wiki/File:Common_kingfisher_on_a_branch_01.jpg) by Alexis LOURS, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), taken apart into layers and set in motion; [The Kingfisher](https://en.wikipedia.org/wiki/The_Kingfisher_(Van_Gogh)) by Vincent van Gogh, and [Fine Wind, Clear Morning](https://en.wikipedia.org/wiki/Fine_Wind,_Clear_Morning) and [The Great Wave off Kanagawa](https://en.wikipedia.org/wiki/The_Great_Wave_off_Kanagawa) by Katsushika Hokusai, all three in the public domain.');
@@ -94,21 +99,27 @@ export function without(html,numbers){
 }
 // The ways onward of a scene, as scenes.mjs has them. While a scene is played the channel keeps two of a writer's at
 // most; a page of the site may lead to more (its last scene, to every other journey), so each scene gets all of its own here.
-export function offered(html,scenes){
+// A page of the site is named there by its path from the first page, and is led to by the way from the page that names it
+// ("name", as journeys() gives it): the site has no address of its own, and works wherever it is put, also from a folder.
+const abroad=href=>/^[a-z][\w+.-]*:|^\/\//i.test(href||'');
+export function offered(html,scenes,name='index.html'){
   const data=heldIn(html);if(data.steps.length!==scenes.length)throw Error('The page has '+data.steps.length+' scenes and scenes.mjs '+scenes.length);
-  data.steps.forEach((s,i)=>{const ways=(scenes[i].links||[]).map(([label,href])=>({label,href}));if(ways.length)s.offers=ways;else delete s.offers});
+  const way=to=>abroad(to)?to:posix.relative(posix.dirname(name),to);
+  data.steps.forEach((s,i)=>{const ways=(scenes[i].links||[]).map(([label,href])=>({label,href:way(href)}));if(ways.length)s.offers=ways;else delete s.offers});
   return holding(html,data);
 }
 // The pages of the site are there to show what moves: they say so (motion), and the page then moves in full also where
 // the system asks for less, until the viewer asks for less on the page itself (stage.js, flowCalm).
 // (Before the page is told in its languages: that step seals the page, and what is written into it afterwards the browser refuses.)
 export function moving(html){const data=heldIn(html);return data.motion==='full'?html:holding(html,{...data,motion:'full'})}
-// A saved journey is named by its first scene. All it can do has a name of its own, the one its links carry.
+// A saved journey is named by its first scene. All it can do has a name of its own, the one its links carry, and so has
+// a journey through a shop: its first scene is one shelf of many.
+const titles={'journeys/review.html':'All it can do','journeys/vkusvill.html':'The VkusVill shop'};
 export function named(html,title){if(!title)return html;const data=heldIn(html);return data.title===title?html:holding(html,{...data,title})}
 // The links to the site's own journeys open them in the language this one is read in (#ru): each language has its own
 // address. That holds for the demos and for the first steps, which are the site's first page.
 export function led(html){
-  const data=heldIn(html),demo=o=>o.href?.split('#')[0]===site?site:o.href?.startsWith(site+'journeys/')&&/^[^#]*\.html(?=#|$)/.exec(o.href)?.[0];let n=0;
+  const data=heldIn(html),demo=o=>!abroad(o.href)&&/^[^#]*\.html(?=#|$)/.exec(o.href||'')?.[0];let n=0;
   data.steps.forEach((s,i)=>(s.offers||[]).forEach((o,k)=>{
     const to=demo(o);if(!to)return;n++;o.href=to+'#'+data.language;
     for(const [l,told] of Object.entries(data.words||{})){const step=told.steps[i]||={},ways=step.offers??={};ways[k]={...ways[k],href:to+'#'+l}}
@@ -139,7 +150,7 @@ async function build(){
   for(const {name,file,html} of journeys()){
     // The first steps and all it can do are written in scenes.mjs and told by words.mjs; a demo is as it was played.
     const ours=file===tour||name==='journeys/review.html',source=credited(html);
-    const {html:told,unsaid}=retold(moving(ours?named(offered(source,(file===tour?chapters:review).flatMap(c=>c.scenes)),file===tour?undefined:'All it can do'):source),ours?words:demoWords,read),linked=ours?led(told):told,made=file===tour?linked:paced(linked);fs.writeFileSync(file,made);
+    const {html:told,unsaid}=retold(moving(ours?named(offered(source,(file===tour?chapters:review).flatMap(c=>c.scenes),name),titles[name]):named(source,titles[name])),ours?words:demoWords,read),linked=ours?led(told):told,made=file===tour?linked:paced(linked);fs.writeFileSync(file,made);
     if(unsaid.length){poor=true;console.error(name+': no words for\n'+[...new Set(unsaid.map(([l,t])=>JSON.stringify(t)))].map(t=>'  '+t+' ('+unsaid.filter(u=>JSON.stringify(u[1])===t).map(u=>u[0]).join(' ')+')').join('\n'))}
     console.log(name.padEnd(34),(Buffer.byteLength(made)/1e6).toFixed(1)+' MB');
   }

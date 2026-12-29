@@ -33,6 +33,8 @@
     }
     // A tile that is not in the journey (a map looked at closer than when it was seen) is simply not there: the map does without it.
     if(path.startsWith('tile/')){const t=J.tiles[path];return t?answer(t.z?unpack(t.data):bytes(t.data),t.type):none(404)}
+    // Dark or light is the viewer's own wish and is kept by the page itself: every scene wears it from then on.
+    if(path==='setup'&&options?.method==='POST'){let theme;try{theme=JSON.parse(options.body).theme}catch{}if(J.look&&(theme==='dark'||theme==='light')){const was=J.look,mine=(was.mine||[]).filter(k=>k!=='ground'&&k!=='theme');J.look={...was,...(was.mine?.includes('ground')?{ground:null}:{}),theme,mine:[...mine,'theme']};hearing?.emit('look',J.look)}}
     if(path==='setup')return answer(JSON.stringify({version:J.version,llm:'',models:{writer:'',eye:'',writers:[],eyes:[]},look:{theme:J.look?.theme==='light'?'light':'dark',textSize:J.look?.textSize||1},usage:null,cache:{pictures:{files:0,bytes:0},maps:{files:0,bytes:0},folder:''}}),'application/json');
     // What a live channel would be told (a press, a look, a line) has nobody to hear it here.
     if(options?.method==='POST'){

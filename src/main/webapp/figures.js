@@ -101,7 +101,7 @@ const Figures=(()=>{
   function layout(f,{form,path=[],w,h,px,say,show,own:lead}){
     // What the numbers are of stands over the figure, once, and has its line there; in a ring it stands in the middle.
     const unit=f.unit&&f.unit!=='%'&&f.unit!=='bytes'&&f.kind!=='scatter'?String(f.unit):'',full=h,line=unit?20*px:0;
-    const marks=[],texts=[],all=forms(f),top=peak(f),still=!!top;form=all.includes(form)?form:all[0];
+    let over=0;const marks=[],texts=[],all=forms(f),top=peak(f),still=!!top;form=all.includes(form)?form:all[0];
     const open=inside(f,path),paint=painter(f,open.path),
       // One measure needs one colour: the subject's own for the largest, the same
       // hue held back for the rest. Many colours would promise a meaning they lack.
@@ -109,7 +109,7 @@ const Figures=(()=>{
     const share=v=>whole?v/whole:0;
     function mark(t,p,c,item,{alpha=1,quiet=false,weight}={}){marks.push({t,p:[...p,0,0,0,0,0,0].slice(0,6),c,alpha,quiet,item,weight});return marks.length-1}
     const item=(i,extra={})=>({name:i.n,value:i.v,share:share(i.v),path:[...open.path,...(extra.under||[]),i],opens:!!i.c?.length,node:i,...extra});
-    const text=(s,x,y,o={})=>texts.push({text:s,x,y,ax:o.ax??-.5,ay:o.ay??-.5,size:o.size||15,weight:o.weight||500,dim:!!o.dim,mark:o.mark,sub:o.sub,free:!!o.free});
+    const text=(s,x,y,o={})=>texts.push({text:s,x,y,ax:o.ax??-.5,ay:o.ay??-.5,size:o.size||15,weight:o.weight||500,dim:!!o.dim,mark:o.mark,sub:o.sub,free:!!o.free,alt:o.alt,room:o.room});
     // A name goes into its mark only if all of it fits there.
     function label(i,k,cx,cy,rw,rh,{corner}={}){
       const W=rw/px-12,H=rh/px-8,big=Math.max(13,Math.min(30,Math.sqrt(Math.max(0,W*H))*.15)),value=show(i.v);
@@ -128,7 +128,9 @@ const Figures=(()=>{
       if(c.columns)for(const q of c.columns)for(const r of q.rows)r.y-=d;if(c.frame)down(c.frame,1,3);
       let size=14;while(size>11&&wide(unit,size)>w/px)size--;let t=unit;while(t.length>6&&wide(t,size)>w/px)t=t.slice(0,-2).trimEnd()+'…';
       // Over its axis where there is one, else over the left edge of the marks.
-      const left=c.frame?c.frame[0]:form==='bars'?Math.min(...marks.map(m=>m.p[0]-m.p[2])):-w/2,width=wide(t,size)*px;texts.push({text:t,x:Math.min(left,w/2-width),y:form==='bars'?Math.min(full/2-line*.45,Math.max(...marks.map(m=>m.p[1]+m.p[3]))+15*px):full/2-line*.45,ax:0,ay:-.5,size,weight:500,dim:true,free:false,unit:true});
+      const left=c.frame?c.frame[0]:form==='bars'?Math.min(...marks.map(m=>m.p[0]-m.p[2])):-w/2,width=wide(t,size)*px;const x=Math.min(left,w/2-width),y=form==='bars'?Math.min(full/2-line*.45,Math.max(...marks.map(m=>m.p[1]+m.p[3]))+15*px):full/2-line*.45;
+      // Over the names too, where they stand over their bars: always (over), or when the sentence takes their column (alt).
+      texts.push({text:t,x,y:y+over,ax:0,ay:-.5,size,weight:500,dim:true,free:false,unit:true,...(form==='bars'&&!over?{alt:{x,y:y+38*px,ax:0,ay:-.5}}:{})});
       return {...c,h:full};
     };
     const middle=form==='rings'||form==='radial';if(unit&&!middle&&form!=='table')h-=line;
@@ -175,11 +177,15 @@ const Figures=(()=>{
     if(form==='bars'||form==='radial'){
       const n=form==='radial'?7:Math.max(3,Math.min(12,Math.floor(h/(30*px)))),list=still||f.ordered&&open.list.length<=n+1?open.list:most(open.list,n,say.rest),high=f.unit==='%'&&!open.path.length?Math.max(100*(list.every(i=>i.v<=100)&&total(list)<=101?0:1),...list.map(i=>i.v),still?top.high:0):still?top.high:Math.max(...list.map(i=>i.v));
       if(form==='bars'){
-        const step=Math.min(h/list.length,84*px),s=Math.min(21,Math.max(13,step/px*.34)),left=Math.min(w*.40,Math.max(...list.map(i=>wide(i.n,s)))*px+14*px),right=Math.max(...(still?top.values:list.map(i=>i.v)).map(v=>wide(show(v),s,600)))*px+12*px,long=w-left-right,thick=Math.min(step*.5,36*px),y0=(list.length-1)/2*step,least=Math.min(0,...(still?top.values:list.map(q=>q.v))),reach=Math.max(high,0)-least||1,zero=-w/2+left+long*-least/reach;
+        const step=Math.min(h/list.length,84*px),s=Math.min(21,Math.max(13,step/px*.34)),names=Math.max(...list.map(i=>wide(i.n,s)))*px+14*px,cut=names>w*.40,left=cut?0:names,right=Math.max(...(still?top.values:list.map(i=>i.v)).map(v=>wide(show(v),s,600)))*px+12*px,long=w-left-right,thick=cut?Math.min(step*.42,30*px):Math.min(step*.5,36*px),y0=(list.length-1)/2*step-(cut?s*.65*px:0),least=Math.min(0,...(still?top.values:list.map(q=>q.v))),reach=Math.max(high,0)-least||1,zero=-w/2+left+long*-least/reach;
         for(const [at,i] of list.entries()){
           const y=y0-at*step,l=Math.max(still||i.v===0?0:1.5*px,long*Math.abs(i.v)/reach),x=i.v<0?zero-l:zero,k=mark(RECT,[x+l/2,y,Math.max(l/2,px*.5),thick/2,1],i.rest&&!open.path.length?rgb(grey):measure(i,at,list,Math.max(...list.map(q=>q.v))),item(i));
+          // Names too long for a column beside the bars would be cut short there: they stand over their bars instead, whole,
+          // as wide as the figure (room: its right edge; the page sets them all in the size at which the longest fits, words.js).
+          if(cut){over=s*1.3*px+4*px;text(i.n,Math.min(x,zero),y+thick/2+3*px,{size:s,mark:k,ax:0,ay:-1,room:w/2});text(show(i.v),x+l+8*px,y,{size:s,weight:600,mark:k,ax:0});continue}
           let t=i.n;while(t.length>3&&wide(t,s)*px>left-12*px)t=t.slice(0,-2).trimEnd()+'…';
-          text(t,-w/2+left-9*px,y,{size:s,mark:k,ax:-1});text(show(i.v),x+l+8*px,y,{size:s,weight:600,mark:k,ax:0});
+          // Where the sentence would cover a name, the names stand over their own bars, each from its bar's start (alt, words.js).
+          text(t,-w/2+left-9*px,y,{size:s,mark:k,ax:-1,alt:{x:Math.min(x,zero),y:y+thick/2+3*px,ax:0,ay:-1}});text(show(i.v),x+l+8*px,y,{size:s,weight:600,mark:k,ax:0});
         }
       }else{
         const R=Math.min(h/2,w/2)-4*px,step=Math.min((R*.80)/list.length,40*px),thick=step*.56;

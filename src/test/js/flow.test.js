@@ -289,6 +289,18 @@ test('A shop opens at the first department that works',async()=>{
   assert.equal((await c.browse(shop.id,{tab:0})).length,1);assert.deepEqual(asked.slice(0,2),['bad','bread']);c.close();
 });
 
+test('A thing the writer picks from a shop to answer with is named in the viewer\'s language too',async()=>{
+  const names=['Ряженка 4%','Сметана 20%'],asked=[];let lines=0;
+  const src={pictured:()=>true,url:'https://mcp.example.com/mcp',async call(){return {items:names.map((name,i)=>({id:i+1,name,price:{current:50,currency:'RUB'},images:['https://i.example.com/'+i+'.webp']}))}}};
+  const english=r=>JSON.stringify({texts:r.texts.map(t=>({'Ряженка 4%':'Ryazhenka 4%','Сметана 20%':'Sour cream 20%'})[t]||'?')});
+  const shelf={focus:'Shop',say:'Here',place:{tool:'find',args:{},tabs:[['All',{q:'x'}]],basket:true}},pick={focus:'Most protein',say:'This one leads.',items:[2]};
+  const s=studio({mind:async()=>'',hand:async r=>r.viewerSays?JSON.stringify(lines++?pick:shelf):row(),words:async r=>{asked.push(r);return english(r)}});
+  const c=s.open({source:src,info:{host:'mcp.example.com',tools:[{name:'find',input:{properties:{q:{}}}}]}});
+  c.connect('en');await tick(10);await c.say('show me the dairy');await tick(20);await c.say('which has the most protein');await tick(20);
+  const shown=c.snapshot().steps.find(x=>x.focus==='Most protein');c.close();
+  assert.deepEqual(shown.things.map(t=>t.name),['Sour cream 20%']);assert.equal(shown.done,true,'the scene is done once its thing is named');
+  assert.deepEqual(asked.at(-1).texts,['Сметана 20%']);
+});
 test('The goods of a shop are named in the language the viewer reads; the shop still knows them by its own',async()=>{
   const shopOf=async(page,line,names,words)=>{
     const src={pictured:()=>true,url:'https://mcp.example.com/mcp',async call(){return {items:names.map((name,i)=>({id:i+1,name,price:{current:50,currency:'RUB'},images:['https://i.example.com/'+i+'.webp']}))}}},asked=[];

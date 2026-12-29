@@ -654,6 +654,7 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
     publish('look',look);
   }
   const lives=new Map(); // step id -> AbortController for its unfinished work
+  const naming=new WeakMap(); // step -> its picked things being named in the viewer's language
   const status=role=>(phase,bytes)=>publish('pulse',{role,phase,bytes});
   const ahead=()=>steps.filter(s=>s.id>air).length+unsaid.length;
   // figure: what a scene has drawn, so that whoever writes on takes another view of it, or moves on.
@@ -1248,7 +1249,10 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
   const shelfOfWords=home('words.json'),disk=fs;
   let spoken;try{spoken=new Map(JSON.parse(disk.readFileSync(shelfOfWords,'utf8')))}catch{spoken=new Map()}
   // Short texts in the viewer's language, by the small model: each list is asked for once and kept (words.json).
+  // What was kept under an older wording of the instruction is not served under a newer one.
+  const wording=createHash('sha1').update(voices.translate).digest('hex').slice(0,8);
   async function told(into,list,key,signal,what){
+    key+='#'+wording;
     if(!spoken.has(key)){
       const answer=await translate.ask(JSON.stringify({into:languages.nameOf(into),...(what?{what}:{}),texts:list}),{signal,status:status('shape')});
       let v;rows({row(x){v=x}}).write(answer);
@@ -1523,7 +1527,8 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
     const shop=raw.place&&offering(raw.place.tool),place=shop?placeOf(raw.place,shop.info):raw.place?.pages?pagePlace(raw.place,allowed):undefined;
     if(place){place.from=shop?keyOf(shop.source):'web';step.place=place;step.things=[];delete step.form;delete step.fig;step.source=shop?{title:hostOf(shop.info),live:true}:{title:new URL(place.tabs[0].page).hostname.replace(/^www\./,''),href:place.tabs[0].page,live:true}}
     const items=place?[]:(Array.isArray(raw.items)?raw.items:[]).map(id=>shelf.get(String(id))).filter(Boolean).slice(0,5);
-    if(items.length)step.things=shown(items);
+    // A writer's own pick of a source's things is named in the viewer's language too, as a shelf is (worded).
+    if(items.length){const bare=step.things=shown(items);naming.set(step,worded(bare).then(list=>{if(list===bare||step.things!==bare)return;if(lives.has(step.id))change(step,{things:list});else step.things=list},()=>{}))}
     // The same request may rightly bring the same place again. A thought may not repeat.
     if(!step.focus||!step.say||!place&&[...unsaid,...steps].some(s=>s!==instead&&s.say===step.say)){if(debug)console.log(from,'step left out:',!step.focus||!step.say?'no focus or sentence':'said before','|',JSON.stringify(raw).slice(0,200));return}
     const twin=!place&&!step.things&&saidAlready(step.say,[...earlier,...unsaid,...steps].slice(-16).filter(s=>s!==instead));
@@ -1635,7 +1640,8 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
     }
     // A solid thing without a picture is still built: it is the scene by itself.
     if(step.solid&&!step.see&&!step.things){delete step.form;change(step,{photo:null});lend(step);solidify(step,life.signal).catch(error=>{if(!life.signal.aborted)unsolid(step,error.message)}).finally(()=>change(step,{done:true}));return step}
-    if(step.things||!step.see){delete step.form;change(step,{photo:null,done:true});return step}
+    // Picked things stand under their names in the viewer's language from the first moment: the scene is done when they are named.
+    if(step.things||!step.see){delete step.form;const named=naming.get(step);if(named){change(step,{photo:null});named.then(()=>change(step,{done:true}))}else change(step,{photo:null,done:true});return step}
     // A work of art may wait its turn for the encyclopedia: shown late is better than not at all. So may a film (filmsFor),
     // and a photograph after it if there is none.
     const signal=AbortSignal.any([life.signal,AbortSignal.timeout(step.work?100000:step.moving?3*PATIENCE:PATIENCE)]);
