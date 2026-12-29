@@ -7,6 +7,8 @@ function makeSheet(step,{say,money,number,basket,press,back,order}){
   const button=(name,text,act)=>{const b=node('button',name,text);b.type='button';b.onclick=e=>{e.stopPropagation();act(b)};return b};
   const amount=item=>{
     const n=node('span','amount'),count=basket.count(item);
+    // A basket that was saved stands as it stood (still): how many of each is read, not changed.
+    if(step.card.still){n.append(node('b','',String(count)));return n}
     if(count){const less=button('step','−',()=>basket.less(item));less.ariaLabel=say.labelled(say.oneLess,item.name);n.append(less,node('b','',String(count)))}
     const add=button(count?'step':'add',count?'+':say.take,()=>basket(item));add.ariaLabel=say.labelled(count?say.oneMore:say.take,item.name);n.append(add);
     return n;
@@ -18,25 +20,25 @@ function makeSheet(step,{say,money,number,basket,press,back,order}){
     c.setAttribute('role','img');c.ariaLabel=say.scan;
     return c;
   }
-  let sign;
+  let sign,coded=false;
   function draw(){
     const {card}=step,items=card.basket?basket.items:[card.item],next=JSON.stringify([card,step.say,step.chart,basket.items.map(i=>[i.id,i.count]),step.order,document.documentElement.lang]);
     if(next===sign)return;
     sign=next;
     const parts=[];
     const last=back.to();
-    parts.push(button('back',card.basket||!last?'× '+say.close:'← '+last,back));
+    if(!card.still)parts.push(button('back',card.basket||!last?'× '+say.close:'← '+last,back));
     if(card.basket){
       parts.push(node('h2','',say.basket));
       const list=node('ul','held');
       for(const i of items){
-        const row=node('li');row.dataset.id=i.id;const name=button('name',i.name,()=>press.open(step,i));
+        const row=node('li');row.dataset.id=i.id;const name=card.still?node('span','name',i.name):button('name',i.name,()=>press.open(step,i));
         row.append(name,amount(i),node('b','',i.price!==undefined?money(i.price*i.count,i.currency)+(i.unit&&i.plain?' / '+i.unit:''):''));list.append(row);
       }
       parts.push(items.length?list:node('p','says',say.emptied));
       if(!items.length&&basket.last?.length){const r=node('div','actions');r.append(button('',say.undo,()=>basket.undo()));parts.push(r)}
       const priced=items.filter(i=>i.price!==undefined);
-      if(priced.length){const sum=node('p','sum');sum.append(node('span','',say.total),button('clear',say.clear,()=>basket.clear()),node('b','',money(priced.reduce((s,i)=>s+i.price*i.count,0),priced[0].currency)+(priced.every(i=>i.plain&&i.unit&&i.unit===priced[0].unit)?' / '+priced[0].unit:'')));parts.push(sum)}
+      if(priced.length){const sum=node('p','sum');sum.append(node('span','',say.total),...(card.still?[]:[button('clear',say.clear,()=>basket.clear())]),node('b','',money(priced.reduce((s,i)=>s+i.price*i.count,0),priced[0].currency)+(priced.every(i=>i.plain&&i.unit&&i.unit===priced[0].unit)?' / '+priced[0].unit:'')));parts.push(sum)}
     }else{
       const item=items[0];
       parts.push(node('h2','',item?.name||step.focus));
@@ -68,7 +70,14 @@ function makeSheet(step,{say,money,number,basket,press,back,order}){
     const kept=parts.map(p=>{const i=had.findIndex(n=>n.isEqualNode(p));return i<0?p:had.splice(i,1)[0]});
     for(const n of had){if(n===at)at=n.nextElementSibling;n.remove()}
     for(const p of kept)if(p===at)at=at.nextElementSibling;else box.insertBefore(p,at);
+    // The code is taller than the button it stands for: where the sheet is short (a phone) the basket of a saved journey
+    // brings it whole into view by itself. (A live one is the viewer's to move: its way back stands at its top.)
+    const drawn=!!box.querySelector('.order .qr');
+    if(card.still&&drawn&&!coded&&box.scrollHeight>box.clientHeight+1)requestAnimationFrame(()=>box.scrollTo({top:box.scrollHeight,behavior:self.flowCalm?.matches?'auto':'smooth'}));
+    coded=drawn;
   }
+  // A sheet that was moved under its upper edge fades there, as it does at the lower one.
+  box.addEventListener('scroll',()=>box.classList.toggle('under',box.scrollTop>2),{passive:true});
   draw();
   return {box,draw};
 }

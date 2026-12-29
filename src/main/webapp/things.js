@@ -119,8 +119,9 @@ function grid(){
 function arrange(pictures,kind){
   // `board`: a place of things without pictures, each with a line about itself under its name.
   const place=kind==='place'||kind==='board',heap=kind==='heap';
+  // (A heap on a tall screen stands above the sheet that lists it: up to four things in one row, so none hangs into the list.)
   const tall=innerHeight>innerWidth*1.05,n=pictures.length,g=place&&grid();
-  const cols=place?g.cols:n===1?1:heap?Math.ceil(Math.sqrt(n*(tall?1.6:1))):tall?2:n,rows=place?g.rows:Math.ceil(n/cols),label=place?(kind==='board'?128:98)/g.cell[1]:0;
+  const cols=place?g.cols:n===1?1:heap?(tall&&n<=4?n:Math.ceil(Math.sqrt(n*(tall?1.6:1)))):tall?2:n,rows=place?g.rows:Math.ceil(n/cols),label=place?(kind==='board'?128:98)/g.cell[1]:0;
   const cell=place?g.cell.map(v=>v*Math.min(2,devicePixelRatio||1)):heap&&n>1?[560,520]:tall?[520,560]:n===1?[1000,720]:[Math.max(360,1800/n),640],W=cell[0]*cols,H=cell[1]*rows;
   const c=new OffscreenCanvas(W,H),x=c.getContext('2d'),spots=[];
   x.imageSmoothingQuality='high';

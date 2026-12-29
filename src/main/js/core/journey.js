@@ -32,14 +32,26 @@ const shownOf=['id','from','focus','say','work','color','river','map','fig','lis
 const ordered=['form','mech','build','solid'];
 // What of a thing on a shelf the page shows or opens; the record, the source it came from and the rest stay behind.
 const thingOf=['id','name','price','currency','unit','picture','href','plain','note'];
+const held=[...thingOf,'count'];
 const only=(o,keys)=>Object.fromEntries(keys.filter(k=>o[k]!==undefined).map(k=>[k,o[k]]));
 function still(step){
-  if(!step||step.card||!step.say&&!step.things?.length)return null;
+  // Of what the viewer opened, only the basket is a scene of the journey: a thing looked into was a way through.
+  if(!step||step.card&&!step.card.basket||!step.say&&!step.things?.length)return null;
   const kept=only(step,shownOf);
   for(const k of ordered)if(step[k])kept[k]=true;
+  // What the viewer held when the scene left (held): the page shows it gathered again, scene by scene.
+  if(step.held?.length)kept.held=step.held.map(t=>only(t,held));
   // A shelf stays as it stood: its other departments would need the source. How the source was asked (tool,
   // arguments), where it lives (from: the address of the connected source) and its pages are its own and stay behind.
-  if(kept.place)kept.place={tabs:[{label:'',args:{}}],sorts:[],basket:false,pages:false};
+  // What was taken from it is marked on it (basket: 'still'); nothing more can be taken.
+  if(kept.place)kept.place={tabs:[{label:'',args:{}}],sorts:[],basket:kept.held?'still':false,pages:false};
+  // The basket stands as it stood (still): its things, their sum, what was said of them, and the link its source gave
+  // for exactly these things, if the viewer asked for one. Nothing in it can be changed, and no press of it asks the flow.
+  if(step.card){
+    const link=step.ordered?.link;
+    kept.card={basket:true,still:true,ready:true,facts:(step.card.facts||[]).filter(f=>Array.isArray(f)).map(f=>f.slice(0,2).map(String)),actions:[],orders:!!link,...(link?{link}:{})};
+    kept.focus='';if(step.chart?.items)kept.chart=only(step.chart,['items','unit']);
+  }
   if(kept.things)kept.things=kept.things.map(t=>only(t,thingOf));
   // A picture that a page brought along may name the page it opens (opens): the page never follows it. A film stays behind
   // too: the journey has no server to ask for it, and its still is a picture like any other, with the same credit.
@@ -89,6 +101,8 @@ const shareable=(url,own)=>{const l=linkOf(url);if(!l)return null;return privy(n
 const hostlike=t=>/^(\[[0-9a-f:.]+\]|(\d{1,3}\.){3}\d{1,3}|localhost|([\p{L}\d-]+\.)+[\p{L}\d-]+)(:\d+)?$/iu.test(String(t));
 // Free text, colours, pictures' handles and the shapes' code are not addresses and are left as they are.
 const prose=new Set(['say','focus','key','question','list','code','shape','id','color','glsl']);
+// Whether a link left with every word of its query, and had no fragment to lose.
+const whole=(was,now)=>{try{const a=new URL(was),b=new URL(now);return a.search===b.search&&!a.hash}catch{return false}};
 // One pass over everything a scene keeps, nested or not: an address goes out as a link fit to share, or not at all.
 // What the page would put into a link must be one, whatever it looks like: "javascript:" has no "//".
 const linked=/^(href|link|url)$/;
@@ -110,8 +124,10 @@ function sealed(scene,own=[]){
   // What its shelf links to came from it too: the links go, the things stay.
   if(s.source&&(scene.source?.href&&!s.source.href||hostlike(s.source.title)&&privy(s.source.title,own))){
     delete s.source;
-    if(s.things)s.things=s.things.map(({href,...t})=>t);
+    for(const k of ['things','held'])if(s[k])s[k]=s[k].map(({href,...t})=>t);
   }
+  // A link to an order is the whole link or none: one that could not leave as it was written would open nothing.
+  if(s.card){if(!s.card.link||!whole(scene.card.link,s.card.link))delete s.card.link;s.card.orders=!!s.card.link}
   if(s.offers){s.offers=s.offers.filter(o=>o.href);if(!s.offers.length)delete s.offers}
   if(s.question!==undefined){const q=questionOf(s.question,own);if(q)s.question=q;else delete s.question}
   return s;
@@ -231,7 +247,7 @@ function page(data,read){
 // The page lays them over the scenes and shows a switch (webapp journey.js); a journey without them has neither.
 // Which strings are read by the viewer is told by their names, at any depth; an array is read as its name says. All else
 // (kinds, colours, programs, handles, addresses, the makers of pictures) is no language and is left alone.
-const heard=new Set(['say','focus','key','question','title','unit','label','labels','text','note','ask','stops','rows','beats','items','parts','n','name','x','y']);
+const heard=new Set(['say','focus','key','question','title','unit','label','labels','text','note','ask','stops','rows','beats','items','parts','n','name','x','y','facts']);
 // f gets each string that is read and gives the one to stand there; the scene itself is not touched.
 function worded(scene,f){
   const walk=(v,k,fig)=>typeof v==='string'?(heard.has(k)||fig&&/^(from|to|at)$/.test(k))&&v.trim()?f(v):v

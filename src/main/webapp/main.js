@@ -51,10 +51,13 @@
   // every change is told to the models.
   const act=(kind,more={})=>post('act',{kind,id:now?.step?.id,...more}).then(r=>r.ok?r.json():Promise.reject(Error(r.status)));
   function gathering(){
-    const corner=$('basket');let held=[];
-    try{held=JSON.parse(localStorage.basket||'[]').filter(i=>i.id&&i.name)}catch{}
+    // (A saved journey shows the basket it was saved with, scene by scene, and keeps none of its own.)
+    const corner=$('basket'),saved=self.FLOW_JOURNEY;let held=[];
+    if(!saved)try{held=JSON.parse(localStorage.basket||'[]').filter(i=>i.id&&i.name)}catch{}
     const changed=(kind,t)=>{
-      try{localStorage.basket=JSON.stringify(held)}catch{}
+      if(!saved)try{localStorage.basket=JSON.stringify(held)}catch{}
+      // A link that was asked for the basket was for what it held then.
+      if(now?.step?.order?.link)now.step.order=null;
       draw();cast?.marks();
       act(kind,{thing:t.id,basket:held}).catch(()=>{});
     };
@@ -82,7 +85,10 @@
     take.undo=()=>{held=take.last||[];take.last=null;changed('took',{id:'everything back'})};
     take.count=t=>find(t)?.count||0;take.draw=draw;
     Object.defineProperty(take,'items',{get:()=>held});
-    corner.onclick=e=>{e.stopPropagation();jump(act('basket',{basket:held}))};
+    // For a saved journey: the basket as it stood (set), and one more of a thing, seen going from where it stands (shown).
+    take.set=list=>{held=list.map(i=>({...i}));draw();cast?.marks()};
+    take.shown=(t,from)=>{const same=find(t);if(same)same.count++;else held.push({...t,count:1});draw();cast?.marks();if(from){hand=[...from,performance.now()];fly()}};
+    corner.onclick=e=>{e.stopPropagation();if(saved)saved.basket?.();else jump(act('basket',{basket:held}))};
     return take;
   }
   const money=(v,currency)=>new Intl.NumberFormat(language,{style:'currency',currency,currencyDisplay:'narrowSymbol',maximumFractionDigits:v%1?2:0}).format(v);
@@ -92,12 +98,15 @@
     impatient=true;stage.hurry();
     done.then(r=>{if(r?.ok===false)impatient=false},()=>{impatient=false});
   }
-  const openThing=(step,t)=>jump(act('open',{id:step.id,thing:t.id}));
+  // (A saved journey has no flow to open a thing in: the thing's own page at its source opens, if it has one.)
+  const openThing=(step,t)=>{if(self.FLOW_JOURNEY){if(/^https:\/\//.test(t.href||''))window.open(t.href,'_blank','noopener,noreferrer');return}jump(act('open',{id:step.id,thing:t.id}))};
   // Close what was opened and return to where it was opened from, be it a place
   // or a thought, with everything as it was left.
   const back=()=>{
     if(now?.step?.chart?.path.length){openPart(now.step,now.step.chart.path.slice(0,-1));return true}
     if(!now?.step?.card)return false;
+    // The basket of a saved journey is a scene of it, not something opened over one: there is nothing to close.
+    if(now.step.card.still)return true;
     const i=past.findLastIndex(s=>!s.card);
     if(i<0){impatient=true;return true}
     const from=past[i];past.length=i;
@@ -116,6 +125,8 @@
   async function order(step){
     if(step.order?.busy)return;
     step.order={busy:true};
+    // A basket of a saved journey has the link that was given for it.
+    if(step.card.link){setTimeout(()=>{step.order={link:step.card.link}},700);return}
     try{const {link}=await act('order',{id:step.id,basket:taking.items});if(!link)throw Error();step.order={link}}
     catch{step.order={failed:true}}
   }
@@ -143,7 +154,7 @@
   const trail=(...e)=>{(log.trail??=[]).push(e);if(log.trail.length>60)log.trail.shift()};
   const held=()=>holding&&!holding.dragging&&performance.now()-holding.at>320;
   let holding=null;
-  const taking=gathering();
+  const taking=gathering();if(self.FLOW_JOURNEY)self.FLOW_JOURNEY.take=taking;
   cast=makeWords($('air'),stage,{onPlace:(step,name,x,y)=>{if(self.FLOW_JOURNEY)return;cast.ring(x,y);keep(step,14);act('place',{id:step.id,thing:name}).catch(()=>{})},format:v=>number.format(v),onFrame:(step,v)=>{const f=step.fig;if(!f?.frames)return;f.pos=v;f.taken=f.played=true;keep(step)},onDial:(step,v)=>{keep(step,14);if(now)now.asked=era;act('set',{id:step.id,index:v}).catch(()=>{})},onDoor:()=>{impatient=true},onReel:step=>{step.reel='asked';films()},onOffer:(step,i)=>{act('offer',{index:i,id:step.id}).catch(()=>{});impatient=true},money,
     onThing:openThing,onTake:taking,onView:view,onForm:(step,f)=>{step.shown={...step.shown,form:f};redraw(step);act('turned').catch(()=>{})},onUp:(step,n)=>openPart(step,step.chart.path.slice(0,n)),onOpen:(step,v)=>{if(step.mechanism){if(!!step.bare===!v)return;step.bare=!v;step.fresh=true}else{stage.open(v);wear()}step.linger=stage.rest+2;act('turned').catch(()=>{})},edited:step=>C.edited(C.imageFor(C.worn(look,step),{paper:face.paper})),sheet:step=>makeSheet(step,{say:words,money,number:v=>number.format(v),basket:taking,press,back,order}),say:new Proxy({},{get:(_,k)=>words[k]})});
 
@@ -578,7 +589,7 @@
   // A picture whose volume is being built stands until it comes, for up to 45 s.
   // So is a film, once it plays, for up to 14 s of it. One that waits for a press gives time to press.
   const reading=s=>Math.max(readingOf(s)+(s.reel?5000:0),s.reelFrom===undefined?0:(s.reelFrom+Math.min(14,s.photo?.film?.seconds||0)+.6)*1000);
-  const readingOf=s=>s.solidOf==='picture'&&s.solid&&!s.solidScene&&!self.FLOW_JOURNEY?45000:(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000+(s.fig.frames?(s.fig.frames.length-1)*1600+3000:0):s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.solidScene?Math.min(18,Math.max(11,4+flowReading(s.say)*.06))*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+flowReading(s.say)*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6+(s.photo?.near?2.4:0):0)+(curtained(s)?5:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000+(s.offers?.length&&!s.card?6000:0); // a step that offers ways on gives time to take one
+  const readingOf=s=>s.solidOf==='picture'&&s.solid&&!s.solidScene&&!self.FLOW_JOURNEY?45000:(s.brief?2600:s.atlas?11000:s.fig&&s.fig.kind!=='share'?11000+(s.fig.frames?(s.fig.frames.length-1)*1600+3000:0):s.mechanism?Math.min(22,(s.mechanism.loop||12)+2)*1000:s.solidScene?Math.min(18,Math.max(11,4+flowReading(s.say)*.06))*1000:s.model?Math.min(18,s.model.loop+1.6)*1000:Math.min(s.list||s.code?16:10,2.3+flowReading(s.say)*.047+(s.fig?1.8:0)+(s.shape?1:0)+(s.list?2.4+s.list.rows.length*1.1:0)+(s.code?2.6+s.code.text.split('\n').length*.9:0)+(s.image?.scene?2.6+(s.photo?.near?2.4:0):0)+(curtained(s)?5:0)+(s.things?.length>1?1.6:0))*1000)/C.worn(look,s).pace+(s.linger||0)*1000+(s.offers?.length&&!s.card?6000:0)+(s.card?.still?5000+(s.card.link?10000:0):0); // a step that offers ways on gives time to take one
   const sizes={small:.76,near:1,wide:1.2};
   // A picture grows only where the sentence stands beside it, never under it.
   const sized=s=>{const k=sizes[s.frame?.picture]||1,side=(look.mine?.includes('textPlace')?null:s.frame?.text)||C.worn(look,s).textPlace;return k>1&&side!=='left'&&side!=='right'?1:k};
@@ -660,6 +671,8 @@
     stage.setDoor(s.photo?.door);now.placed=!!s.photo?.door||!s.photo;now.open=!!m.open;
     if(cast.step!==s){setTimeout(()=>{if(now?.step===s&&cast.step!==s)cast.speak(s)},s.card||s.again?500:s.first?1100:1250)}
     taking.draw();
+    // The basket of a saved journey asks for its link by itself, as its viewer did: first the things, then the code.
+    if(s.card?.link&&!s.order)setTimeout(()=>{if(now?.step===s&&!s.order)order(s)},3600);
     if(!s.again)post('air',{id:s.id,language}).catch(()=>{});
     // In a saved journey the scene speaks the language it was seen in, and its question is typed into the line.
     if(!s.again)self.FLOW_JOURNEY?.aired?.(s);
@@ -864,7 +877,7 @@
     const compiled=stage.prepare(coming.thing);
     // A place stays for as long as the viewer wants it; in a saved journey, nobody is there to leave it, so it stays
     // a while longer than a sentence (at least 16 s) and goes. The river goes on.
-    if((late>0&&!paused&&!setup.shown&&!(now?.step?.place&&(!self.FLOW_JOURNEY||rest<Math.max(16000,1.6*reading(now.step))))&&!now?.step?.card&&!now?.explored||(impatient||mends)&&rest>(next.from==='viewer'||next.again||next.sought?120:now?.words?250:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again||next.sought?1.9:now?.words?(next.first?1.9:1.35):1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
+    if((late>0&&!paused&&!setup.shown&&!(now?.step?.place&&(!self.FLOW_JOURNEY||rest<Math.max(16000,1.6*reading(now.step))))&&!(now?.step?.card&&!now.step.card.still)&&!now?.explored||(impatient||mends)&&rest>(next.from==='viewer'||next.again||next.sought?120:now?.words?250:500))&&compiled&&stage.go(coming.thing,{speed:next.detail?1.5:next.from==='viewer'||next.again||next.sought?1.9:now?.words?(next.first?1.9:1.35):1,move:next.detail?'dive':next.again?'travel':next.move}))enter(next,coming.thing);
   }
   let shown=0,lastFrame=0;
   // Depth: the sentence floats in front of the picture, so it moves a little

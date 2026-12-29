@@ -87,6 +87,20 @@ test('The site is the first steps, all it can do and the demos, each a journey o
   for(const j of all.slice(1)){assert.ok(fs.statSync(j.file).size<=(j===whole?10e6:7e6),j.name);assert.ok(j.data.steps.length>=6&&j.data.steps.length<=(j===whole?12:9),j.name+' has '+j.data.steps.length+' scenes')}
   assert.ok(size(docs)<=50e6);assert.ok(fs.statSync(join(docs,'assets/aimmerse.gif')).size<=5e6);
 });
+test('The journey through the shop ends at its basket: what was gathered on the way, and the code of the link the shop gave for it',()=>{
+  const shop=all.find(j=>j.name==='journeys/vkusvill.html'),steps=shop.data.steps,last=steps.at(-1),held=steps.map(s=>(s.held||[]).reduce((n,t)=>n+t.count,0));
+  assert.ok(last.card?.basket&&last.card.still&&last.card.orders,'its last scene is the basket, as it stood');assert.equal(steps.filter(s=>s.card).length,1);
+  // The link is the shop's own, whole, for exactly what the basket holds; the page draws its code and asks nobody.
+  const link=new URL(last.card.link);assert.equal(link.protocol,'https:');assert.ok(link.hostname===last.source.title||link.hostname.endsWith('.'+last.source.title),'the link leads to the shop named on the screen');
+  assert.ok(last.held.length>=3&&last.held.every(t=>t.name&&t.count>0&&Number.isFinite(t.price)),'the basket names what it holds, with prices');
+  assert.deepEqual(last.things.map(t=>t.id).sort(),last.held.map(t=>t.id).sort(),'the things beside the basket are the things in it');
+  // On the way things are taken on at least two shelves, each marked there; nothing leaves the basket.
+  assert.ok(held.every((n,i)=>!i||n>=held[i-1]));
+  const taken=steps.filter((s,i)=>held[i]>(held[i-1]||0));assert.ok(taken.length>=2&&taken.every(s=>s.place?.basket==='still'),'things are taken on shelves that show it');
+  for(const s of taken)assert.ok(s.held.some(t=>s.things.some(x=>x.id===t.id)),s.focus+': what is taken stands on the shelf');
+  // In every language the basket names its things in that language.
+  for(const l of order){const told=shop.data.words[l].steps.at(-1);assert.ok(told&&last.held.filter((t,i)=>told.held?.[i]?.name&&told.held[i].name!==t.name).length>=last.held.length-1,l+': the basket is not named in this language')}
+});
 test('Every link of the first steps and of all it can do leads to a page of the site',()=>{
   // The site has no address of its own: a page leads to another by the way from itself, so the site works wherever it is
   // put, and from a folder. "at" is the page a link of a journey leads to, by its path from the site's first page.
@@ -136,7 +150,8 @@ test('Every journey of the site has all the languages for every scene, and no te
       const told=data.words[l];assert.ok(told.title.trim(),name+' '+l);assert.equal(told.steps.length,data.steps.length,name+' '+l);
       data.steps.forEach((s,i)=>{
         const now=laid(s,told.steps[i]),at=[name,l,s.focus].join(' ');
-        assert.ok(now.say.trim()&&now.focus.trim(),at);assert.notEqual(now.say,s.say,at);if(s.key)assert.ok(now.say.includes(now.key),at+': '+now.key+' | '+now.say);
+        // (The basket has no name of its own: the page calls it by its own word for it, in each language.)
+        assert.ok(now.say.trim()&&(now.focus.trim()||s.card?.basket),at);assert.notEqual(now.say,s.say,at);if(s.key)assert.ok(now.say.includes(now.key),at+': '+now.key+' | '+now.say);
         const count=v=>{let n=0;worded(v,t=>(n++,t));return n};assert.equal(count(now),count(s),at+' has an empty text');
         assert.deepEqual(now.frame,s.frame,at+': where the words stand is no word');
         // A scene of a demo stands as long as in English, and no longer than the words that are missing would take.

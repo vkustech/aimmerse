@@ -1904,9 +1904,11 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
     else change(card,{card:{...card.card,ready:true}});
     return true;
   }
-  function openBasket(){
+  // asked: the turn of the viewer's own line that opened it, if a line did: its question goes with the basket.
+  function openBasket(asked){
     if(!basket.length)return false;
-    const own=turn();veiled.add(own);const step=insert({focus:'basket',say:'',things:basket.slice(0,9),card:{basket:true,orders:[...joined.values()].some(j=>j.info.orders)||!!info?.orders,facts:[],actions:[]},...(brand&&{brand})});
+    const said=questions.get(asked),own=turn();veiled.add(own);if(said)questions.set(own,said);
+    const step=insert({focus:'basket',say:'',things:basket.slice(0,9),card:{basket:true,orders:[...joined.values()].some(j=>j.info.orders)||!!info?.orders,facts:[],actions:[]},...(brand&&{brand}),...(info&&{source:{title:info.host.replace(/^(www|mcp)\./,''),live:true}})});
     note('opened the basket');
     // Things gathered in an earlier run have lost their pictures. Find them again.
     const lost=step.things.filter(t=>!t.plain&&(!t.picture||!pictures.address(t.picture)));
@@ -2036,7 +2038,7 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
     }
     await role.ask(brought?.image?[{type:'text',text:JSON.stringify(request)},{type:'localImage',path:brought.image}]:JSON.stringify(request),{signal,text:reader.write,status:status(who),...care});
     reader.end();await mend();
-    if(opening&&own===era){openBasket();return 1}
+    if(opening&&own===era){openBasket(own);return 1}
     // What a model asks for is fetched, and it goes on with the answer; from a
     // page it may follow a link, but not for ever.
     for(let hop=0;need&&own===era&&hop<3;hop++){
@@ -2145,6 +2147,10 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
   // the earlier one was seen. What the viewer speaks of was seen, also if the page's word about it is still on its way.
   // The language a seen scene is saved with: its own, not that of the page around it; the page's only where nothing is said.
   const toldIn=s=>{const l=s.language||(s.say?languages.written(s.say,heardIn.get(s.id)):heardIn.get(s.id));return l?{language:l}:{}};
+  // A scene as it stood when it left the screen, with what the viewer held by then (held). A basket keeps the link
+  // that was asked for it only while it is still the basket the link was made for.
+  const gatheredAs=()=>basket.map(i=>i.id+'*'+i.count).join();
+  const left=s=>{const k={...JSON.parse(JSON.stringify(s)),...toldIn(s),...(basket.length?{held:JSON.parse(JSON.stringify(basket))}:{})};if(k.ordered&&k.ordered.for!==gatheredAs())delete k.ordered;return k};
   const aired=new Set(),standing=id=>{if(steps.some(s=>s.id===id)){aired.add(id);air=Math.max(air,id)}};
   function turn(hold){
     weigh(era);asking.delete(era);
@@ -2432,7 +2438,10 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
         const shop=info?.orders?{source,info}:[...joined.values()].reverse().find(j=>j.info.orders);
         if(!basket.length||!shop)return {};
         note('asked for an order link');
-        return {link:await shop.source.order(basket,AbortSignal.timeout(12000))};
+        const link=await shop.source.order(basket,AbortSignal.timeout(12000));
+        // The link is for the basket as it stands now: a saved journey may show it only with exactly that.
+        if(step?.card?.basket)step.ordered={link,for:gatheredAs()};
+        return {link};
       }
       return {};
     },
@@ -2490,7 +2499,7 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
       if(languages.known(language)){paged(language);heardIn.set(id,language);if(heardIn.size>100)heardIn.delete(heardIn.keys().next().value)}
       // What has been on the screen is remembered as it stood when it left, in order: a journey can be saved from it.
       if(id!==showing)watch(steps.find(s=>s.id===id));
-      if(id!==showing){const was=steps.find(s=>s.id===showing);if(was&&!was.card)seen.push({...JSON.parse(JSON.stringify(was)),...toldIn(was)});while(seen.length>60)seen.shift();showing=id;airedAt=Date.now()}
+      if(id!==showing){const was=steps.find(s=>s.id===showing);if(was&&(!was.card||was.card.basket))seen.push(left(was));while(seen.length>60)seen.shift();showing=id;airedAt=Date.now()}
       air=Math.max(air,id);aired.add(id);placed();arrive();
       // Keep a short past for the way back; release the rest. Whoever walks in
       // and out of a place must find it alive, however much was opened there.
@@ -2547,15 +2556,17 @@ function channel({models,pictures,publish,source,info,interests=null,debug=false
     reserve(){
       // Nor does anything of a private page, picture or source outlive the run: the next one would not know that it was private.
       const now=steps.find(s=>s.id===showing),fine=s=>!hourly.has(s.id)&&!veil(s);
+      // (What the viewer held while a scene stood is theirs, like what a source of theirs showed: it is for a journey they save, not for the next run.)
       // A film's scene waits for the next start as its still: that start shows it at once and without a question to anybody, while
       // the film may be gone from the disk by then, and would take a place in Wikimedia's minute from what is new.
-      return {ahead:steps.filter(s=>s.id>air&&fine(s)).map(s=>s.photo?.film?{...s,photo:stilled(s.photo)}:s),seen:[...seen,...(now?[now]:[])].filter(fine),last,brief,language:pageLanguage};
+      return {ahead:steps.filter(s=>s.id>air&&fine(s)).map(s=>s.photo?.film?{...s,photo:stilled(s.photo)}:s),seen:[...seen,...(now?[now]:[])].filter(fine).map(({held,...s})=>s),last,brief,language:pageLanguage};
     },
     snapshot:()=>({steps,air,era,look}),
     // Everything seen so far in this run, oldest first, the scene on the screen included.
     journey(){
-      const now=steps.find(s=>s.id===showing),told=new Set();
-      return [...seen,...(now&&!now.card?[{...JSON.parse(JSON.stringify(now)),...toldIn(now)}]:[])].map(s=>{if(told.has(s.era)||!questions.get(s.era))return s;told.add(s.era);return {...s,question:questions.get(s.era)}});
+      const now=steps.find(s=>s.id===showing),told=new Set(),all=[...seen,...(now&&(!now.card||now.card.basket)?[left(now)]:[])],last=all.findLastIndex(s=>s.card);
+      // Of the baskets looked into, the last one is the basket.
+      return all.filter((s,i)=>!s.card||i===last).map(s=>{if(told.has(s.era)||!questions.get(s.era))return s;told.add(s.era);return {...s,question:questions.get(s.era)}});
     },
     // The owner's own settings: how the screen looks, and who writes.
     relook(raw){const patch=looks.lookOf(raw);if(patch)relook(patch,'viewer');return look},

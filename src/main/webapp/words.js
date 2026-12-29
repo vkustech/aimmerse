@@ -320,16 +320,17 @@ function makeWords(host,stage,{onForm,onUp,onOpen,format,money,onDoor,onThing,on
     offers(step);fit(leaf);
     if(step.place)controls(step);
     if(step.things&&step.spots&&!step.card)step.things.forEach((t,i)=>{
-      const n=node('div','tag thing'),name=node('button','name',t.name);name.type='button';n.append(name);
+      const n=node('div','tag thing'),name=node('button','name',t.name);name.type='button';n.append(name);n.dataset.thing=t.id;
       name.onclick=e=>{e.stopPropagation();onThing(step,t)};
       // A thing without a picture says a line about itself.
       if(t.plain&&t.note)n.append(node('span','about',t.note));
       if(t.price!==undefined){
         const row=node('span','buy');row.append(node('b','',money(t.price,t.currency)));if(t.unit&&t.plain)row.append(node('small','',' / '+t.unit));
         if(step.place?.basket){
-          const take=node('button','take');take.type='button';take.ariaLabel=say.labelled(say.take,t.name);
+          // On a shelf of a saved journey ('still') nothing is taken: what was taken from it wears its number.
+          const still=step.place.basket==='still',take=node(still?'span':'button','take');if(!still){take.type='button';take.ariaLabel=say.labelled(say.take,t.name)}
           const mark=()=>{const c=onTake.count(t);take.textContent=c?String(c):'+';take.classList.toggle('some',c>0)};
-          mark();n.mark=mark;take.onclick=e=>{e.stopPropagation();onTake(t)};row.append(take);
+          mark();n.mark=mark;if(!still)take.onclick=e=>{e.stopPropagation();onTake(t)};row.append(take);
         }
         n.append(row);
       }

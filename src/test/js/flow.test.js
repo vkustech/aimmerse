@@ -638,6 +638,45 @@ test('The models chosen by the viewer play their parts, and can be changed while
   names.mind=names.hand='writer-z';names.eye='eye-w';c.retune();
   assert.equal(is('mind'),'writer-z');assert.equal(is('build'),'writer-z');assert.equal(is('eye'),'eye-w');assert.ok(retuned.includes('eye')&&retuned.includes('shape'),'what was prepared for the old model is let go');c.close();
 });
+test('A journey keeps the basket as it was left: what was gathered on the way, the last basket, and the link that was asked for it',async()=>{
+  const goods=[{id:'a',name:'Rye',price:50,currency:'RUB',picture:'p1',href:'https://shop.example.com/a',count:2,record:{secret:1}}];
+  assert.equal(still({id:1,card:{of:'a',item:goods[0],facts:[],actions:[]},say:'Rye',things:goods}),null,'a thing looked into is not a scene');
+  const shelf=still({id:2,say:'Bread.',place:{tool:'find',tabs:[],sorts:[],basket:true},things:goods,held:goods});
+  assert.equal(shelf.place.basket,'still','what was taken from a shelf is marked on it');
+  assert.deepEqual(shelf.held,[{id:'a',name:'Rye',price:50,currency:'RUB',picture:'p1',href:'https://shop.example.com/a',count:2}]);
+  const basket={id:3,focus:'basket',say:'Two loaves.',things:goods,held:goods,card:{basket:true,orders:true,facts:[['Weight','800 g']],actions:[{label:'More',means:'x'}]},ordered:{link:'https://shop.example.com/cart?b=a-2',for:'a*2'}};
+  const kept=still(basket);
+  assert.deepEqual(kept.card,{basket:true,still:true,ready:true,facts:[['Weight','800 g']],actions:[],orders:true,link:'https://shop.example.com/cart?b=a-2'});
+  assert.equal(kept.focus,'');assert.ok(!('ordered' in kept),'only the link itself goes');
+  assert.equal(sealed(kept).card.link,'https://shop.example.com/cart?b=a-2');
+  // A link that could not leave whole would open nothing: it stays behind, and the basket asks for none.
+  for(const link of ['https://shop.example.com/cart?token=1&b=2','https://shop.example.com/cart#b=2','http://192.168.1.5/cart','javascript:alert(1)']){
+    const cut=sealed(still({...basket,ordered:{link}}));assert.ok(!('link' in cut.card)&&cut.card.orders===false,link)}
+  const own=sealed(kept,['shop.example.com']);assert.ok(!('link' in own.card)&&!own.card.orders&&!('href' in own.held[0]),'a source of the viewer\'s own is named nowhere');
+  const none=still({...basket,ordered:undefined});assert.ok(!none.card.orders&&!('link' in none.card));
+});
+test('What the viewer gathers is remembered scene by scene, and a link only with the basket it was made for',async()=>{
+  const item={id:1,name:'Bread',price:{current:50,currency:'RUB'},images:['https://i.example.com/b.webp']};
+  const src={pictured:()=>true,url:'https://mcp.example.com/mcp',async call(){return {items:[item]}},async order(items){return 'https://shop.example.com/cart?b='+items.map(i=>i.id+'-'+i.count).join('.')}};
+  const s=studio({mind:async()=>'',hand:async r=>r.viewerSays==='my basket'?JSON.stringify({open:'basket'}):r.viewerSays?JSON.stringify({focus:'Shop',say:'Here',place:{tool:'find',args:{},tabs:[['Bread',{q:'bread'}]],basket:true}}):row()});
+  const c=s.open({source:src,info:{host:'mcp.example.com',orders:true,tools:[{name:'find',input:{properties:{q:{}}}}]}});
+  c.connect('en');await tick(10);await c.say('make a shop');await tick(20);
+  const shop=c.snapshot().steps.find(x=>x.place);c.air(shop.id);
+  const one=[{id:'1',name:'Bread',price:50,currency:'RUB',plain:true,count:1}];
+  await c.act({kind:'took',id:shop.id,thing:'1',basket:one});await c.say('my basket');await tick(30);
+  const card=c.snapshot().steps.find(x=>x.card?.basket);assert.ok(card,'the line opens the basket');assert.equal(card.source.title,'example.com');c.air(card.id);
+  const {link}=await c.act({kind:'order',id:card.id,basket:one});assert.equal(link,'https://shop.example.com/cart?b=1-1');
+  let saved=c.journey();
+  assert.deepEqual(saved.map(x=>!!x.card),[false,true]);assert.equal(saved[0].held[0].count,1);assert.equal(saved[1].ordered.link,link);
+  assert.equal(saved[1].question,'my basket','the line that opened it is its question');
+  // One more of it: the link was for another basket.
+  await c.act({kind:'took',id:card.id,thing:'1',basket:[{...one[0],count:2}]});
+  saved=c.journey();assert.ok(!saved[1].ordered);assert.equal(saved[1].held[0].count,2);
+  // Opened again later, the earlier basket is no scene of its own.
+  c.air(shop.id);await c.act({kind:'basket',id:shop.id,basket:[{...one[0],count:2}]});await tick(20);
+  const again=c.snapshot().steps.findLast(x=>x.card?.basket);c.air(again.id);
+  assert.deepEqual(c.journey().filter(x=>x.card).map(x=>x.id),[again.id]);c.close();
+});
 test('A journey keeps what was on the screen, in one page that asks nobody',async()=>{
   assert.equal(still({id:1,card:{say:'Basket'},say:'A card'}),null,'a card is not saved');
   const shelf=still({id:2,say:'Bread by department.',offers:[{label:'More'}],again:true,place:{tool:'find',tabs:[['Bread',{q:'bread'}],['Fruit',{q:'fruit'}]],sorts:[['Cheap',{sort:'c'}]],basket:true},

@@ -91,10 +91,12 @@
   // the scene there; a press, or an arrow key, goes to it. The scenes from there on are sent again, as a new round.
   const count=J.steps.length,questions=()=>{let q='';return J.steps.map(s=>q=s.question||q)};
   let asks=questions(),at=-1,aim=null,question=null,bar=null,marks=[],drawn=-1;
+  // What a scene is called on the timeline: its own name; the basket has none of its own and goes by the page's word for it.
+  const called=s=>s.focus||(s.card?.basket&&self.flowLanguages?.[J.language]?.basket)||'';
   const place=i=>{
     at=i;drawn=-1;J.at(0);
     marks.forEach((m,k)=>{m.classList.toggle('was',k<i);m.classList.toggle('now',k===i)});
-    if(bar){bar.ariaValueNow=String(i+1);bar.ariaValueText=(i+1)+' / '+count+(J.steps[i]?.focus?': '+J.steps[i].focus:'')}
+    if(bar){bar.ariaValueNow=String(i+1);bar.ariaValueText=(i+1)+' / '+count+(J.steps[i]&&called(J.steps[i])?': '+called(J.steps[i]):'')}
   };
   // How far the scene on air has been read, 0 to 1: the page tells it as it goes.
   J.at=part=>{
@@ -120,8 +122,27 @@
     if(i<0){if(s.question)J.asked(s.question);return}
     aim=null;
     if(s.question&&!s.sought||asks[i]!==question)J.asked(question=asks[i],!!s.sought);
-    place(i);
+    place(i);gather(i);
   };
+  // ---- the basket. A journey whose viewer gathered things shows them gathered again: a scene begins with what was held
+  // before it, and what was taken while it stood goes into the basket one by one, each from where it stands on the shelf.
+  // The basket itself stands as it was left. Nothing is taken or put back here: the link at its end is for exactly these.
+  let gathering=0;
+  const heldAt=i=>i<0?[]:J.steps[i].held||[];
+  function gather(i){
+    const take=J.take,mine=++gathering;if(!take)return;
+    const before=new Map(heldAt(i-1).map(t=>[t.id,t.count])),after=heldAt(i);
+    if(J.steps[i].card){take.set(after);return}
+    take.set(after.filter(t=>before.has(t.id)).map(t=>({...t,count:Math.min(t.count,before.get(t.id))})));
+    const more=after.flatMap(t=>Array(Math.max(0,t.count-(before.get(t.id)||0))).fill(t));
+    more.forEach((t,k)=>setTimeout(()=>{
+      if(mine!==gathering)return;
+      const n=[...document.querySelectorAll('#air .tag.thing.on')].find(n=>n.dataset.thing===String(t.id))?.querySelector('.take'),r=n?.getBoundingClientRect();
+      take.shown(t,r?.width?[r.left+r.width/2,r.top+r.height/2]:null);
+    },2800+k*1100));
+  }
+  // The basket in the corner leads to the scene of the basket.
+  J.basket=()=>{const i=J.steps.findIndex(s=>s.card?.basket);if(i>=0)J.seek(i)};
   const timeline=(form,line)=>{
     bar=document.createElement('div');bar.id='times';bar.tabIndex=0;bar.setAttribute('role','slider');
     bar.ariaLabel=J.title||'';bar.ariaValueMin='1';bar.ariaValueMax=String(count);
@@ -133,7 +154,7 @@
     const point=i=>{
       if(i!==over){
         marks[over]?.classList.remove('aim');over=i;marks[i].classList.add('aim');
-        const s=J.steps[i];tip.textContent=s.focus||s.say||'';
+        tip.textContent=called(J.steps[i])||J.steps[i].say||'';
       }
       form.classList.add('pointing');
       const room=form.clientWidth-(document.getElementById('pause')?.offsetWidth||0)-tip.offsetWidth;
@@ -189,6 +210,8 @@
   function translate(to){
     if(!tongues.includes(to)||to===J.language)return;
     const was=J.steps;Object.assign(J,as(to));asks=questions();J.speak?.(to);
+    // What is held is named in the new language too.
+    if(J.take){const names=new Map(J.steps.flatMap(s=>(s.held||[]).map(t=>[t.id,t.name])));for(const t of J.take.items)if(names.has(t.id))t.name=names.get(t.id);J.take.draw()}
     if(hearing)for(let r=Math.max(0,turn-2);r<turn;r++)J.steps.forEach((s,i)=>{
       const id=s.id+r*round,on=onair?.id===id;
       if(on)standing(onair,was[i],s);

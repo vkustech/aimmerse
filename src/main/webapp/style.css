@@ -167,7 +167,7 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 .buy{display:flex;justify-content:center;align-items:center;gap:10px;margin-top:2px}
 .buy b{font-size:clamp(18px,1.6vw,25px);font-weight:600;letter-spacing:-.01em;color:var(--accent-text,var(--accent))}
 .tag.thing .take{position:relative;width:30px;height:30px;border-radius:min(50%,calc(var(--radius,24px) + 2px));border:var(--line,1.5px) solid var(--accent);font-size:17px;font-weight:600;line-height:1;transition:background .2s,color .2s,transform .2s}
-.take:before{content:"";position:absolute;inset:-8px}
+.take:before{content:"";position:absolute;inset:-8px}.tag.thing span.take{display:inline-grid;place-items:center;box-sizing:border-box}.tag.thing span.take:not(.some){visibility:hidden}
 .take:hover{background:color-mix(in srgb,var(--glint) 14%,transparent)}.take:active{transform:scale(.88)}
 .tag.thing .take.some{background:var(--accent);color:var(--onaccent);text-shadow:none;font-size:15px}
 
@@ -194,6 +194,7 @@ button.mark{font-family:inherit;color:inherit;background:none;border:0;padding:0
 .sheet.leaf{font:400 calc(16px*var(--scale,1))/1.42 var(--text);letter-spacing:0;text-wrap:pretty;max-width:min(30em,43vw);width:100%;pointer-events:auto;
   max-height:calc(100dvh - var(--foot) - 5vh);overflow-y:auto;scrollbar-width:none;padding-bottom:20px;mask-image:linear-gradient(#000 calc(100% - 22px),transparent);animation:rise .7s cubic-bezier(.16,.8,.3,1) both;text-shadow:0 0 8px color-mix(in srgb,var(--halo) 90%,transparent),0 0 20px color-mix(in srgb,var(--halo) 60%,transparent)}
 @keyframes rise{from{opacity:0;transform:translateY(18px)}}
+.sheet.leaf.under{mask-image:linear-gradient(transparent,#000 26px,#000 calc(100% - 22px),transparent)}
 .sheet.leaf.gone{animation:sheet-out .6s ease-in forwards}
 @keyframes sheet-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(-12px)}}
 .sheet button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-shadow:inherit}
